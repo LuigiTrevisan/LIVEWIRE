@@ -1,0 +1,9 @@
+{
+  "name": "livewire-concert-archive",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {"dev":"vite","build":"tsc -b && vite build","preview":"vite preview","deploy":"npm run build && wrangler deploy","db:local":"wrangler d1 execute livewire-db --local --file=./migrations/0001_init.sql","db:remote":"wrangler d1 execute livewire-db --remote --file=./migrations/0001_init.sql","typecheck":"tsc -b --pretty"},
+  "dependencies": {"@vitejs/plugin-react":"latest","vite":"latest","react":"latest","react-dom":"latest","lucide-react":"^0.468.0","jose":"^6.1.0"},
+  "devDependencies": {"@cloudflare/vite-plugin":"latest","@cloudflare/workers-types":"latest","typescript":"latest","wrangler":"latest","@types/react":"latest","@types/react-dom":"latest"}
+}
