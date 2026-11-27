@@ -43,8 +43,8 @@ function App() {
         <button className={tab==='artists'?'active':''} onClick={()=>setTab('artists')}><Disc3 size={16}/>The bands<span className="nav-count">{data.artists.length}</span></button>
         <button className={tab==='events'?'active':''} onClick={()=>setTab('events')}><CalendarDays size={16}/>The shows<span className="nav-count">{data.events.length}</span></button>
       </nav>
-      <div className="sidebar-stamp"><span>PERSONAL</span><strong>NO<br/>GUEST<br/>LIST</strong><small>PRIVATE ACCESS</small></div>
-      <div className="sidebar-bottom"><span className="sidebar-note">BUILT FROM LOUD NIGHTS.</span></div>
+      <div className="sidebar-stamp"><span>PERSONAL</span><strong>PRIVATE<br/>USE<br/>ONLY</strong><small>PERSONAL ARCHIVE</small></div>
+      <div className="sidebar-bottom"><span className="sidebar-note">PERSONAL COLLECTION</span></div>
     </aside>
 
     <main className="main">
@@ -56,7 +56,7 @@ function App() {
             <div className="hero-main">
               <div className="hero-topline"><span>PERSONAL COLLECTION</span><span>VOL. 01 / LIVE RECORDS</span></div>
               <h1>LIVE<br/><em>WIRE</em></h1>
-              <div className="hero-bottom"><span>ARTISTS, TICKETS<br/>AND LOUD MEMORIES.</span><span className="hero-index">EST. IN THE PIT <b>↘</b></span></div>
+              <div className="hero-bottom"><span>BANDS / TICKETS<br/>/ SHOW HISTORY</span><span className="hero-index">COLLECTION INDEX <b>↘</b></span></div>
             </div>
             <div className="hero-rail">
               <div className="rail-head">YOUR CURRENT COUNT <span>///</span></div>
@@ -99,7 +99,7 @@ function App() {
           {events.length===0&&<p className="empty-state">No shows in the log yet.</p>}
         </section>}
       </>}
-      <footer className="footer"><span>LIVEWIRE / PRIVATE GIG ARCHIVE</span><span>KEEP THE STUB. REMEMBER THE NOISE.</span></footer>
+      <footer className="footer"><span>LIVEWIRE / PRIVATE GIG ARCHIVE</span><span>{data.events.length} SHOW RECORDS</span></footer>
     </main>
 
     <nav className="mobile-nav" aria-label="Mobile navigation"><button className={tab==='overview'?'active':''} onClick={()=>setTab('overview')}><LayoutDashboard size={18}/><span>Wall</span></button><button className={tab==='artists'?'active':''} onClick={()=>setTab('artists')}><Disc3 size={18}/><span>Bands</span></button><button className={tab==='events'?'active':''} onClick={()=>setTab('events')}><CalendarDays size={18}/><span>Shows</span></button><button onClick={()=>setModal('event')} disabled={data.artists.length===0}><Plus size={18}/><span>Log</span></button></nav>
