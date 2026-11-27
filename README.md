@@ -1,1 +1,63 @@
-# LIVEWIRE
+# LIVEWIRE — Personal Concert Archive
+
+A private, mobile-first concert bucket list and show archive. React + Vite + TypeScript frontend with a custom CSS design system, Cloudflare Worker API, D1 database, R2 media bucket, and Cloudflare Access authentication.
+
+## What's included in v0.1
+- Dashboard with live counts and next-show panel
+- Artist library seeded with the 52 artists from the supplied list
+- Artist statuses: `want`, `ticketed`, `attended`
+- Individual concert records, separate from artists
+- Add artist / add concert flows
+- Change artist status and mark a concert attended
+- Five ticket-purchased concert records: A Perfect Circle, Acid King, Fresno, Maneva, Alice In Chains
+- Event dates and venues are intentionally blank until confirmed from the actual tickets; no concert date is inferred from the date tickets were purchased
+- Local development uses browser localStorage; deployed app uses D1
+- Cloudflare Access JWT verification for production API requests
+
+## Local development
+
+Requirements: Node.js 20.19+ or 22.12+.
+
+```bash
+npm install
+npm run dev
+```
+
+On localhost the app uses localStorage, so you can test the UI without provisioning Cloudflare resources. The initial data is seeded automatically. Reset the demo by clearing the `livewire-demo-v1` localStorage key.
+
+To test the D1-backed Worker locally instead, configure a local D1 database in `wrangler.jsonc`, run the migration, and use the Cloudflare Vite plugin's Worker environment. See Cloudflare's current React + Vite guide: https://developers.cloudflare.com/workers/framework-guides/web-apps/react/
+
+## Cloudflare setup
+
+1. Create a D1 database named `livewire-db` and replace `REPLACE_WITH_D1_DATABASE_ID` in `wrangler.jsonc` with its ID.
+2. Create an R2 bucket named `livewire-media`.
+3. Apply the schema: `npm run db:remote`.
+4. Configure Cloudflare Access to protect the app's custom domain (including `/api/*`). Use an allow policy for your own email identity.
+5. Set Worker secrets/vars:
+   - `ACCESS_TEAM_DOMAIN`: your Access team issuer, e.g. `https://example.cloudflareaccess.com`
+   - `ACCESS_AUD`: the Access application's AUD tag
+
+   Set them with `npx wrangler secret put ACCESS_TEAM_DOMAIN` and `npx wrangler secret put ACCESS_AUD`.
+6. Attach your custom domain to the Worker. Disable the `workers.dev` route in production so the app cannot be reached outside the Access-protected hostname.
+7. Deploy: `npm run deploy`.
+
+Cloudflare Access JWTs are verified in the Worker against the Access JWKS, issuer, and audience. The browser never receives D1 or R2 credentials.
+
+## Database model
+
+- `artists`: canonical artist record and bucket-list status
+- `events`: individual show instances, ticket state, location, ticket URL, travel notes, rating and review
+- `memories`: notes attached to an event
+
+The schema is in `migrations/0001_init.sql`. The Worker seeds the initial artists and ticketed events into an empty database on first API access.
+
+## Current limitations / next build
+
+- Event dates and venues for Acid King, Fresno, Maneva and Alice In Chains need confirmation from ticket receipts before filling them in.
+- R2 upload endpoint exists; the UI for attaching ticket images, posters and photos is not wired yet.
+- Memories, ticket price fields, setlist links, travel notes, event editing, artist deletion, and export are planned for the next iteration.
+- The app uses a simple one-owner Access policy rather than an in-app user-management system.
+
+## Security notes
+
+Protect the full custom domain with Cloudflare Access. The Worker verifies `Cf-Access-Jwt-Assertion` using `jose`; it does not treat an arbitrary email header as authentication. Do not expose a `workers.dev` hostname or an alternate unprotected route in production.
