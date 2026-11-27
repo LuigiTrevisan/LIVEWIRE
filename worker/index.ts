@@ -6,18 +6,53 @@ const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,
 const id=()=>crypto.randomUUID();
 let cachedJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 let cachedIssuer='';
-async function authenticate(request:Request,env:Env){
-  const host=new URL(request.url).hostname;
-  if(host==='localhost'||host==='127.0.0.1') return true;
-  const token=request.headers.get('Cf-Access-Jwt-Assertion');
-  if(!token||!env.ACCESS_TEAM_DOMAIN||!env.ACCESS_AUD) return false;
+
+async function authenticate(request: Request, env: Env) {
+  const host = new URL(request.url).hostname;
+
+  if (host === 'localhost' || host === '127.0.0.1') return true;
+
+  const token = request.headers.get('Cf-Access-Jwt-Assertion');
+
+  if (!token) {
+    console.warn('[AUTH] Missing Cf-Access-Jwt-Assertion header');
+    return false;
+  }
+
+  if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
+    console.error('[AUTH] Missing environment variables:', {
+      ACCESS_TEAM_DOMAIN: Boolean(env.ACCESS_TEAM_DOMAIN),
+      ACCESS_AUD: Boolean(env.ACCESS_AUD)
+    });
+    return false;
+  }
+
   try {
-    const issuer=env.ACCESS_TEAM_DOMAIN.replace(/\/$/,'');
-    if(!cachedJwks||cachedIssuer!==issuer){cachedIssuer=issuer;cachedJwks=createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));}
-    await jwtVerify(token,cachedJwks,{issuer,audience:env.ACCESS_AUD});
+    const issuer = env.ACCESS_TEAM_DOMAIN.replace(/\/$/, '');
+
+    if (!cachedJwks || cachedIssuer !== issuer) {
+      cachedIssuer = issuer;
+      cachedJwks = createRemoteJWKSet(
+        new URL(`${issuer}/cdn-cgi/access/certs`)
+      );
+    }
+
+    await jwtVerify(token, cachedJwks, {
+      issuer,
+      audience: env.ACCESS_AUD
+    });
+
+    console.log('[AUTH] Authentication successful');
     return true;
-  } catch { return false; }
+
+  } catch (err) {
+    console.error('[AUTH] JWT verification failed:', 
+      err instanceof Error ? err.message : String(err)
+    );
+    return false;
+  }
 }
+
 async function seedIfEmpty(db:D1Database){
   const row=await db.prepare('SELECT COUNT(*) AS n FROM artists').first<{n:number}>();
   if((row?.n??0)>0) return;
