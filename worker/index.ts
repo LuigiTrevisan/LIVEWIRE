@@ -77,7 +77,7 @@ const numOrNull=(v:unknown):number|null=>{
   const n=Number(v);
   return Number.isFinite(n)?n:null;
 };
-const isDate=(v:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const d=new Date(\${v}T00:00:00.000Z);return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;};
+const isDate=(v:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const d=new Date(v+'T00:00:00.000Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;};
 const isUrl=(v:string)=>{try{const u=new URL(v);return u.protocol==='http:'||u.protocol==='https:';}catch{return false;}};
 const lineupOrNull=(v:unknown):string|null=>{
   if(!Array.isArray(v)) return null;
