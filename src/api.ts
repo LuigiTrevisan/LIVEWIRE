@@ -1,14 +1,268 @@
-import type { Artist, Bootstrap, ConcertEvent } from './types';
+import type { ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, ImportResult, Memory } from './types';
 import { seedArtists, seedEvents } from './seed';
+import { clampRating, clampPriority, reconcileAfterEventChange, statusAfterUpsert } from './status';
+
 const KEY='livewire-demo-v1';
 const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(location.hostname);
-function readLocal():Bootstrap { try {const v=localStorage.getItem(KEY);if(v)return JSON.parse(v) as Bootstrap;}catch{} return {artists:seedArtists,events:seedEvents}; }
-function writeLocal(data:Bootstrap){localStorage.setItem(KEY,JSON.stringify(data));}
-async function request<T>(path:string,init?:RequestInit):Promise<T>{const r=await fetch(path,{...init,headers:{'content-type':'application/json',...(init?.headers??{})}});if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error(e.error??'Request failed');}return r.json() as Promise<T>;}
+
+interface LocalData extends Bootstrap { memories:Memory[]; attachments:Attachment[]; }
+
+function readLocal():LocalData {
+  try {
+    const v=localStorage.getItem(KEY);
+    if(v){
+      const parsed=JSON.parse(v) as Partial<LocalData>;
+      return {artists:parsed.artists??seedArtists,events:parsed.events??seedEvents,memories:parsed.memories??[],attachments:parsed.attachments??[]};
+    }
+  }catch{}
+  return {artists:seedArtists,events:seedEvents,memories:[],attachments:[]};
+}
+function writeLocal(data:LocalData){localStorage.setItem(KEY,JSON.stringify(data));}
+
+async function request<T>(path:string,init?:RequestInit):Promise<T>{
+  const r=await fetch(path,{...init,headers:{'content-type':'application/json',...(init?.headers??{})}});
+  if(!r.ok){
+    const e=await r.json().catch(()=>({error:r.statusText}));
+    throw new Error((e as {error?:string}).error??'Request failed');
+  }
+  return r.json() as Promise<T>;
+}
+
+/** Recompute an artist's status from its remaining concerts, never downgrading manual promotions. */
+function reconcileArtist(d:LocalData,artistId:string){
+  const artist=d.artists.find(a=>a.id===artistId);
+  if(!artist) return;
+  const remaining=d.events.filter(e=>e.artist_id===artistId);
+  const source=(artist as Artist&{status_source?:'manual'|'derived'}).status_source??'derived';
+  const next=reconcileAfterEventChange(artist.status,remaining,source);
+  if(next!==artist.status){
+    d.artists=d.artists.map(a=>a.id===artistId?{...a,status:next,status_source:'derived'}:a);
+  }
+}
+
 export const api={
- async bootstrap():Promise<Bootstrap>{if(local())return readLocal();return request('/api/bootstrap');},
- async addArtist(input:Pick<Artist,'name'|'genre'|'status'>):Promise<Artist>{if(local()){const d=readLocal();const a={...input,id:crypto.randomUUID(),priority:3};d.artists.push(a);writeLocal(d);return a;}return request('/api/artists',{method:'POST',body:JSON.stringify(input)});},
- async updateArtist(id:string,patch:Partial<Artist>):Promise<void>{if(local()){const d=readLocal();d.artists=d.artists.map(a=>a.id===id?{...a,...patch}:a);writeLocal(d);return;}await request(`/api/artists/${id}`,{method:'PATCH',body:JSON.stringify(patch)});},
- async addEvent(input:Partial<ConcertEvent>&{artist_id:string}):Promise<ConcertEvent>{if(local()){const d=readLocal();const e={id:crypto.randomUUID(),ticket_status:'none' as const,...input};d.events.push(e);if(e.ticket_status==='purchased'||e.ticket_status==='attended')d.artists=d.artists.map(a=>a.id===e.artist_id?{...a,status:e.ticket_status==='attended'?'attended':(a.status==='want'?'ticketed':a.status)}:a);writeLocal(d);return e;}return request('/api/events',{method:'POST',body:JSON.stringify(input)});},
- async updateEvent(id:string,patch:Partial<ConcertEvent>):Promise<void>{if(local()){const d=readLocal();d.events=d.events.map(e=>e.id===id?{...e,...patch}:e);const ev=d.events.find(e=>e.id===id);if(ev?.ticket_status==='attended')d.artists=d.artists.map(a=>a.id===ev.artist_id?{...a,status:'attended'}:a);writeLocal(d);return;}await request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});}
+ async bootstrap():Promise<Bootstrap>{
+  if(local()){
+    const d=readLocal();
+    return {artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments};
+  }
+  return request('/api/bootstrap');
+ },
+
+ /* ---------- artists ---------- */
+ async addArtist(input:Pick<Artist,'name'|'genre'|'status'>):Promise<Artist>{
+  if(local()){
+    const d=readLocal();
+    const name=input.name.trim();
+    if(!name) throw new Error('Artist name is required.');
+    if(d.artists.some(a=>a.name.toLowerCase()===name.toLowerCase())) throw new Error(`An artist named “${name}” already exists.`);
+    const a:Artist={...input,name,id:crypto.randomUUID(),priority:clampPriority(3),notes:null};
+    d.artists.push(a);writeLocal(d);return a;
+  }
+  return request('/api/artists',{method:'POST',body:JSON.stringify(input)});
+ },
+ async updateArtist(id:string,patch:Partial<Artist>):Promise<Artist>{
+  if(local()){
+    const d=readLocal();
+    const existing=d.artists.find(a=>a.id===id);
+    if(!existing) throw new Error('Artist not found.');
+    if(patch.name!==undefined){
+      const name=patch.name.trim();
+      if(!name) throw new Error('Artist name cannot be empty.');
+      if(d.artists.some(a=>a.id!==id&&a.name.toLowerCase()===name.toLowerCase())) throw new Error(`An artist named “${name}” already exists.`);
+      patch={...patch,name};
+    }
+    const updated:Artist={...existing,...patch};
+    if(patch.status!==undefined&&patch.status!==existing.status) (updated as Artist&{status_source?:string}).status_source='manual';
+    d.artists=d.artists.map(a=>a.id===id?updated:a);
+    writeLocal(d);return updated;
+  }
+  return request(`/api/artists/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
+ },
+ async deleteArtist(id:string):Promise<{deleted_events:number}>{
+  if(local()){
+    const d=readLocal();
+    if(!d.artists.some(a=>a.id===id)) throw new Error('Artist not found.');
+    const deleted=d.events.filter(e=>e.artist_id===id).length;
+    d.artists=d.artists.filter(a=>a.id!==id);
+    d.events=d.events.filter(e=>e.artist_id!==id);
+    d.memories=d.memories.filter(m=>d.events.some(e=>e.id===m.event_id));
+    writeLocal(d);return {deleted_events:deleted};
+  }
+  return request(`/api/artists/${id}`,{method:'DELETE'});
+ },
+
+ /* ---------- events ---------- */
+ async addEvent(input:Partial<ConcertEvent>&{artist_id:string}):Promise<ConcertEvent>{
+  if(local()){
+    const d=readLocal();
+    const artist=d.artists.find(a=>a.id===input.artist_id);
+    if(!artist) throw new Error('Artist not found.');
+    const e:ConcertEvent={
+      id:crypto.randomUUID(),
+      artist_id:input.artist_id,
+      artist_name:artist.name,
+      event_name:input.event_name??null,
+      event_date:input.event_date??null,
+      venue:input.venue??null,
+      city:input.city??null,
+      state:input.state??null,
+      country:input.country??'Brazil',
+      ticket_status:input.ticket_status??'none',
+      ticket_price:input.ticket_price??null,
+      currency:input.currency??null,
+      ticket_url:input.ticket_url??null,
+      travel_notes:input.travel_notes??null,
+      rating:clampRating(input.rating),
+      review:input.review??null,
+      setlist_url:input.setlist_url??null,
+    };
+    d.events.push(e);
+    const next=statusAfterUpsert(artist.status,e.ticket_status);
+    if(next!==artist.status) d.artists=d.artists.map(a=>a.id===artist.id?{...a,status:next,status_source:'derived'}:a);
+    writeLocal(d);return e;
+  }
+  return request('/api/events',{method:'POST',body:JSON.stringify(input)});
+ },
+ async updateEvent(id:string,patch:Partial<ConcertEvent>):Promise<ConcertEvent>{
+  if(local()){
+    const d=readLocal();
+    const existing=d.events.find(e=>e.id===id);
+    if(!existing) throw new Error('Concert not found.');
+    if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error('Artist not found.');
+    const updated:ConcertEvent={...existing,...patch};
+    d.events=d.events.map(e=>e.id===id?updated:e);
+    if(patch.artist_id!==undefined&&patch.artist_id!==existing.artist_id){
+      reconcileArtist(d,existing.artist_id);
+      const newArtist=d.artists.find(a=>a.id===updated.artist_id);
+      if(newArtist){
+        const next=statusAfterUpsert(newArtist.status,updated.ticket_status);
+        if(next!==newArtist.status) d.artists=d.artists.map(a=>a.id===newArtist.id?{...a,status:next,status_source:'derived'}:a);
+      }
+    }else{
+      const artist=d.artists.find(a=>a.id===updated.artist_id);
+      if(artist){
+        const next=statusAfterUpsert(artist.status,updated.ticket_status);
+        if(next!==artist.status) d.artists=d.artists.map(a=>a.id===artist.id?{...a,status:next,status_source:'derived'}:a);
+      }
+    }
+    writeLocal(d);return updated;
+  }
+  return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
+ },
+ async deleteEvent(id:string):Promise<void>{
+  if(local()){
+    const d=readLocal();
+    const existing=d.events.find(e=>e.id===id);
+    if(!existing) throw new Error('Concert not found.');
+    d.events=d.events.filter(e=>e.id!==id);
+    d.memories=d.memories.filter(m=>m.event_id!==id);
+    d.attachments=d.attachments.filter(a=>a.event_id!==id);
+    reconcileArtist(d,existing.artist_id);
+    writeLocal(d);return;
+  }
+  await request(`/api/events/${id}`,{method:'DELETE'});
+ },
+
+ /* ---------- memories ---------- */
+ async addMemory(eventId:string,note:string):Promise<Memory>{
+  if(local()){
+    const d=readLocal();
+    if(!d.events.some(e=>e.id===eventId)) throw new Error('Concert not found.');
+    const trimmed=note.trim();
+    if(!trimmed) throw new Error('Memory note is required.');
+    const m:Memory={id:crypto.randomUUID(),event_id:eventId,note:trimmed,created_at:new Date().toISOString()};
+    d.memories.unshift(m);writeLocal(d);return m;
+  }
+  return request(`/api/events/${eventId}/memories`,{method:'POST',body:JSON.stringify({note})});
+ },
+ async updateMemory(id:string,note:string):Promise<void>{
+  if(local()){
+    const d=readLocal();
+    if(!d.memories.some(m=>m.id===id)) throw new Error('Memory not found.');
+    const trimmed=note.trim();
+    if(!trimmed) throw new Error('Memory note is required.');
+    d.memories=d.memories.map(m=>m.id===id?{...m,note:trimmed}:m);
+    writeLocal(d);return;
+  }
+  await request(`/api/memories/${id}`,{method:'PATCH',body:JSON.stringify({note})});
+ },
+ async deleteMemory(id:string):Promise<void>{
+  if(local()){
+    const d=readLocal();
+    if(!d.memories.some(m=>m.id===id)) throw new Error('Memory not found.');
+    d.memories=d.memories.filter(m=>m.id!==id);
+    writeLocal(d);return;
+  }
+  await request(`/api/memories/${id}`,{method:'DELETE'});
+ },
+
+ /* ---------- attachments ---------- */
+ async addAttachment(eventId:string,file:File):Promise<Attachment>{
+  if(local()){
+    const d=readLocal();
+    if(!d.events.some(e=>e.id===eventId)) throw new Error('Concert not found.');
+    if(file.size>12*1024*1024) throw new Error('Maximum file size is 12 MB.');
+    if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)) throw new Error('Only JPG, PNG, WebP or PDF files are supported.');
+    const a:Attachment={id:crypto.randomUUID(),event_id:eventId,key:`local-${crypto.randomUUID()}`,filename:file.name,content_type:file.type,size:file.size,created_at:new Date().toISOString()};
+    d.attachments.unshift(a);writeLocal(d);return a;
+  }
+  const form=new FormData();form.append('file',file);
+  const r=await fetch(`/api/events/${eventId}/attachments`,{method:'POST',body:form});
+  if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error((e as {error?:string}).error??'Upload failed');}
+  return r.json() as Promise<Attachment>;
+ },
+ async deleteAttachment(id:string):Promise<void>{
+  if(local()){
+    const d=readLocal();
+    if(!d.attachments.some(a=>a.id===id)) throw new Error('Attachment not found.');
+    d.attachments=d.attachments.filter(a=>a.id!==id);
+    writeLocal(d);return;
+  }
+  await request(`/api/attachments/${id}`,{method:'DELETE'});
+ },
+ attachmentUrl(a:Attachment):string{
+  return local()?URL.createObjectURL(new Blob([],{type:a.content_type})):`/api/attachments/${a.id}/download`;
+ },
+
+ /* ---------- export / import ---------- */
+ async exportArchive():Promise<ArchiveExport>{
+  if(local()){
+    const d=readLocal();
+    return {format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:d.artists,events:d.events,memories:d.memories};
+  }
+  return request('/api/export');
+ },
+ async importArchive(data:ArchiveExport):Promise<ImportResult>{
+  if(data.format!=='livewire-archive'||data.version!==1) throw new Error('Not a LIVEWIRE archive file.');
+  if(!Array.isArray(data.artists)||!Array.isArray(data.events)) throw new Error('Archive file is missing artists or concerts.');
+  const artistIds=new Set(data.artists.map(a=>a.id));
+  const validEvents=data.events.filter(e=>artistIds.has(e.artist_id));
+  const eventIds=new Set(validEvents.map(e=>e.id));
+  const validMemories=(data.memories??[]).filter(m=>eventIds.has(m.event_id));
+  if(local()){
+    const d=readLocal();
+    const existingArtists=new Set(d.artists.map(a=>a.id));
+    const existingEvents=new Set(d.events.map(e=>e.id));
+    let skipped=0;
+    for(const a of data.artists){
+      if(existingArtists.has(a.id)||d.artists.some(x=>x.name.toLowerCase()===a.name.toLowerCase())){skipped++;continue;}
+      d.artists.push({...a,priority:clampPriority(a.priority)});
+    }
+    for(const e of validEvents){
+      if(existingEvents.has(e.id)){skipped++;continue;}
+      d.events.push(e);
+    }
+    const existingMemories=new Set(d.memories.map(m=>m.id));
+    for(const m of validMemories){
+      if(existingMemories.has(m.id)){skipped++;continue;}
+      d.memories.push(m);
+    }
+    // Reconcile all artist statuses against the merged concert set.
+    for(const a of [...d.artists]) reconcileArtist(d,a.id);
+    writeLocal(d);
+    return {artists:data.artists.length,events:validEvents.length,memories:validMemories.length,skipped};
+  }
+  return request('/api/import',{method:'POST',body:JSON.stringify(data)});
+ },
 };
