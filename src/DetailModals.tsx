@@ -20,10 +20,11 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
   onOpenEvent:(e:ConcertEvent)=>void;
 }){
   const attended=events.filter(e=>e.ticket_status==='attended').length;
-  const upcoming=events.filter(e=>e.ticket_status==='purchased').sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'));
+  const today=new Date().toISOString().slice(0,10);
+  const upcoming=events.filter(e=>e.ticket_status==='purchased'&&(!e.event_date||e.event_date>=today)).sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'));
   return <Modal title={artist.name} kicker="BAND FILE / PRIVATE COLLECTION" onClose={onClose}>
     <h2 className="modal-title">{artist.name}</h2>
-    <div className="modal-sub">{artist.genre}</div>
+    <div className="modal-sub">{artist.genre} · PRIORITY {artist.priority}/5</div>
     <div className="detail-actions">
       <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> Edit</button>
       <button className="ghost-button danger" onClick={onDelete}><Trash2 size={14}/> Delete</button>
