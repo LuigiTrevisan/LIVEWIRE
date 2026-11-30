@@ -105,6 +105,13 @@ async function reconcileArtistStatus(db:D1Database,artistId:string){
   }
 }
 
+async function deleteAttachmentsForEvents(db:D1Database,media:R2Bucket,eventIds:string[]){
+  for(const eventId of eventIds){
+    const rows=await db.prepare('SELECT key FROM attachments WHERE event_id=?').bind(eventId).all<{key:string}>();
+    for(const row of rows.results??[]) await media.delete(row.key);
+  }
+}
+
 export default {
  async fetch(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
@@ -157,7 +164,9 @@ export default {
    if(artistMatch&&request.method==='DELETE'){
     const existing=await getArtist(env.DB,artistMatch[1]);
     if(!existing) return json({error:'Artist not found.'},404);
-    const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM events WHERE artist_id=?').bind(existing.id).first<{n:number}>();
+    const eventRows=await env.DB.prepare('SELECT id FROM events WHERE artist_id=?').bind(existing.id).all<{id:string}>();
+    await deleteAttachmentsForEvents(env.DB,env.MEDIA,(eventRows.results??[]).map(row=>row.id));
+    const count=eventRows.results?.length??0;
     await env.DB.prepare('DELETE FROM artists WHERE id=?').bind(existing.id).run();
     return json({ok:true,deleted_events:count?.n??0});
    }
@@ -211,19 +220,17 @@ export default {
     fields.push('updated_at=CURRENT_TIMESTAMP');vals.push(eventMatch[1]);await env.DB.prepare(`UPDATE events SET ${fields.join(',')} WHERE id=?`).bind(...vals).run();
     const updated=await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(eventMatch[1]).first<{artist_id:string,ticket_status:TicketStatus}>();
     if(updated){
-      const artist=await getArtist(env.DB,updated.artist_id);
-      if(artist){
-        const next=statusAfterUpsert(artist.status,updated.ticket_status);
-        if(next!==artist.status) await env.DB.prepare('UPDATE artists SET status=?,status_source=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(next,'derived',artist.id).run();
-      }
-      // If the concert moved to another artist, reconcile both sides.
-      if(String(b.artist_id)&&String(b.artist_id)!==existing.artist_id) await reconcileArtistStatus(env.DB,String(existing.artist_id));
+      // Recompute from the complete post-update event set. This handles downgrades
+      // when an attended/purchased concert is edited, while preserving manual statuses.
+      await reconcileArtistStatus(env.DB,existing.artist_id);
+      if(updated.artist_id!==existing.artist_id) await reconcileArtistStatus(env.DB,updated.artist_id);
     }
     return json(await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(eventMatch[1]).first());
    }
    if(eventMatch&&request.method==='DELETE'){
     const existing=await env.DB.prepare('SELECT artist_id FROM events WHERE id=?').bind(eventMatch[1]).first<{artist_id:string}>();
     if(!existing) return json({error:'Concert not found.'},404);
+    await deleteAttachmentsForEvents(env.DB,env.MEDIA,[eventMatch[1]]);
     await env.DB.prepare('DELETE FROM events WHERE id=?').bind(eventMatch[1]).run();
     await reconcileArtistStatus(env.DB,existing.artist_id);
     return json({ok:true});
