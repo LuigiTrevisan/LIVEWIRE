@@ -234,26 +234,35 @@ export const api={
   const validMemories=(data.memories??[]).filter(m=>eventIds.has(m.event_id));
   if(local()){
     const d=readLocal();
-    const existingArtists=new Set(d.artists.map(a=>a.id));
-    const existingEvents=new Set(d.events.map(e=>e.id));
-    let skipped=0;
+    const artistMap=new Map<string,string>();
+    const eventMap=new Map<string,string>();
+    let importedArtists=0,importedEvents=0,importedMemories=0,skipped=0;
     for(const a of data.artists){
-      if(existingArtists.has(a.id)||d.artists.some(x=>x.name.toLowerCase()===a.name.toLowerCase())){skipped++;continue;}
+      const existing=d.artists.find(x=>x.id===a.id)
+        ??d.artists.find(x=>x.name.trim().toLowerCase()===a.name.trim().toLowerCase());
+      if(existing){artistMap.set(a.id,existing.id);skipped++;continue;}
       d.artists.push({...a,priority:clampPriority(a.priority)});
+      artistMap.set(a.id,a.id);
+      importedArtists++;
     }
-    for(const e of validEvents){
-      if(existingEvents.has(e.id)){skipped++;continue;}
-      d.events.push(e);
+    for(const e of data.events){
+      const artistId=artistMap.get(e.artist_id);
+      if(!artistId){skipped++;continue;}
+      const existing=d.events.find(x=>x.id===e.id);
+      if(existing){eventMap.set(e.id,existing.id);skipped++;continue;}
+      d.events.push({...e,artist_id:artistId});
+      eventMap.set(e.id,e.id);
+      importedEvents++;
     }
-    const existingMemories=new Set(d.memories.map(m=>m.id));
-    for(const m of validMemories){
-      if(existingMemories.has(m.id)){skipped++;continue;}
-      d.memories.push(m);
+    for(const m of data.memories??[]){
+      const eventId=eventMap.get(m.event_id);
+      if(!eventId||d.memories.some(x=>x.id===m.id)){skipped++;continue;}
+      d.memories.push({...m,event_id:eventId});
+      importedMemories++;
     }
-    // Reconcile all artist statuses against the merged concert set.
     for(const a of [...d.artists]) reconcileArtist(d,a.id);
     writeLocal(d);
-    return {artists:data.artists.length,events:validEvents.length,memories:validMemories.length,skipped};
+    return {artists:importedArtists,events:importedEvents,memories:importedMemories,skipped};
   }
   return request('/api/import',{method:'POST',body:JSON.stringify(data)});
  },
