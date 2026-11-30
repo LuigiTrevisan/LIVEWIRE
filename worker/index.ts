@@ -197,7 +197,7 @@ export default {
    }
    const eventMatch=url.pathname.match(/^\/api\/events\/([^/]+)$/);
    if(eventMatch&&request.method==='PATCH'){
-    const existing=await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(eventMatch[1]).first<Record<string,unknown>>();
+    const existing=await env.DB.prepare('SELECT artist_id FROM events WHERE id=?').bind(eventMatch[1]).first<{artist_id:string}>();
     if(!existing) return json({error:'Concert not found.'},404);
     const b=await request.json() as Record<string,unknown>;
     const allowed=['event_name','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url'];
