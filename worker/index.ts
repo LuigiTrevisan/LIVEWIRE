@@ -309,33 +309,66 @@ export default {
     const b=await request.json() as {format?:string;version?:number;artists?:Record<string,unknown>[];events?:Record<string,unknown>[];memories?:Record<string,unknown>[]};
     if(b.format!=='livewire-archive'||b.version!==1) return json({error:'Not a LIVEWIRE archive file.'},400);
     if(!Array.isArray(b.artists)||!Array.isArray(b.events)) return json({error:'Archive file is missing artists or concerts.'},400);
-    const artistIds=new Set(b.artists.map(a=>String(a.id)));
-    const validEvents=b.events.filter(e=>artistIds.has(String(e.artist_id)));
-    const eventIds=new Set(validEvents.map(e=>String(e.id)));
-    const validMemories=(b.memories??[]).filter(m=>eventIds.has(String(m.event_id)));
-    const batch=[] as D1PreparedStatement[];
-    let skipped=0;
+
+    const artistMap=new Map<string,string>();
+    const eventMap=new Map<string,string>();
+    let importedArtists=0,importedEvents=0,importedMemories=0,skipped=0;
+
+    // Resolve imported artists to existing records by ID first, then normalized name.
     for(const a of b.artists){
-      const aid=String(a.id);const name=String(a.name??'').trim();
-      if(!aid||!name){skipped++;continue;}
-      batch.push(env.DB.prepare('INSERT OR IGNORE INTO artists(id,name,genre,status,priority,notes) VALUES(?,?,?,?,?,?)')
-        .bind(aid,name,String(a.genre??'Unclassified')||'Unclassified',isArtistStatus(a.status)?a.status:'want',clampPriority(a.priority),strOrNull(a.notes)));
+      const sourceId=String(a.id??'').trim();
+      const name=String(a.name??'').trim();
+      if(!sourceId||!name){skipped++;continue;}
+      let existing=await env.DB.prepare('SELECT id FROM artists WHERE id=?').bind(sourceId).first<{id:string}>();
+      if(!existing) existing=await env.DB.prepare('SELECT id FROM artists WHERE lower(trim(name))=lower(trim(?)) LIMIT 1').bind(name).first<{id:string}>();
+      if(existing){
+        artistMap.set(sourceId,existing.id);
+        skipped++;
+        continue;
+      }
+      const status=isArtistStatus(a.status)?a.status:'want';
+      await env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes) VALUES(?,?,?,?,?,?)')
+        .bind(sourceId,name,String(a.genre??'Unclassified').trim()||'Unclassified',status,clampPriority(a.priority),strOrNull(a.notes)).run();
+      artistMap.set(sourceId,sourceId);
+      importedArtists++;
     }
-    for(const e of validEvents){
-      const eid=String(e.id);
-      if(!eid){skipped++;continue;}
-      batch.push(env.DB.prepare('INSERT OR IGNORE INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .bind(eid,String(e.artist_id),strOrNull(e.event_name),strOrNull(e.event_date),strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',isTicketStatus(e.ticket_status)?e.ticket_status:'none',numOrNull(e.ticket_price),strOrNull(e.currency),strOrNull(e.ticket_url),strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),strOrNull(e.setlist_url),lineupOrNull(e.lineup)));
+
+    // Preserve source event IDs where possible; never create an event with an
+    // unresolved artist reference. Existing event IDs are treated as duplicates.
+    for(const e of b.events){
+      const sourceEventId=String(e.id??'').trim();
+      const mappedArtistId=artistMap.get(String(e.artist_id??''));
+      if(!sourceEventId||!mappedArtistId){skipped++;continue;}
+      const existingEvent=await env.DB.prepare('SELECT id FROM events WHERE id=?').bind(sourceEventId).first<{id:string}>();
+      if(existingEvent){
+        eventMap.set(sourceEventId,existingEvent.id);
+        skipped++;
+        continue;
+      }
+      const date=strOrNull(e.event_date);
+      if(date&&!isDate(date)){skipped++;continue;}
+      const price=numOrNull(e.ticket_price);
+      if(price!==null&&price<0){skipped++;continue;}
+      const ticketStatus=isTicketStatus(e.ticket_status)?e.ticket_status:'none';
+      await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),strOrNull(e.ticket_url),strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),strOrNull(e.setlist_url),lineupOrNull(e.lineup)).run();
+      eventMap.set(sourceEventId,sourceEventId);
+      importedEvents++;
     }
-    for(const m of validMemories){
-      const mid=String(m.id);
-      if(!mid){skipped++;continue;}
-      batch.push(env.DB.prepare('INSERT OR IGNORE INTO memories(id,event_id,note) VALUES(?,?,?)').bind(mid,String(m.event_id),String(m.note??'').trim()));
+
+    for(const m of b.memories??[]){
+      const sourceMemoryId=String(m.id??'').trim();
+      const mappedEventId=eventMap.get(String(m.event_id??''));
+      const note=String(m.note??'').trim();
+      if(!sourceMemoryId||!mappedEventId||!note){skipped++;continue;}
+      const exists=await env.DB.prepare('SELECT id FROM memories WHERE id=?').bind(sourceMemoryId).first<{id:string}>();
+      if(exists){skipped++;continue;}
+      await env.DB.prepare('INSERT INTO memories(id,event_id,note) VALUES(?,?,?)').bind(sourceMemoryId,mappedEventId,note).run();
+      importedMemories++;
     }
-    if(batch.length) await env.DB.batch(batch);
-    // Reconcile every artist status against the merged concert set.
-    for(const a of b.artists) await reconcileArtistStatus(env.DB,String(a.id));
-    return json({artists:b.artists.length,events:validEvents.length,memories:validMemories.length,skipped});
+
+    for(const artistId of new Set(artistMap.values())) await reconcileArtistStatus(env.DB,artistId);
+    return json({artists:importedArtists,events:importedEvents,memories:importedMemories,skipped});
    }
 
    return json({error:'Not found.'},404);
