@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, CalendarDays, Check, ChevronDown, Disc3, Download, Filter, LayoutDashboard, Plus, Search, Ticket, X } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Check, ChevronDown, Disc3, Download, Filter, LayoutDashboard, Plus, Search, Ticket, Upload, X } from 'lucide-react';
 import { api } from './api';
-import type { Artist, ArtistStatus, Bootstrap, ConcertEvent, TicketStatus } from './types';
+import type { ArchiveExport, Artist, ArtistStatus, Bootstrap, ConcertEvent, TicketStatus } from './types';
 import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
@@ -32,7 +32,7 @@ function App() {
   const [error,setError] = useState('');
   const [toast,setToast] = useState('');
 
-  const reload = async () => { setBusy(true); try { setData(await api.bootstrap()); setError(''); } catch(e) { setError(e instanceof Error?e.message:'Could not load archive'); } finally { setBusy(false); } };
+  const reload = async () => { setBusy(true); try { const next=await api.bootstrap(); setData(next); setSelectedArtist(current=>current?next.artists.find(a=>a.id===current.id)??null:null); setSelectedEvent(current=>current?next.events.find(e=>e.id===current.id)??null:null); setError(''); } catch(e) { setError(e instanceof Error?e.message:'Could not load archive'); } finally { setBusy(false); } };
   useEffect(()=>{ void reload(); },[]);
 
   const notify = (s:string) => { setToast(s); window.setTimeout(()=>setToast(''),2600); };
@@ -71,7 +71,7 @@ function App() {
 
   const filteredEvents = useMemo(()=>sortedEvents.filter(e=>{
     const artist=artistById(e.artist_id);
-    const text=[artist?.name,e.artist_name,e.event_name,e.venue,e.city,e.state].filter(Boolean).join(' ').toLowerCase();
+    const text=[artist?.name,e.artist_name,e.event_name,e.venue,e.city,e.state,e.country,...(Array.isArray(e.lineup)?e.lineup:[])].filter(Boolean).join(' ').toLowerCase();
     if(eventQuery&&!text.includes(eventQuery.toLowerCase())) return false;
     if(eventArtistFilter!=='all'&&e.artist_id!==eventArtistFilter) return false;
     if(eventFilter==='all') return true;
@@ -158,6 +158,30 @@ function App() {
     } catch(e) { notify(e instanceof Error?e.message:'Export failed'); }
   };
 
+  const importArchiveFile = async(file:File) => {
+    try {
+      const parsed=JSON.parse(await file.text()) as ArchiveExport;
+      if(parsed.format!=='livewire-archive'||parsed.version!==1||!Array.isArray(parsed.artists)||!Array.isArray(parsed.events)){
+        throw new Error('This is not a valid LIVEWIRE archive file.');
+      }
+      setConfirm({
+        title:'Import archive?',
+        message:'Existing records will be kept. Matching bands will be reused and imported shows will be linked to them. JSON backups do not contain attachment files stored in R2.',
+        confirmLabel:'Import archive',
+        action:async()=>{
+          setSaving(true);
+          try{
+            const result=await api.importArchive(parsed);
+            await reload();
+            notify(`Imported ${result.artists} bands, ${result.events} shows and ${result.memories} memories. ${result.skipped} records skipped.`);
+            setConfirm(null);
+          }catch(e){notify(e instanceof Error?e.message:'Import failed');}
+          finally{setSaving(false);}
+        },
+      });
+    }catch(e){notify(e instanceof Error?e.message:'Could not read archive file');}
+  };
+
   const title = tab==='overview'?'The wall':tab==='artists'?'The bands':'The shows';
 
   return <div className="app-shell">
@@ -172,6 +196,10 @@ function App() {
       <div className="sidebar-stamp"><span>PERSONAL</span><strong>PRIVATE<br/>USE<br/>ONLY</strong><small>PERSONAL ARCHIVE</small></div>
       <div className="sidebar-bottom">
         <button className="export-button" onClick={()=>void exportArchive()}><Download size={13}/> EXPORT ARCHIVE</button>
+        <label className="export-button" style={{cursor:'pointer'}}>
+          <Upload size={13}/> IMPORT ARCHIVE
+          <input type="file" accept="application/json,.json" style={{display:'none'}} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void importArchiveFile(file);}}/>
+        </label>
         <span className="sidebar-note">PERSONAL COLLECTION</span>
       </div>
     </aside>
