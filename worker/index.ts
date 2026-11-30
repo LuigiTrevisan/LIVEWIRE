@@ -88,6 +88,7 @@ const parseLineup=(v:unknown):string[]|null=>{
   if(typeof v!=='string') return null;
   try{ const arr=JSON.parse(v); return Array.isArray(arr)?arr.map(String):null; }catch{ return null; }
 };
+const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null});
 
 async function getArtist(db:D1Database,artistId:string){
   return db.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists WHERE id=?').bind(artistId).first<{id:string;name:string;genre:string;status:ArtistStatus;priority:number;notes:string|null;status_source:'manual'|'derived'}>();
@@ -121,7 +122,7 @@ export default {
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at DESC').all(),
      env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,created_at FROM attachments ORDER BY created_at DESC').all(),
     ]);
-    return json({artists:artists.results,events:events.results,memories:memories.results,attachments:attachments.results});
+    return json({artists:artists.results.map(withParsedLineup),events:events.results.map(withParsedLineup),memories:memories.results,attachments:attachments.results});
    }
 
    /* ---------- artists ---------- */
@@ -290,10 +291,10 @@ export default {
    if(url.pathname==='/api/export'&&request.method==='GET'){
     const [artists,events,memories]=await Promise.all([
      env.DB.prepare('SELECT id,name,genre,status,priority,notes FROM artists ORDER BY name COLLATE NOCASE').all(),
-     env.DB.prepare('SELECT * FROM events ORDER BY event_date').all(),
+     env.DB.prepare('SELECT * FROM events ORDER BY event_date').all().then(r=>r.results.map(withParsedLineup)),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at').all(),
     ]);
-    return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events:events.results,memories:memories.results});
+    return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events,memories:memories.results});
    }
 
    /* ---------- import ---------- */
