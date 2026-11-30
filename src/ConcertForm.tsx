@@ -69,9 +69,9 @@ export function ConcertFormModal({ event, artists, events, preselectedArtistId, 
 
   const cityOptions=useMemo(()=>{
     const set=new Set<string>();
-    for(const e of events){ if(e.city) set.add(e.city); }
+    for(const e of events){ if(e.city&&e.country===v.country&&(!v.state||e.state===v.state)) set.add(e.city); }
     return [...set].sort((a,b)=>a.localeCompare(b));
-  },[events]);
+  },[events,v.country,v.state]);
 
   const venueOptions=useMemo(()=>{
     const set=new Set<string>();

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, CalendarDays, Check, ChevronDown, Disc3, Download, Filter, LayoutDashboard, Plus, Search, Ticket, X } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Check, ChevronDown, Disc3, Download, Filter, LayoutDashboard, Plus, Search, Ticket, Upload, X } from 'lucide-react';
 import { api } from './api';
-import type { Artist, ArtistStatus, Bootstrap, ConcertEvent, TicketStatus } from './types';
+import type { ArchiveExport, Artist, ArtistStatus, Bootstrap, ConcertEvent, TicketStatus } from './types';
 import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
@@ -32,7 +32,7 @@ function App() {
   const [error,setError] = useState('');
   const [toast,setToast] = useState('');
 
-  const reload = async () => { setBusy(true); try { setData(await api.bootstrap()); setError(''); } catch(e) { setError(e instanceof Error?e.message:'Could not load archive'); } finally { setBusy(false); } };
+  const reload = async () => { setBusy(true); try { const next=await api.bootstrap(); setData(next); setSelectedArtist(current=>current?next.artists.find(a=>a.id===current.id)??null:null); setSelectedEvent(current=>current?next.events.find(e=>e.id===current.id)??null:null); setError(''); } catch(e) { setError(e instanceof Error?e.message:'Could not load archive'); } finally { setBusy(false); } };
   useEffect(()=>{ void reload(); },[]);
 
   const notify = (s:string) => { setToast(s); window.setTimeout(()=>setToast(''),2600); };
@@ -71,7 +71,7 @@ function App() {
 
   const filteredEvents = useMemo(()=>sortedEvents.filter(e=>{
     const artist=artistById(e.artist_id);
-    const text=[artist?.name,e.artist_name,e.event_name,e.venue,e.city,e.state].filter(Boolean).join(' ').toLowerCase();
+    const text=[artist?.name,e.artist_name,e.event_name,e.venue,e.city,e.state,e.country,...(Array.isArray(e.lineup)?e.lineup:[])].filter(Boolean).join(' ').toLowerCase();
     if(eventQuery&&!text.includes(eventQuery.toLowerCase())) return false;
     if(eventArtistFilter!=='all'&&e.artist_id!==eventArtistFilter) return false;
     if(eventFilter==='all') return true;
@@ -97,7 +97,7 @@ function App() {
         ?`This band has ${n} concert record${n===1?'':'s'} in your archive. Deleting the band also deletes those concerts permanently — this cannot be undone.`
         :'This band will be removed from your collection permanently. This cannot be undone.',
       confirmLabel:'Delete band',
-      action:async()=>{ const ok=await run(()=>api.deleteArtist(a.id),`${a.name} deleted.`); if(ok){setSelectedArtist(null);setConfirm(null);} },
+      action:async()=>{ setConfirm(null); const ok=await run(()=>api.deleteArtist(a.id),`${a.name} deleted.`); if(ok)setSelectedArtist(null); },
     });
   };
 
@@ -106,21 +106,21 @@ function App() {
     const editing=concertForm.event;
     const payload:Partial<ConcertEvent>&{artist_id:string}={
       artist_id:values.artist_id,
-      lineup:values.lineup.trim()?values.lineup.split(',').map(s=>s.trim()).filter(Boolean):undefined,
-      event_name:values.event_name||undefined,
-      event_date:values.event_date||undefined,
-      venue:values.venue||undefined,
-      city:values.city||undefined,
-      state:values.state||undefined,
-      country:values.country||undefined,
+      lineup:values.lineup.trim()?values.lineup.split(',').map(s=>s.trim()).filter(Boolean):null,
+      event_name:values.event_name||null,
+      event_date:values.event_date||null,
+      venue:values.venue||null,
+      city:values.city||null,
+      state:values.state||null,
+      country:values.country||null,
       ticket_status:values.ticket_status,
-      ticket_price:values.ticket_price===''?undefined:Number(values.ticket_price),
-      currency:values.currency||undefined,
-      ticket_url:values.ticket_url||undefined,
-      rating:values.rating===''?undefined:Number(values.rating),
-      review:values.review||undefined,
-      travel_notes:values.travel_notes||undefined,
-      setlist_url:values.setlist_url||undefined,
+      ticket_price:values.ticket_price===''?null:Number(values.ticket_price),
+      currency:values.currency||null,
+      ticket_url:values.ticket_url||null,
+      rating:values.rating===''?null:Number(values.rating),
+      review:values.review||null,
+      travel_notes:values.travel_notes||null,
+      setlist_url:values.setlist_url||null,
     };
     const ok=await run(
       ()=>editing?api.updateEvent(editing.id,payload):api.addEvent(payload),
@@ -133,16 +133,16 @@ function App() {
       title:'Delete this concert?',
       message:`${artistById(e.artist_id)?.name??e.artist_name??'This concert'} — ${fmtDate(e.event_date)} will be removed permanently, along with its memories and attachments. This cannot be undone.`,
       confirmLabel:'Delete concert',
-      action:async()=>{ const ok=await run(()=>api.deleteEvent(e.id),'Concert deleted.'); if(ok){setSelectedEvent(null);setConfirm(null);} },
+      action:async()=>{ setConfirm(null); const ok=await run(()=>api.deleteEvent(e.id),'Concert deleted.'); if(ok)setSelectedEvent(null); },
     });
   };
   const markAttended = async(e:ConcertEvent) => { await run(()=>api.updateEvent(e.id,{ticket_status:'attended'}),'Concert marked attended.'); };
 
   /* ---------- memory + attachment actions ---------- */
-  const addMemory = async(note:string) => { if(!selectedEvent) return; await run(()=>api.addMemory(selectedEvent.id,note),'Memory added.'); };
-  const editMemory = async(id:string,note:string) => { await run(()=>api.updateMemory(id,note),'Memory updated.'); };
+  const addMemory = async(note:string) => { if(!selectedEvent) throw new Error('No concert selected.'); const ok=await run(()=>api.addMemory(selectedEvent.id,note),'Memory added.'); if(!ok) throw new Error('Memory was not saved.'); };
+  const editMemory = async(id:string,note:string) => { const ok=await run(()=>api.updateMemory(id,note),'Memory updated.'); if(!ok) throw new Error('Memory was not saved.'); };
   const deleteMemory = async(id:string) => { await run(()=>api.deleteMemory(id),'Memory deleted.'); };
-  const uploadAttachment = async(file:File) => { if(!selectedEvent) return; await run(()=>api.addAttachment(selectedEvent.id,file),'File attached.'); };
+  const uploadAttachment = async(file:File) => { if(!selectedEvent) throw new Error('No concert selected.'); const ok=await run(()=>api.addAttachment(selectedEvent.id,file),'File attached.'); if(!ok) throw new Error('File was not attached.'); };
   const deleteAttachment = async(id:string) => { await run(()=>api.deleteAttachment(id),'Attachment removed.'); };
 
   /* ---------- export ---------- */
@@ -156,6 +156,31 @@ function App() {
       a.click(); URL.revokeObjectURL(url);
       notify('Archive exported.');
     } catch(e) { notify(e instanceof Error?e.message:'Export failed'); }
+  };
+
+  const importArchiveFile = async(file:File) => {
+    try {
+      const parsed=JSON.parse(await file.text()) as ArchiveExport;
+      if(parsed.format!=='livewire-archive'||parsed.version!==1||!Array.isArray(parsed.artists)||!Array.isArray(parsed.events)){
+        throw new Error('This is not a valid LIVEWIRE archive file.');
+      }
+      setConfirm({
+        title:'Import archive?',
+        message:'Existing records will be kept. Matching bands will be reused and imported shows will be linked to them. JSON backups do not contain attachment files stored in R2.',
+        confirmLabel:'Import archive',
+        action:async()=>{
+          setConfirm(null);
+          setSaving(true);
+          try{
+            const result=await api.importArchive(parsed);
+            await reload();
+            notify(`Imported ${result.artists} bands, ${result.events} shows and ${result.memories} memories. ${result.skipped} records skipped.`);
+            setConfirm(null);
+          }catch(e){notify(e instanceof Error?e.message:'Import failed');}
+          finally{setSaving(false);}
+        },
+      });
+    }catch(e){notify(e instanceof Error?e.message:'Could not read archive file');}
   };
 
   const title = tab==='overview'?'The wall':tab==='artists'?'The bands':'The shows';
@@ -172,6 +197,10 @@ function App() {
       <div className="sidebar-stamp"><span>PERSONAL</span><strong>PRIVATE<br/>USE<br/>ONLY</strong><small>PERSONAL ARCHIVE</small></div>
       <div className="sidebar-bottom">
         <button className="export-button" onClick={()=>void exportArchive()}><Download size={13}/> EXPORT ARCHIVE</button>
+        <label className="export-button" style={{cursor:'pointer'}}>
+          <Upload size={13}/> IMPORT ARCHIVE
+          <input type="file" accept="application/json,.json" style={{display:'none'}} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void importArchiveFile(file);}}/>
+        </label>
         <span className="sidebar-note">PERSONAL COLLECTION</span>
       </div>
     </aside>

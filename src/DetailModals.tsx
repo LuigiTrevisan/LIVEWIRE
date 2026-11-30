@@ -20,10 +20,11 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
   onOpenEvent:(e:ConcertEvent)=>void;
 }){
   const attended=events.filter(e=>e.ticket_status==='attended').length;
-  const upcoming=events.filter(e=>e.ticket_status==='purchased').sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'));
+  const today=new Date().toISOString().slice(0,10);
+  const upcoming=events.filter(e=>e.ticket_status==='purchased'&&(!e.event_date||e.event_date>=today)).sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'));
   return <Modal title={artist.name} kicker="BAND FILE / PRIVATE COLLECTION" onClose={onClose}>
     <h2 className="modal-title">{artist.name}</h2>
-    <div className="modal-sub">{artist.genre}</div>
+    <div className="modal-sub">{artist.genre} · PRIORITY {artist.priority}/5</div>
     <div className="detail-actions">
       <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> Edit</button>
       <button className="ghost-button danger" onClick={onDelete}><Trash2 size={14}/> Delete</button>
@@ -78,14 +79,22 @@ export function ConcertDetailModal({ event, artist, memories, attachments, onClo
   const [editingMemoryText,setEditingMemoryText]=useState('');
   const [memoryBusy,setMemoryBusy]=useState(false);
   const [uploadError,setUploadError]=useState('');
+  const [memoryError,setMemoryError]=useState('');
   const location=[event.venue,event.city,event.state,event.country].filter(Boolean).join(', ');
   const isLocalFile=(a:Attachment)=>a.key.startsWith('local-');
 
   const addMemory=async()=>{
     if(!newMemory.trim()||memoryBusy) return;
-    setMemoryBusy(true);
+    setMemoryBusy(true);setMemoryError('');
     try{ await onAddMemory(newMemory.trim()); setNewMemory(''); }
+    catch(err){setMemoryError(err instanceof Error?err.message:'Memory could not be saved.');}
     finally{ setMemoryBusy(false); }
+  };
+  const saveMemory=async(id:string)=>{
+    setMemoryBusy(true);setMemoryError('');
+    try{await onEditMemory(id,editingMemoryText);setEditingMemoryId(null);}
+    catch(err){setMemoryError(err instanceof Error?err.message:'Memory could not be saved.');}
+    finally{setMemoryBusy(false);}
   };
 
   return <Modal title={event.event_name??artist?.name??'Concert'} kicker="SHOW FILE / PRIVATE COLLECTION" onClose={onClose} wide>
@@ -121,6 +130,7 @@ export function ConcertDetailModal({ event, artist, memories, attachments, onClo
     </>}
 
     <div className="form-label">MEMORIES / {memories.length}</div>
+    {memoryError&&<p className="form-error" role="alert">{memoryError}</p>}
     <div className="memory-add">
       <textarea rows={2} value={newMemory} onChange={e=>setNewMemory(e.target.value)} placeholder="Add a memory from this night…" aria-label="New memory"/>
       <button className="primary-button" onClick={()=>void addMemory()} disabled={memoryBusy||!newMemory.trim()}><Plus size={14}/> Add</button>
@@ -131,7 +141,7 @@ export function ConcertDetailModal({ event, artist, memories, attachments, onClo
           <textarea rows={2} value={editingMemoryText} onChange={e=>setEditingMemoryText(e.target.value)} aria-label="Edit memory"/>
           <div className="memory-actions">
             <button className="ghost-button" onClick={()=>{setEditingMemoryId(null);}}>Cancel</button>
-            <button className="primary-button" disabled={!editingMemoryText.trim()} onClick={()=>{void onEditMemory(m.id,editingMemoryText).then(()=>setEditingMemoryId(null));}}>Save</button>
+            <button className="primary-button" disabled={!editingMemoryText.trim()||memoryBusy} onClick={()=>{void saveMemory(m.id);}}>Save</button>
           </div>
         </div>
         :<div className="memory-item" key={m.id}>

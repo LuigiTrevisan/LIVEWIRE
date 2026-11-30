@@ -84,9 +84,11 @@ export const api={
     const d=readLocal();
     if(!d.artists.some(a=>a.id===id)) throw new Error('Artist not found.');
     const deleted=d.events.filter(e=>e.artist_id===id).length;
+    const removedEventIds=new Set(d.events.filter(e=>e.artist_id===id).map(e=>e.id));
     d.artists=d.artists.filter(a=>a.id!==id);
     d.events=d.events.filter(e=>e.artist_id!==id);
-    d.memories=d.memories.filter(m=>d.events.some(e=>e.id===m.event_id));
+    d.memories=d.memories.filter(m=>!removedEventIds.has(m.event_id));
+    d.attachments=d.attachments.filter(a=>!removedEventIds.has(a.event_id));
     writeLocal(d);return {deleted_events:deleted};
   }
   return request(`/api/artists/${id}`,{method:'DELETE'});
@@ -133,20 +135,9 @@ export const api={
     if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error('Artist not found.');
     const updated:ConcertEvent={...existing,...patch};
     d.events=d.events.map(e=>e.id===id?updated:e);
-    if(patch.artist_id!==undefined&&patch.artist_id!==existing.artist_id){
-      reconcileArtist(d,existing.artist_id);
-      const newArtist=d.artists.find(a=>a.id===updated.artist_id);
-      if(newArtist){
-        const next=statusAfterUpsert(newArtist.status,updated.ticket_status);
-        if(next!==newArtist.status) d.artists=d.artists.map(a=>a.id===newArtist.id?{...a,status:next,status_source:'derived'}:a);
-      }
-    }else{
-      const artist=d.artists.find(a=>a.id===updated.artist_id);
-      if(artist){
-        const next=statusAfterUpsert(artist.status,updated.ticket_status);
-        if(next!==artist.status) d.artists=d.artists.map(a=>a.id===artist.id?{...a,status:next,status_source:'derived'}:a);
-      }
-    }
+    // Recompute from the complete post-update event set, including downgrades.
+    reconcileArtist(d,existing.artist_id);
+    if(updated.artist_id!==existing.artist_id) reconcileArtist(d,updated.artist_id);
     writeLocal(d);return updated;
   }
   return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
@@ -237,32 +228,37 @@ export const api={
  async importArchive(data:ArchiveExport):Promise<ImportResult>{
   if(data.format!=='livewire-archive'||data.version!==1) throw new Error('Not a LIVEWIRE archive file.');
   if(!Array.isArray(data.artists)||!Array.isArray(data.events)) throw new Error('Archive file is missing artists or concerts.');
-  const artistIds=new Set(data.artists.map(a=>a.id));
-  const validEvents=data.events.filter(e=>artistIds.has(e.artist_id));
-  const eventIds=new Set(validEvents.map(e=>e.id));
-  const validMemories=(data.memories??[]).filter(m=>eventIds.has(m.event_id));
   if(local()){
     const d=readLocal();
-    const existingArtists=new Set(d.artists.map(a=>a.id));
-    const existingEvents=new Set(d.events.map(e=>e.id));
-    let skipped=0;
+    const artistMap=new Map<string,string>();
+    const eventMap=new Map<string,string>();
+    let importedArtists=0,importedEvents=0,importedMemories=0,skipped=0;
     for(const a of data.artists){
-      if(existingArtists.has(a.id)||d.artists.some(x=>x.name.toLowerCase()===a.name.toLowerCase())){skipped++;continue;}
+      const existing=d.artists.find(x=>x.id===a.id)
+        ??d.artists.find(x=>x.name.trim().toLowerCase()===a.name.trim().toLowerCase());
+      if(existing){artistMap.set(a.id,existing.id);skipped++;continue;}
       d.artists.push({...a,priority:clampPriority(a.priority)});
+      artistMap.set(a.id,a.id);
+      importedArtists++;
     }
-    for(const e of validEvents){
-      if(existingEvents.has(e.id)){skipped++;continue;}
-      d.events.push(e);
+    for(const e of data.events){
+      const artistId=artistMap.get(e.artist_id);
+      if(!artistId){skipped++;continue;}
+      const existing=d.events.find(x=>x.id===e.id);
+      if(existing){eventMap.set(e.id,existing.id);skipped++;continue;}
+      d.events.push({...e,artist_id:artistId});
+      eventMap.set(e.id,e.id);
+      importedEvents++;
     }
-    const existingMemories=new Set(d.memories.map(m=>m.id));
-    for(const m of validMemories){
-      if(existingMemories.has(m.id)){skipped++;continue;}
-      d.memories.push(m);
+    for(const m of data.memories??[]){
+      const eventId=eventMap.get(m.event_id);
+      if(!eventId||d.memories.some(x=>x.id===m.id)){skipped++;continue;}
+      d.memories.push({...m,event_id:eventId});
+      importedMemories++;
     }
-    // Reconcile all artist statuses against the merged concert set.
     for(const a of [...d.artists]) reconcileArtist(d,a.id);
     writeLocal(d);
-    return {artists:data.artists.length,events:validEvents.length,memories:validMemories.length,skipped};
+    return {artists:importedArtists,events:importedEvents,memories:importedMemories,skipped};
   }
   return request('/api/import',{method:'POST',body:JSON.stringify(data)});
  },
