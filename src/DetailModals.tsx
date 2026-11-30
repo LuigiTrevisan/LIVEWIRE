@@ -1,0 +1,163 @@
+import { useState } from 'react';
+import { CalendarDays, Check, ExternalLink, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
+import type { Artist, ArtistStatus, Attachment, ConcertEvent, Memory } from './types';
+import { Modal, ActionMenu } from './components';
+
+const statusLabel: Record<ArtistStatus,string> = { want:'On the list', ticketed:'Ticket secured', attended:'Seen live' };
+const ticketLabel = { none:'No ticket', purchased:'Ticket secured', attended:'Attended' } as const;
+const fmtDate = (v?:string|null) => v ? new Date(`${v}T12:00:00`).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : 'Date unconfirmed';
+
+/* ---------- Artist detail ---------- */
+
+export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
+  artist:Artist;
+  events:ConcertEvent[];
+  onClose:()=>void;
+  onStatus:(s:ArtistStatus)=>void;
+  onAddEvent:()=>void;
+  onEdit:()=>void;
+  onDelete:()=>void;
+  onOpenEvent:(e:ConcertEvent)=>void;
+}){
+  const attended=events.filter(e=>e.ticket_status==='attended').length;
+  const upcoming=events.filter(e=>e.ticket_status==='purchased').sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'));
+  return <Modal title={artist.name} kicker="BAND FILE / PRIVATE COLLECTION" onClose={onClose}>
+    <h2 className="modal-title">{artist.name}</h2>
+    <div className="modal-sub">{artist.genre}</div>
+    <div className="detail-actions">
+      <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> Edit</button>
+      <button className="ghost-button danger" onClick={onDelete}><Trash2 size={14}/> Delete</button>
+    </div>
+    <div className="detail-stats">
+      <div><strong>{events.length}</strong><span>SHOWS LOGGED</span></div>
+      <div><strong>{attended}</strong><span>ATTENDED</span></div>
+      <div><strong>{upcoming.length}</strong><span>TICKETS IN HAND</span></div>
+    </div>
+    <div className="form-label">YOUR STATUS</div>
+    <div className="status-choices">
+      {(['want','ticketed','attended'] as ArtistStatus[]).map(s=>
+        <button key={s} className={artist.status===s?'chosen':''} onClick={()=>onStatus(s)}>{statusLabel[s]}</button>)}
+    </div>
+    {artist.notes&&<>
+      <div className="form-label">PERSONAL NOTES</div>
+      <p className="detail-notes">{artist.notes}</p>
+    </>}
+    {upcoming.length>0&&<>
+      <div className="form-label">UPCOMING TICKETED SHOWS</div>
+      {upcoming.map(e=><button key={e.id} className="mini-event clickable" onClick={()=>onOpenEvent(e)}>
+        <span>{fmtDate(e.event_date)}</span><strong>{e.event_name||'Concert event'}</strong><small><Ticket size={11}/> {ticketLabel[e.ticket_status]}</small>
+      </button>)}
+    </>}
+    <div className="form-label">SHOW HISTORY / {events.length}</div>
+    {events.length?events.map(e=><button key={e.id} className="mini-event clickable" onClick={()=>onOpenEvent(e)}>
+      <span>{fmtDate(e.event_date)}</span><strong>{e.event_name||'Concert event'}</strong><small>{ticketLabel[e.ticket_status]}</small>
+    </button>):<div className="muted-note">No individual shows logged for this band.</div>}
+    <button className="primary-button full" onClick={onAddEvent}><Plus size={16}/> LOG A SHOW FOR THIS BAND</button>
+  </Modal>;
+}
+
+/* ---------- Concert detail ---------- */
+
+export function ConcertDetailModal({ event, artist, memories, attachments, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
+  event:ConcertEvent;
+  artist?:Artist;
+  memories:Memory[];
+  attachments:Attachment[];
+  onClose:()=>void;
+  onEdit:()=>void;
+  onDelete:()=>void;
+  onMarkAttended:()=>void;
+  onAddMemory:(note:string)=>Promise<void>;
+  onEditMemory:(id:string,note:string)=>Promise<void>;
+  onDeleteMemory:(id:string)=>Promise<void>;
+  onUploadAttachment:(file:File)=>Promise<void>;
+  onDeleteAttachment:(id:string)=>Promise<void>;
+}){
+  const [newMemory,setNewMemory]=useState('');
+  const [editingMemoryId,setEditingMemoryId]=useState<string|null>(null);
+  const [editingMemoryText,setEditingMemoryText]=useState('');
+  const [memoryBusy,setMemoryBusy]=useState(false);
+  const [uploadError,setUploadError]=useState('');
+  const location=[event.venue,event.city,event.state,event.country].filter(Boolean).join(', ');
+  const isLocalFile=(a:Attachment)=>a.key.startsWith('local-');
+
+  const addMemory=async()=>{
+    if(!newMemory.trim()||memoryBusy) return;
+    setMemoryBusy(true);
+    try{ await onAddMemory(newMemory.trim()); setNewMemory(''); }
+    finally{ setMemoryBusy(false); }
+  };
+
+  return <Modal title={event.event_name??artist?.name??'Concert'} kicker="SHOW FILE / PRIVATE COLLECTION" onClose={onClose} wide>
+    <h2 className="modal-title">{artist?.name??event.artist_name??'Unknown artist'}</h2>
+    <div className="modal-sub">{[event.event_name,fmtDate(event.event_date)].filter(Boolean).join(' · ')||'Concert record'}</div>
+    <div className="detail-actions">
+      {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={onMarkAttended}><Check size={14}/> Mark attended</button>}
+      <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> Edit</button>
+      <button className="ghost-button danger" onClick={onDelete}><Trash2 size={14}/> Delete</button>
+    </div>
+
+    <div className="detail-grid">
+      <div className="detail-cell"><span>DATE</span><strong>{fmtDate(event.event_date)}</strong></div>
+      <div className="detail-cell"><span>VENUE</span><strong>{event.venue??'Not recorded'}</strong></div>
+      <div className="detail-cell"><span>LOCATION</span><strong>{location||'Not recorded'}</strong></div>
+      <div className="detail-cell"><span>TICKET</span><strong>{ticketLabel[event.ticket_status]}{event.ticket_price!=null?` · ${event.ticket_price} ${event.currency??''}`:''}</strong></div>
+      {event.ticket_url&&<div className="detail-cell"><span>TICKET URL</span><strong><a href={event.ticket_url} target="_blank" rel="noreferrer">Open link <ExternalLink size={11}/></a></strong></div>}
+      {event.rating!=null&&<div className="detail-cell"><span>RATING</span><strong>{event.rating}/10 <Star size={11} className="star"/></strong></div>}
+      {event.setlist_url&&<div className="detail-cell"><span>SETLIST</span><strong><a href={event.setlist_url} target="_blank" rel="noreferrer">View setlist <ExternalLink size={11}/></a></strong></div>}
+    </div>
+
+    {event.review&&<>
+      <div className="form-label">PERSONAL REVIEW</div>
+      <p className="detail-notes">{event.review}</p>
+    </>}
+    {event.travel_notes&&<>
+      <div className="form-label">TRAVEL NOTES</div>
+      <p className="detail-notes">{event.travel_notes}</p>
+    </>}
+
+    <div className="form-label">MEMORIES / {memories.length}</div>
+    <div className="memory-add">
+      <textarea rows={2} value={newMemory} onChange={e=>setNewMemory(e.target.value)} placeholder="Add a memory from this night…" aria-label="New memory"/>
+      <button className="primary-button" onClick={()=>void addMemory()} disabled={memoryBusy||!newMemory.trim()}><Plus size={14}/> Add</button>
+    </div>
+    {memories.length?memories.map(m=>
+      editingMemoryId===m.id
+        ?<div className="memory-item editing" key={m.id}>
+          <textarea rows={2} value={editingMemoryText} onChange={e=>setEditingMemoryText(e.target.value)} aria-label="Edit memory"/>
+          <div className="memory-actions">
+            <button className="ghost-button" onClick={()=>{setEditingMemoryId(null);}}>Cancel</button>
+            <button className="primary-button" disabled={!editingMemoryText.trim()} onClick={()=>{void onEditMemory(m.id,editingMemoryText).then(()=>setEditingMemoryId(null));}}>Save</button>
+          </div>
+        </div>
+        :<div className="memory-item" key={m.id}>
+          <p>{m.note}</p>
+          <div className="memory-actions">
+            <button className="icon-button small" aria-label="Edit memory" onClick={()=>{setEditingMemoryId(m.id);setEditingMemoryText(m.note);}}><Pencil size={13}/></button>
+            <button className="icon-button small" aria-label="Delete memory" onClick={()=>void onDeleteMemory(m.id)}><Trash2 size={13}/></button>
+          </div>
+        </div>
+    ):<div className="muted-note">No memories recorded yet.</div>}
+
+    <div className="form-label">ATTACHMENTS / {attachments.length}</div>
+    <label className="upload-button">
+      <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>{
+        const f=e.target.files?.[0];
+        if(f){ void onUploadAttachment(f).catch(err=>setUploadError(err instanceof Error?err.message:'Upload failed')); }
+        e.target.value='';
+      }}/>
+      <Upload size={14}/> Attach ticket, poster or photo
+    </label>
+    {uploadError&&<p className="form-error" role="alert">{uploadError}</p>}
+    {attachments.length?attachments.map(a=><div className="attachment-item" key={a.id}>
+      <Paperclip size={13}/>
+      {isLocalFile(a)
+        ?<span className="attachment-name">{a.filename} <small>(local demo — file not stored)</small></span>
+        :<a href={`/api/attachments/${a.id}/download`} target="_blank" rel="noreferrer" className="attachment-name">{a.filename}</a>}
+      <small>{Math.round(a.size/1024)} KB</small>
+      <button className="icon-button small" aria-label={`Remove ${a.filename}`} onClick={()=>void onDeleteAttachment(a.id)}><Trash2 size={13}/></button>
+    </div>):<div className="muted-note">No files attached yet.</div>}
+
+    <div className="mini-event" style={{border:'none'}}><span><CalendarDays size={11}/> RECORD</span><strong>{event.id.slice(0,8)}</strong><small>PRIVATE</small></div>
+  </Modal>;
+}
