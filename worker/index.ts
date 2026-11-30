@@ -356,10 +356,12 @@ export default {
       const date=strOrNull(e.event_date);
       if(date&&!isDate(date)){skipped++;continue;}
       const price=numOrNull(e.ticket_price);
-      if(price!==null&&price<0){skipped++;continue;}
+      if((e.ticket_price!==null&&e.ticket_price!==undefined&&e.ticket_price!==''&&price===null)||(price!==null&&price<0)){skipped++;continue;}
+      const ticketUrl=strOrNull(e.ticket_url),setlistUrl=strOrNull(e.setlist_url);
+      if((ticketUrl&&!isUrl(ticketUrl))||(setlistUrl&&!isUrl(setlistUrl))){skipped++;continue;}
       const ticketStatus=isTicketStatus(e.ticket_status)?e.ticket_status:'none';
       await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),strOrNull(e.ticket_url),strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),strOrNull(e.setlist_url),lineupOrNull(e.lineup)).run();
+        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,lineupOrNull(e.lineup)).run();
       eventMap.set(sourceEventId,sourceEventId);
       importedEvents++;
     }
