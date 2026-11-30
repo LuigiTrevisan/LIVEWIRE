@@ -228,10 +228,6 @@ export const api={
  async importArchive(data:ArchiveExport):Promise<ImportResult>{
   if(data.format!=='livewire-archive'||data.version!==1) throw new Error('Not a LIVEWIRE archive file.');
   if(!Array.isArray(data.artists)||!Array.isArray(data.events)) throw new Error('Archive file is missing artists or concerts.');
-  const artistIds=new Set(data.artists.map(a=>a.id));
-  const validEvents=data.events.filter(e=>artistIds.has(e.artist_id));
-  const eventIds=new Set(validEvents.map(e=>e.id));
-  const validMemories=(data.memories??[]).filter(m=>eventIds.has(m.event_id));
   if(local()){
     const d=readLocal();
     const artistMap=new Map<string,string>();
