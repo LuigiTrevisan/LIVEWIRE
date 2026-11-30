@@ -28,7 +28,7 @@ const CURRENCIES = ['BRL','USD','EUR','GBP','ARS','MXN','CLP','COP','PEN','UYU',
 function toValues(event:ConcertEvent|null, artists:Artist[], preselectedArtistId?:string):ConcertFormValues {
   if(event) return {
     artist_id:event.artist_id,
-    lineup:(event.lineup??[]).join(', '),
+    lineup:Array.isArray(event.lineup)?event.lineup.join(', '):typeof event.lineup==='string'?event.lineup:'',
     event_name:event.event_name??'',
     event_date:event.event_date??'',
     venue:event.venue??'',

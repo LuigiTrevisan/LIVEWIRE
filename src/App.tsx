@@ -244,7 +244,7 @@ function App() {
           <div className="event-list">{filteredEvents.map(e=><div className="event-row" key={e.id}>
             <button className="event-main" onClick={()=>setSelectedEvent(e)}>
               <div className="event-date"><small>{e.event_date&&e.event_date>=today()?'UPCOMING':'RECORD'}</small>{e.event_date?new Date(`${e.event_date}T12:00:00`).toLocaleDateString('en-US',{day:'2-digit',month:'short',year:'numeric'}):'DATE TBD'}</div>
-              <div className="event-info"><strong>{artistById(e.artist_id)?.name??e.artist_name??'Unknown artist'}{e.lineup?.length?` + ${e.lineup.length}`:''}</strong><span>{[e.event_name,e.venue,e.city,e.state].filter(Boolean).join(' · ')||'Details not recorded'}</span></div>
+              <div className="event-info"><strong>{artistById(e.artist_id)?.name??e.artist_name??'Unknown artist'}{Array.isArray(e.lineup)&&e.lineup.length?` + ${e.lineup.length}`:''}</strong><span>{[e.event_name,e.venue,e.city,e.state].filter(Boolean).join(' · ')||'Details not recorded'}</span></div>
               <span className={`row-status ${e.ticket_status}`}>{ticketLabel[e.ticket_status]}</span>
             </button>
             {e.ticket_status!=='attended'&&<button className="small-action" onClick={()=>void markAttended(e)} title="Mark as attended" aria-label="Mark as attended"><Check size={15}/></button>}
