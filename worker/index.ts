@@ -277,7 +277,12 @@ export default {
     const key=`${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
     await env.MEDIA.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
     const a={id:id(),event_id:attachmentMatch[1],key,filename:file.name,content_type:file.type,size:file.size};
-    await env.DB.prepare('INSERT INTO attachments(id,event_id,key,filename,content_type,size) VALUES(?,?,?,?,?,?)').bind(a.id,a.event_id,a.key,a.filename,a.content_type,a.size).run();
+    try{
+      await env.DB.prepare('INSERT INTO attachments(id,event_id,key,filename,content_type,size) VALUES(?,?,?,?,?,?)').bind(a.id,a.event_id,a.key,a.filename,a.content_type,a.size).run();
+    }catch(err){
+      await env.MEDIA.delete(key);
+      throw err;
+    }
     return json(a,201);
    }
    const attachmentItemMatch=url.pathname.match(/^\/api\/attachments\/([^/]+)$/);
