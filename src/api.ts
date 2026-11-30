@@ -116,6 +116,7 @@ export const api={
       rating:clampRating(input.rating),
       review:input.review??null,
       setlist_url:input.setlist_url??null,
+      lineup:Array.isArray(input.lineup)&&input.lineup.length?input.lineup:null,
     };
     d.events.push(e);
     const next=statusAfterUpsert(artist.status,e.ticket_status);
