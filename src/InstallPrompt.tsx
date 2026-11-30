@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
-const cardStyle: React.CSSProperties = {
+const cardStyle: CSSProperties = {
   position: 'fixed',
   zIndex: 50,
   right: 16,
@@ -33,6 +34,7 @@ const buttonStyle: React.CSSProperties = {
 export default function InstallPrompt() {
   const [promptEvent, setPromptEvent] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -40,6 +42,7 @@ export default function InstallPrompt() {
     const standalone = window.matchMedia('(display-mode: standalone)').matches
       || (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
     setInstalled(standalone);
+    setIsAndroid(/Android/i.test(window.navigator.userAgent));
 
     const onBeforeInstall = (event: Event) => {
       event.preventDefault();
@@ -73,7 +76,7 @@ export default function InstallPrompt() {
     }
   };
 
-  if (installed) return null;
+  if (installed || (!isAndroid && !promptEvent)) return null;
 
   return (
     <aside style={cardStyle} aria-label="Install LIVEWIRE">
