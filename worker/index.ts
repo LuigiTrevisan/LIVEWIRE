@@ -204,12 +204,14 @@ export default {
     const fields:string[]=[];const vals:unknown[]=[];
     for(const k of allowed){
       if(!(k in b)) continue;
-      if(k==='ticket_status'){if(!isTicketStatus(b[k]))return json({error:'Invalid ticket status.'},400);}
-      else if(k==='event_date'){const d=strOrNull(b[k]);if(d&&!isDate(d))return json({error:'Date must be in YYYY-MM-DD format.'},400);}
-      else if(k==='ticket_price'){const n=numOrNull(b[k]);if(b[k]!==null&&b[k]!==''&&n===null)return json({error:'Ticket price must be a valid number.'},400);if(n!==null&&n<0)return json({error:'Ticket price cannot be negative.'},400);b[k]=n;}
-      else if(k==='rating'){b[k]=clampRating(b[k]);}
-      else if(k==='ticket_url'||k==='setlist_url'){const u=strOrNull(b[k]);if(u&&!isUrl(u))return json({error:'URL must start with http:// or https://.'},400);}
-      fields.push(`${k}=?`);vals.push(b[k]);
+      let value=b[k];
+      if(k==='ticket_status'){if(!isTicketStatus(value))return json({error:'Invalid ticket status.'},400);}
+      else if(k==='event_date'){value=strOrNull(value);if(value&&!isDate(value as string))return json({error:'Date must be in YYYY-MM-DD format.'},400);}
+      else if(k==='ticket_price'){const n=numOrNull(value);if(value!==null&&value!==''&&n===null)return json({error:'Ticket price must be a valid number.'},400);if(n!==null&&n<0)return json({error:'Ticket price cannot be negative.'},400);value=n;}
+      else if(k==='rating'){value=clampRating(value);}
+      else if(k==='ticket_url'||k==='setlist_url'){value=strOrNull(value);if(value&&!isUrl(value as string))return json({error:'URL must start with http:// or https://.'},400);}
+      else value=strOrNull(value);
+      fields.push(`${k}=?`);vals.push(value);
     }
     if('lineup' in b){fields.push('lineup=?');vals.push(lineupOrNull(b.lineup));}
     if('artist_id' in b){
