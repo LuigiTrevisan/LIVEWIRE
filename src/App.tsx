@@ -55,7 +55,16 @@ function App() {
     return b.event_date.localeCompare(a.event_date); // newest first
   }),[data.events]);
 
-  const nextEvent = sortedEvents.find(e=>e.event_date&&e.event_date>=today()&&e.ticket_status!=='attended') ?? sortedEvents.find(e=>e.ticket_status==='purchased');
+  const nextEvent = useMemo(()=>{
+    const t=today();
+    const upcoming=data.events
+      .filter(e=>e.event_date&&e.event_date>=t&&e.ticket_status!=='attended')
+      .sort((a,b)=>a.event_date!.localeCompare(b.event_date!));
+    if(upcoming.length) return upcoming[0];
+    return data.events
+      .filter(e=>e.ticket_status==='purchased')
+      .sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'))[0];
+  },[data.events]);
   const ticketedArtists = useMemo(()=>data.artists.filter(a=>a.status==='ticketed').sort((a,b)=>a.name.localeCompare(b.name)),[data.artists]);
   const attendedArtists = useMemo(()=>data.artists.filter(a=>a.status==='attended').sort((a,b)=>a.name.localeCompare(b.name)),[data.artists]);
   const filtered = useMemo(()=>data.artists.filter(a=>(filter==='all'||a.status===filter)&&a.name.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name)),[data.artists,filter,query]);
@@ -97,6 +106,7 @@ function App() {
     const editing=concertForm.event;
     const payload:Partial<ConcertEvent>&{artist_id:string}={
       artist_id:values.artist_id,
+      lineup:values.lineup.trim()?values.lineup.split(',').map(s=>s.trim()).filter(Boolean):undefined,
       event_name:values.event_name||undefined,
       event_date:values.event_date||undefined,
       venue:values.venue||undefined,
@@ -234,7 +244,7 @@ function App() {
           <div className="event-list">{filteredEvents.map(e=><div className="event-row" key={e.id}>
             <button className="event-main" onClick={()=>setSelectedEvent(e)}>
               <div className="event-date"><small>{e.event_date&&e.event_date>=today()?'UPCOMING':'RECORD'}</small>{e.event_date?new Date(`${e.event_date}T12:00:00`).toLocaleDateString('en-US',{day:'2-digit',month:'short',year:'numeric'}):'DATE TBD'}</div>
-              <div className="event-info"><strong>{artistById(e.artist_id)?.name??e.artist_name??'Unknown artist'}</strong><span>{[e.event_name,e.venue,e.city,e.state].filter(Boolean).join(' · ')||'Details not recorded'}</span></div>
+              <div className="event-info"><strong>{artistById(e.artist_id)?.name??e.artist_name??'Unknown artist'}{e.lineup?.length?` + ${e.lineup.length}`:''}</strong><span>{[e.event_name,e.venue,e.city,e.state].filter(Boolean).join(' · ')||'Details not recorded'}</span></div>
               <span className={`row-status ${e.ticket_status}`}>{ticketLabel[e.ticket_status]}</span>
             </button>
             {e.ticket_status!=='attended'&&<button className="small-action" onClick={()=>void markAttended(e)} title="Mark as attended" aria-label="Mark as attended"><Check size={15}/></button>}

@@ -14,6 +14,7 @@ export interface ConcertEvent {
   id: string;
   artist_id: string;
   artist_name?: string;
+  lineup?: string[] | null;
   event_name?: string | null;
   event_date?: string | null;
   venue?: string | null;

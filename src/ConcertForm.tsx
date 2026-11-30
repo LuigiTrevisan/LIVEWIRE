@@ -6,6 +6,7 @@ import { Combobox, Modal } from './components';
 
 export interface ConcertFormValues {
   artist_id: string;
+  lineup: string;
   event_name: string;
   event_date: string;
   venue: string;
@@ -27,6 +28,7 @@ const CURRENCIES = ['BRL','USD','EUR','GBP','ARS','MXN','CLP','COP','PEN','UYU',
 function toValues(event:ConcertEvent|null, artists:Artist[], preselectedArtistId?:string):ConcertFormValues {
   if(event) return {
     artist_id:event.artist_id,
+    lineup:(event.lineup??[]).join(', '),
     event_name:event.event_name??'',
     event_date:event.event_date??'',
     venue:event.venue??'',
@@ -44,6 +46,7 @@ function toValues(event:ConcertEvent|null, artists:Artist[], preselectedArtistId
   };
   return {
     artist_id:preselectedArtistId??artists[0]?.id??'',
+    lineup:'',
     event_name:'',event_date:'',venue:'',
     country:DEFAULT_COUNTRY,state:'',city:'',
     ticket_status:'purchased',ticket_price:'',currency:'BRL',
@@ -104,6 +107,9 @@ export function ConcertFormModal({ event, artists, events, preselectedArtistId, 
         </label>
         <label className="form-label">TOUR / EVENT
           <input value={v.event_name} onChange={e=>set({event_name:e.target.value})} placeholder="Tour, festival or event name"/>
+        </label>
+        <label className="form-label">LINEUP — OTHER ARTISTS ON THE BILL
+          <input value={v.lineup} onChange={e=>set({lineup:e.target.value})} placeholder="e.g. Faith No More, Mastodon (comma-separated)"/>
         </label>
         <div className="two-fields">
           <label className="form-label">DATE

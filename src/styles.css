@@ -181,6 +181,9 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .modal-title { margin: 23px 0 6px; color: var(--bone); font: 800 42px/.9 var(--display); letter-spacing: -.02em; text-transform: uppercase; overflow-wrap: anywhere; }
 .modal-title em { color: var(--red); font-style: normal; }
 .modal-sub { margin-bottom: 25px; color: var(--muted); font-size: 8px; }
+.lineup-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -14px 0 20px; }
+.lineup-strip span { color: var(--red); font: 7px var(--mono); letter-spacing: .1em; }
+.lineup-strip em { padding: 4px 9px; border: 1px solid #4a473f; background: #161513; color: var(--bone-dim); font: 10px 'Space Grotesk',sans-serif; font-style: normal; }
 .form-label { display: flex; flex-direction: column; gap: 8px; margin: 18px 0; color: #a39d90; font-size: 7px; }
 .form-label input, .form-label select { width: 100%; height: 43px; padding: 0 11px; border: 1px solid #4a473f; outline: 0; background: #121210; color: var(--bone); font: 12px 'Space Grotesk',sans-serif; letter-spacing: 0; }
 .form-label input:focus, .form-label select:focus { border-color: var(--red); }

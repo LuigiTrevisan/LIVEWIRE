@@ -91,6 +91,10 @@ export function ConcertDetailModal({ event, artist, memories, attachments, onClo
   return <Modal title={event.event_name??artist?.name??'Concert'} kicker="SHOW FILE / PRIVATE COLLECTION" onClose={onClose} wide>
     <h2 className="modal-title">{artist?.name??event.artist_name??'Unknown artist'}</h2>
     <div className="modal-sub">{[event.event_name,fmtDate(event.event_date)].filter(Boolean).join(' · ')||'Concert record'}</div>
+    {event.lineup&&event.lineup.length>0&&<div className="lineup-strip">
+      <span>WITH</span>
+      {event.lineup.map(name=><em key={name}>{name}</em>)}
+    </div>}
     <div className="detail-actions">
       {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={onMarkAttended}><Check size={14}/> Mark attended</button>}
       <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> Edit</button>
