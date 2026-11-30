@@ -182,6 +182,7 @@ export default {
     if(event_date&&!isDate(event_date)) return json({error:'Date must be in YYYY-MM-DD format.'},400);
     const rating=clampRating(b.rating);
     const ticket_price=numOrNull(b.ticket_price);
+    if(b.ticket_price!==undefined&&b.ticket_price!==null&&b.ticket_price!==''&&ticket_price===null) return json({error:'Ticket price must be a valid number.'},400);
     if(ticket_price!==null&&ticket_price<0) return json({error:'Ticket price cannot be negative.'},400);
     const ticket_url=strOrNull(b.ticket_url);
     if(ticket_url&&!isUrl(ticket_url)) return json({error:'Ticket URL must start with http:// or https://.'},400);
@@ -205,7 +206,7 @@ export default {
       if(!(k in b)) continue;
       if(k==='ticket_status'){if(!isTicketStatus(b[k]))return json({error:'Invalid ticket status.'},400);}
       else if(k==='event_date'){const d=strOrNull(b[k]);if(d&&!isDate(d))return json({error:'Date must be in YYYY-MM-DD format.'},400);}
-      else if(k==='ticket_price'){const n=numOrNull(b[k]);if(n!==null&&n<0)return json({error:'Ticket price cannot be negative.'},400);}
+      else if(k==='ticket_price'){const n=numOrNull(b[k]);if(b[k]!==null&&b[k]!==''&&n===null)return json({error:'Ticket price must be a valid number.'},400);if(n!==null&&n<0)return json({error:'Ticket price cannot be negative.'},400);b[k]=n;}
       else if(k==='rating'){b[k]=clampRating(b[k]);}
       else if(k==='ticket_url'||k==='setlist_url'){const u=strOrNull(b[k]);if(u&&!isUrl(u))return json({error:'URL must start with http:// or https://.'},400);}
       fields.push(`${k}=?`);vals.push(b[k]);
