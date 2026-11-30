@@ -97,7 +97,7 @@ function App() {
         ?`This band has ${n} concert record${n===1?'':'s'} in your archive. Deleting the band also deletes those concerts permanently — this cannot be undone.`
         :'This band will be removed from your collection permanently. This cannot be undone.',
       confirmLabel:'Delete band',
-      action:async()=>{ const ok=await run(()=>api.deleteArtist(a.id),`${a.name} deleted.`); if(ok){setSelectedArtist(null);setConfirm(null);} },
+      action:async()=>{ setConfirm(null); const ok=await run(()=>api.deleteArtist(a.id),`${a.name} deleted.`); if(ok)setSelectedArtist(null); },
     });
   };
 
@@ -133,16 +133,16 @@ function App() {
       title:'Delete this concert?',
       message:`${artistById(e.artist_id)?.name??e.artist_name??'This concert'} — ${fmtDate(e.event_date)} will be removed permanently, along with its memories and attachments. This cannot be undone.`,
       confirmLabel:'Delete concert',
-      action:async()=>{ const ok=await run(()=>api.deleteEvent(e.id),'Concert deleted.'); if(ok){setSelectedEvent(null);setConfirm(null);} },
+      action:async()=>{ setConfirm(null); const ok=await run(()=>api.deleteEvent(e.id),'Concert deleted.'); if(ok)setSelectedEvent(null); },
     });
   };
   const markAttended = async(e:ConcertEvent) => { await run(()=>api.updateEvent(e.id,{ticket_status:'attended'}),'Concert marked attended.'); };
 
   /* ---------- memory + attachment actions ---------- */
-  const addMemory = async(note:string) => { if(!selectedEvent) return; await run(()=>api.addMemory(selectedEvent.id,note),'Memory added.'); };
-  const editMemory = async(id:string,note:string) => { await run(()=>api.updateMemory(id,note),'Memory updated.'); };
+  const addMemory = async(note:string) => { if(!selectedEvent) throw new Error('No concert selected.'); const ok=await run(()=>api.addMemory(selectedEvent.id,note),'Memory added.'); if(!ok) throw new Error('Memory was not saved.'); };
+  const editMemory = async(id:string,note:string) => { const ok=await run(()=>api.updateMemory(id,note),'Memory updated.'); if(!ok) throw new Error('Memory was not saved.'); };
   const deleteMemory = async(id:string) => { await run(()=>api.deleteMemory(id),'Memory deleted.'); };
-  const uploadAttachment = async(file:File) => { if(!selectedEvent) return; await run(()=>api.addAttachment(selectedEvent.id,file),'File attached.'); };
+  const uploadAttachment = async(file:File) => { if(!selectedEvent) throw new Error('No concert selected.'); const ok=await run(()=>api.addAttachment(selectedEvent.id,file),'File attached.'); if(!ok) throw new Error('File was not attached.'); };
   const deleteAttachment = async(id:string) => { await run(()=>api.deleteAttachment(id),'Attachment removed.'); };
 
   /* ---------- export ---------- */
@@ -169,6 +169,7 @@ function App() {
         message:'Existing records will be kept. Matching bands will be reused and imported shows will be linked to them. JSON backups do not contain attachment files stored in R2.',
         confirmLabel:'Import archive',
         action:async()=>{
+          setConfirm(null);
           setSaving(true);
           try{
             const result=await api.importArchive(parsed);
