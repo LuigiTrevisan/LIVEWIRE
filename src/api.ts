@@ -84,9 +84,11 @@ export const api={
     const d=readLocal();
     if(!d.artists.some(a=>a.id===id)) throw new Error('Artist not found.');
     const deleted=d.events.filter(e=>e.artist_id===id).length;
+    const removedEventIds=new Set(d.events.filter(e=>e.artist_id===id).map(e=>e.id));
     d.artists=d.artists.filter(a=>a.id!==id);
     d.events=d.events.filter(e=>e.artist_id!==id);
-    d.memories=d.memories.filter(m=>d.events.some(e=>e.id===m.event_id));
+    d.memories=d.memories.filter(m=>!removedEventIds.has(m.event_id));
+    d.attachments=d.attachments.filter(a=>!removedEventIds.has(a.event_id));
     writeLocal(d);return {deleted_events:deleted};
   }
   return request(`/api/artists/${id}`,{method:'DELETE'});
@@ -133,20 +135,9 @@ export const api={
     if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error('Artist not found.');
     const updated:ConcertEvent={...existing,...patch};
     d.events=d.events.map(e=>e.id===id?updated:e);
-    if(patch.artist_id!==undefined&&patch.artist_id!==existing.artist_id){
-      reconcileArtist(d,existing.artist_id);
-      const newArtist=d.artists.find(a=>a.id===updated.artist_id);
-      if(newArtist){
-        const next=statusAfterUpsert(newArtist.status,updated.ticket_status);
-        if(next!==newArtist.status) d.artists=d.artists.map(a=>a.id===newArtist.id?{...a,status:next,status_source:'derived'}:a);
-      }
-    }else{
-      const artist=d.artists.find(a=>a.id===updated.artist_id);
-      if(artist){
-        const next=statusAfterUpsert(artist.status,updated.ticket_status);
-        if(next!==artist.status) d.artists=d.artists.map(a=>a.id===artist.id?{...a,status:next,status_source:'derived'}:a);
-      }
-    }
+    // Recompute from the complete post-update event set, including downgrades.
+    reconcileArtist(d,existing.artist_id);
+    if(updated.artist_id!==existing.artist_id) reconcileArtist(d,updated.artist_id);
     writeLocal(d);return updated;
   }
   return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
