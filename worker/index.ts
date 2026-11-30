@@ -1,5 +1,10 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { seedArtists, seedEvents } from '../src/seed';
+import {
+  clampPriority, clampRating, isArtistStatus, isTicketStatus,
+  reconcileAfterEventChange, statusAfterUpsert,
+} from '../src/status';
+import type { ArtistStatus, TicketStatus } from '../src/types';
 
 interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; }
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
@@ -42,15 +47,13 @@ async function authenticate(request: Request, env: Env) {
       audience: env.ACCESS_AUD
     });
 
-    console.log('[AUTH] Authentication successful');
-    return true;
-
   } catch (err) {
     console.error('[AUTH] JWT verification failed:', 
       err instanceof Error ? err.message : String(err)
     );
     return false;
   }
+  return true;
 }
 
 async function seedIfEmpty(db:D1Database){
@@ -61,6 +64,37 @@ async function seedIfEmpty(db:D1Database){
   for(const e of seedEvents) batch.push(db.prepare('INSERT OR IGNORE INTO events (id,artist_id,event_name,event_date,city,state,country,ticket_status) VALUES (?,?,?,?,?,?,?,?)').bind(e.id,e.artist_id,e.event_name??null,e.event_date??null,e.city??null,e.state??null,e.country??'Brazil',e.ticket_status));
   await db.batch(batch);
 }
+
+/* ---------- validation helpers ---------- */
+
+const strOrNull=(v:unknown):string|null=>{
+  if(v===null||v===undefined) return null;
+  const s=String(v).trim();
+  return s===''?null:s;
+};
+const numOrNull=(v:unknown):number|null=>{
+  if(v===null||v===undefined||v==='') return null;
+  const n=Number(v);
+  return Number.isFinite(n)?n:null;
+};
+const isDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v);
+const isUrl=(v:string)=>/^https?:\/\//i.test(v);
+
+async function getArtist(db:D1Database,artistId:string){
+  return db.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists WHERE id=?').bind(artistId).first<{id:string;name:string;genre:string;status:ArtistStatus;priority:number;notes:string|null;status_source:'manual'|'derived'}>();
+}
+
+/** Recompute an artist's status from its remaining concerts, never downgrading manual promotions. */
+async function reconcileArtistStatus(db:D1Database,artistId:string){
+  const artist=await getArtist(db,artistId);
+  if(!artist) return;
+  const remaining=await db.prepare('SELECT ticket_status FROM events WHERE artist_id=?').bind(artistId).all<{ticket_status:TicketStatus}>();
+  const next=reconcileAfterEventChange(artist.status,remaining.results??[],artist.status_source);
+  if(next!==artist.status){
+    await db.prepare('UPDATE artists SET status=?,status_source=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(next,'derived',artistId).run();
+  }
+}
+
 export default {
  async fetch(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
@@ -69,51 +103,223 @@ export default {
   if(!await authenticate(request,env)) return json({error:'Unauthorized. Sign in through the private application gateway.'},401);
   try {
    await seedIfEmpty(env.DB);
+
+   /* ---------- bootstrap ---------- */
    if(url.pathname==='/api/bootstrap'&&request.method==='GET'){
-    const [artists,events]=await Promise.all([
+    const [artists,events,memories,attachments]=await Promise.all([
      env.DB.prepare('SELECT id,name,genre,status,priority,notes FROM artists ORDER BY name COLLATE NOCASE').all(),
-     env.DB.prepare('SELECT e.*,a.name AS artist_name FROM events e JOIN artists a ON a.id=e.artist_id ORDER BY CASE WHEN e.event_date IS NULL THEN 1 ELSE 0 END,e.event_date').all()
+     env.DB.prepare('SELECT e.*,a.name AS artist_name FROM events e JOIN artists a ON a.id=e.artist_id ORDER BY CASE WHEN e.event_date IS NULL THEN 1 ELSE 0 END,e.event_date').all(),
+     env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at DESC').all(),
+     env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,created_at FROM attachments ORDER BY created_at DESC').all(),
     ]);
-    return json({artists:artists.results,events:events.results});
+    return json({artists:artists.results,events:events.results,memories:memories.results,attachments:attachments.results});
    }
+
+   /* ---------- artists ---------- */
    if(url.pathname==='/api/artists'&&request.method==='POST'){
     const b=await request.json() as Record<string,unknown>; const name=String(b.name??'').trim(); if(!name) return json({error:'Artist name is required.'},400);
-    const artist={id:id(),name,genre:String(b.genre??'Unclassified'),status:['want','ticketed','attended'].includes(String(b.status))?String(b.status):'want',priority:Math.min(5,Math.max(1,Number(b.priority??3)))};
-    await env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority) VALUES(?,?,?,?,?)').bind(artist.id,artist.name,artist.genre,artist.status,artist.priority).run(); return json(artist,201);
+    const dup=await env.DB.prepare('SELECT id FROM artists WHERE name=? COLLATE NOCASE').bind(name).first();
+    if(dup) return json({error:`An artist named “${name}” already exists.`},409);
+    const artist={id:id(),name,genre:String(b.genre??'Unclassified').trim()||'Unclassified',status:isArtistStatus(b.status)?b.status:'want',priority:clampPriority(b.priority),notes:strOrNull(b.notes)};
+    await env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes) VALUES(?,?,?,?,?,?)').bind(artist.id,artist.name,artist.genre,artist.status,artist.priority,artist.notes).run();
+    return json(artist,201);
    }
    const artistMatch=url.pathname.match(/^\/api\/artists\/([^/]+)$/);
    if(artistMatch&&request.method==='PATCH'){
+    const existing=await getArtist(env.DB,artistMatch[1]);
+    if(!existing) return json({error:'Artist not found.'},404);
     const b=await request.json() as Record<string,unknown>; const fields:string[]=[]; const values:unknown[]=[];
-    for(const key of ['status','genre','priority','notes'] as const){if(key in b){fields.push(`${key}=?`);values.push(b[key]);}}
+    if('name' in b){
+      const name=String(b.name??'').trim();
+      if(!name) return json({error:'Artist name cannot be empty.'},400);
+      const dup=await env.DB.prepare('SELECT id FROM artists WHERE name=? COLLATE NOCASE AND id<>?').bind(name,existing.id).first();
+      if(dup) return json({error:`An artist named “${name}” already exists.`},409);
+      fields.push('name=?'); values.push(name);
+    }
+    if('genre' in b){fields.push('genre=?');values.push(String(b.genre??'').trim()||'Unclassified');}
+    if('status' in b){if(!isArtistStatus(b.status))return json({error:'Invalid status.'},400);fields.push('status=?');values.push(b.status);fields.push('status_source=?');values.push('manual');}
+    if('priority' in b){fields.push('priority=?');values.push(clampPriority(b.priority));}
+    if('notes' in b){fields.push('notes=?');values.push(strOrNull(b.notes));}
     if(!fields.length)return json({error:'No editable fields supplied.'},400);
-    fields.push('updated_at=CURRENT_TIMESTAMP'); values.push(artistMatch[1]); await env.DB.prepare(`UPDATE artists SET ${fields.join(',')} WHERE id=?`).bind(...values).run();
-    return json(await env.DB.prepare('SELECT * FROM artists WHERE id=?').bind(artistMatch[1]).first());
+    fields.push('updated_at=CURRENT_TIMESTAMP'); values.push(existing.id); await env.DB.prepare(`UPDATE artists SET ${fields.join(',')} WHERE id=?`).bind(...values).run();
+    return json(await getArtist(env.DB,existing.id));
    }
+   if(artistMatch&&request.method==='DELETE'){
+    const existing=await getArtist(env.DB,artistMatch[1]);
+    if(!existing) return json({error:'Artist not found.'},404);
+    const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM events WHERE artist_id=?').bind(existing.id).first<{n:number}>();
+    await env.DB.prepare('DELETE FROM artists WHERE id=?').bind(existing.id).run();
+    return json({ok:true,deleted_events:count?.n??0});
+   }
+
+   /* ---------- events ---------- */
    if(url.pathname==='/api/events'&&request.method==='POST'){
-    const b=await request.json() as Record<string,unknown>; if(!b.artist_id)return json({error:'Choose an artist.'},400);
-    const event={id:id(),artist_id:String(b.artist_id),event_name:b.event_name?String(b.event_name):null,event_date:b.event_date?String(b.event_date):null,venue:b.venue?String(b.venue):null,city:b.city?String(b.city):null,state:b.state?String(b.state):null,ticket_status:['none','purchased','attended'].includes(String(b.ticket_status))?String(b.ticket_status):'none',ticket_price:b.ticket_price?Number(b.ticket_price):null,ticket_url:b.ticket_url?String(b.ticket_url):null};
-    await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,event_date,venue,city,state,ticket_status,ticket_price,ticket_url) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(event.id,event.artist_id,event.event_name,event.event_date,event.venue,event.city,event.state,event.ticket_status,event.ticket_price,event.ticket_url).run();
-    if(event.ticket_status==='purchased') await env.DB.prepare("UPDATE artists SET status='ticketed',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='want'").bind(event.artist_id).run();
-    if(event.ticket_status==='attended') await env.DB.prepare("UPDATE artists SET status='attended',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(event.artist_id).run();
+    const b=await request.json() as Record<string,unknown>;
+    if(!b.artist_id) return json({error:'Choose an artist.'},400);
+    const artist=await getArtist(env.DB,String(b.artist_id));
+    if(!artist) return json({error:'Artist not found.'},404);
+    const ticket_status:TicketStatus=isTicketStatus(b.ticket_status)?b.ticket_status:'none';
+    const event_date=strOrNull(b.event_date);
+    if(event_date&&!isDate(event_date)) return json({error:'Date must be in YYYY-MM-DD format.'},400);
+    const rating=clampRating(b.rating);
+    const ticket_price=numOrNull(b.ticket_price);
+    if(ticket_price!==null&&ticket_price<0) return json({error:'Ticket price cannot be negative.'},400);
+    const ticket_url=strOrNull(b.ticket_url);
+    if(ticket_url&&!isUrl(ticket_url)) return json({error:'Ticket URL must start with http:// or https://.'},400);
+    const setlist_url=strOrNull(b.setlist_url);
+    if(setlist_url&&!isUrl(setlist_url)) return json({error:'Setlist URL must start with http:// or https://.'},400);
+    const event={id:id(),artist_id:artist.id,event_name:strOrNull(b.event_name),event_date,venue:strOrNull(b.venue),city:strOrNull(b.city),state:strOrNull(b.state),country:strOrNull(b.country)??'Brazil',ticket_status,ticket_price,currency:strOrNull(b.currency)??(ticket_price!==null?'BRL':null),ticket_url,travel_notes:strOrNull(b.travel_notes),rating,review:strOrNull(b.review),setlist_url};
+    await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(event.id,event.artist_id,event.event_name,event.event_date,event.venue,event.city,event.state,event.country,event.ticket_status,event.ticket_price,event.currency,event.ticket_url,event.travel_notes,event.rating,event.review,event.setlist_url).run();
+    const next=statusAfterUpsert(artist.status,event.ticket_status);
+    if(next!==artist.status) await env.DB.prepare('UPDATE artists SET status=?,status_source=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(next,'derived',artist.id).run();
     return json(event,201);
    }
    const eventMatch=url.pathname.match(/^\/api\/events\/([^/]+)$/);
    if(eventMatch&&request.method==='PATCH'){
-    const b=await request.json() as Record<string,unknown>; const allowed=['event_name','event_date','venue','city','state','ticket_status','ticket_price','ticket_url','travel_notes','rating','review','setlist_url']; const fields:string[]=[];const vals:unknown[]=[];
-    for(const k of allowed)if(k in b){fields.push(`${k}=?`);vals.push(b[k]);}
+    const existing=await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(eventMatch[1]).first<Record<string,unknown>>();
+    if(!existing) return json({error:'Concert not found.'},404);
+    const b=await request.json() as Record<string,unknown>;
+    const allowed=['event_name','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url'];
+    const fields:string[]=[];const vals:unknown[]=[];
+    for(const k of allowed){
+      if(!(k in b)) continue;
+      if(k==='ticket_status'){if(!isTicketStatus(b[k]))return json({error:'Invalid ticket status.'},400);}
+      else if(k==='event_date'){const d=strOrNull(b[k]);if(d&&!isDate(d))return json({error:'Date must be in YYYY-MM-DD format.'},400);}
+      else if(k==='ticket_price'){const n=numOrNull(b[k]);if(n!==null&&n<0)return json({error:'Ticket price cannot be negative.'},400);}
+      else if(k==='rating'){b[k]=clampRating(b[k]);}
+      else if(k==='ticket_url'||k==='setlist_url'){const u=strOrNull(b[k]);if(u&&!isUrl(u))return json({error:'URL must start with http:// or https://.'},400);}
+      fields.push(`${k}=?`);vals.push(b[k]);
+    }
+    if('artist_id' in b){
+      const newArtist=await getArtist(env.DB,String(b.artist_id));
+      if(!newArtist) return json({error:'Artist not found.'},404);
+      fields.push('artist_id=?');vals.push(newArtist.id);
+    }
     if(!fields.length)return json({error:'No editable fields supplied.'},400);
     fields.push('updated_at=CURRENT_TIMESTAMP');vals.push(eventMatch[1]);await env.DB.prepare(`UPDATE events SET ${fields.join(',')} WHERE id=?`).bind(...vals).run();
-    const ev=await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(eventMatch[1]).first<{artist_id:string,ticket_status:string}>();
-    if(ev?.ticket_status==='attended')await env.DB.prepare("UPDATE artists SET status='attended' WHERE id=?").bind(ev.artist_id).run();
+    const updated=await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(eventMatch[1]).first<{artist_id:string,ticket_status:TicketStatus}>();
+    if(updated){
+      const artist=await getArtist(env.DB,updated.artist_id);
+      if(artist){
+        const next=statusAfterUpsert(artist.status,updated.ticket_status);
+        if(next!==artist.status) await env.DB.prepare('UPDATE artists SET status=?,status_source=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(next,'derived',artist.id).run();
+      }
+      // If the concert moved to another artist, reconcile both sides.
+      if(String(b.artist_id)&&String(b.artist_id)!==existing.artist_id) await reconcileArtistStatus(env.DB,String(existing.artist_id));
+    }
     return json(await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(eventMatch[1]).first());
    }
-   if(eventMatch&&request.method==='DELETE'){await env.DB.prepare('DELETE FROM events WHERE id=?').bind(eventMatch[1]).run();return json({ok:true});}
-   if(url.pathname.startsWith('/api/media')&&request.method==='POST'){
+   if(eventMatch&&request.method==='DELETE'){
+    const existing=await env.DB.prepare('SELECT artist_id FROM events WHERE id=?').bind(eventMatch[1]).first<{artist_id:string}>();
+    if(!existing) return json({error:'Concert not found.'},404);
+    await env.DB.prepare('DELETE FROM events WHERE id=?').bind(eventMatch[1]).run();
+    await reconcileArtistStatus(env.DB,existing.artist_id);
+    return json({ok:true});
+   }
+
+   /* ---------- memories ---------- */
+   const memoryMatch=url.pathname.match(/^\/api\/events\/([^/]+)\/memories$/);
+   if(memoryMatch&&request.method==='POST'){
+    const ev=await env.DB.prepare('SELECT id FROM events WHERE id=?').bind(memoryMatch[1]).first();
+    if(!ev) return json({error:'Concert not found.'},404);
+    const b=await request.json() as Record<string,unknown>;
+    const note=String(b.note??'').trim();
+    if(!note) return json({error:'Memory note is required.'},400);
+    const m={id:id(),event_id:memoryMatch[1],note};
+    await env.DB.prepare('INSERT INTO memories(id,event_id,note) VALUES(?,?,?)').bind(m.id,m.event_id,m.note).run();
+    return json(m,201);
+   }
+   const memoryItemMatch=url.pathname.match(/^\/api\/memories\/([^/]+)$/);
+   if(memoryItemMatch&&request.method==='PATCH'){
+    const b=await request.json() as Record<string,unknown>;
+    const note=String(b.note??'').trim();
+    if(!note) return json({error:'Memory note is required.'},400);
+    const r=await env.DB.prepare('UPDATE memories SET note=? WHERE id=?').bind(note,memoryItemMatch[1]).run();
+    if(!r.meta.changes) return json({error:'Memory not found.'},404);
+    return json(await env.DB.prepare('SELECT * FROM memories WHERE id=?').bind(memoryItemMatch[1]).first());
+   }
+   if(memoryItemMatch&&request.method==='DELETE'){
+    const r=await env.DB.prepare('DELETE FROM memories WHERE id=?').bind(memoryItemMatch[1]).run();
+    if(!r.meta.changes) return json({error:'Memory not found.'},404);
+    return json({ok:true});
+   }
+
+   /* ---------- attachments (R2) ---------- */
+   const attachmentMatch=url.pathname.match(/^\/api\/events\/([^/]+)\/attachments$/);
+   if(attachmentMatch&&request.method==='POST'){
+    const ev=await env.DB.prepare('SELECT id FROM events WHERE id=?').bind(attachmentMatch[1]).first();
+    if(!ev) return json({error:'Concert not found.'},404);
     const form=await request.formData();const file=form.get('file');if(!(file instanceof File))return json({error:'File required.'},400);
     if(file.size>12*1024*1024)return json({error:'Maximum file size is 12 MB.'},413);
     if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))return json({error:'Only JPG, PNG, WebP or PDF files are supported.'},415);
-    const key=`${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;await env.MEDIA.put(key,file.stream(),{httpMetadata:{contentType:file.type}});return json({key},201);
+    const key=`${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
+    await env.MEDIA.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
+    const a={id:id(),event_id:attachmentMatch[1],key,filename:file.name,content_type:file.type,size:file.size};
+    await env.DB.prepare('INSERT INTO attachments(id,event_id,key,filename,content_type,size) VALUES(?,?,?,?,?,?)').bind(a.id,a.event_id,a.key,a.filename,a.content_type,a.size).run();
+    return json(a,201);
    }
+   const attachmentItemMatch=url.pathname.match(/^\/api\/attachments\/([^/]+)$/);
+   if(attachmentItemMatch&&request.method==='DELETE'){
+    const row=await env.DB.prepare('SELECT key FROM attachments WHERE id=?').bind(attachmentItemMatch[1]).first<{key:string}>();
+    if(!row) return json({error:'Attachment not found.'},404);
+    await env.MEDIA.delete(row.key);
+    await env.DB.prepare('DELETE FROM attachments WHERE id=?').bind(attachmentItemMatch[1]).run();
+    return json({ok:true});
+   }
+   const attachmentDownloadMatch=url.pathname.match(/^\/api\/attachments\/([^/]+)\/download$/);
+   if(attachmentDownloadMatch&&request.method==='GET'){
+    const row=await env.DB.prepare('SELECT key,content_type,filename FROM attachments WHERE id=?').bind(attachmentDownloadMatch[1]).first<{key:string;content_type:string;filename:string}>();
+    if(!row) return json({error:'Attachment not found.'},404);
+    const obj=await env.MEDIA.get(row.key);
+    if(!obj) return json({error:'File missing from storage.'},404);
+    return new Response(obj.body,{headers:{'content-type':row.content_type,'content-disposition':`inline; filename="${row.filename.replace(/"/g,'')}"`}});
+   }
+
+   /* ---------- export ---------- */
+   if(url.pathname==='/api/export'&&request.method==='GET'){
+    const [artists,events,memories]=await Promise.all([
+     env.DB.prepare('SELECT id,name,genre,status,priority,notes FROM artists ORDER BY name COLLATE NOCASE').all(),
+     env.DB.prepare('SELECT * FROM events ORDER BY event_date').all(),
+     env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at').all(),
+    ]);
+    return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events:events.results,memories:memories.results});
+   }
+
+   /* ---------- import ---------- */
+   if(url.pathname==='/api/import'&&request.method==='POST'){
+    const b=await request.json() as {format?:string;version?:number;artists?:Record<string,unknown>[];events?:Record<string,unknown>[];memories?:Record<string,unknown>[]};
+    if(b.format!=='livewire-archive'||b.version!==1) return json({error:'Not a LIVEWIRE archive file.'},400);
+    if(!Array.isArray(b.artists)||!Array.isArray(b.events)) return json({error:'Archive file is missing artists or concerts.'},400);
+    const artistIds=new Set(b.artists.map(a=>String(a.id)));
+    const validEvents=b.events.filter(e=>artistIds.has(String(e.artist_id)));
+    const eventIds=new Set(validEvents.map(e=>String(e.id)));
+    const validMemories=(b.memories??[]).filter(m=>eventIds.has(String(m.event_id)));
+    const batch=[] as D1PreparedStatement[];
+    let skipped=0;
+    for(const a of b.artists){
+      const aid=String(a.id);const name=String(a.name??'').trim();
+      if(!aid||!name){skipped++;continue;}
+      batch.push(env.DB.prepare('INSERT OR IGNORE INTO artists(id,name,genre,status,priority,notes) VALUES(?,?,?,?,?,?)')
+        .bind(aid,name,String(a.genre??'Unclassified')||'Unclassified',isArtistStatus(a.status)?a.status:'want',clampPriority(a.priority),strOrNull(a.notes)));
+    }
+    for(const e of validEvents){
+      const eid=String(e.id);
+      if(!eid){skipped++;continue;}
+      batch.push(env.DB.prepare('INSERT OR IGNORE INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(eid,String(e.artist_id),strOrNull(e.event_name),strOrNull(e.event_date),strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',isTicketStatus(e.ticket_status)?e.ticket_status:'none',numOrNull(e.ticket_price),strOrNull(e.currency),strOrNull(e.ticket_url),strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),strOrNull(e.setlist_url)));
+    }
+    for(const m of validMemories){
+      const mid=String(m.id);
+      if(!mid){skipped++;continue;}
+      batch.push(env.DB.prepare('INSERT OR IGNORE INTO memories(id,event_id,note) VALUES(?,?,?)').bind(mid,String(m.event_id),String(m.note??'').trim()));
+    }
+    if(batch.length) await env.DB.batch(batch);
+    // Reconcile every artist status against the merged concert set.
+    for(const a of b.artists) await reconcileArtistStatus(env.DB,String(a.id));
+    return json({artists:b.artists.length,events:validEvents.length,memories:validMemories.length,skipped});
+   }
+
    return json({error:'Not found.'},404);
   }catch(err){console.error(err);const message=err instanceof Error?err.message:'Unexpected server error';return json({error:message},500);}
  }
