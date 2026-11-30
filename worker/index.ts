@@ -168,7 +168,7 @@ export default {
     await deleteAttachmentsForEvents(env.DB,env.MEDIA,(eventRows.results??[]).map(row=>row.id));
     const count=eventRows.results?.length??0;
     await env.DB.prepare('DELETE FROM artists WHERE id=?').bind(existing.id).run();
-    return json({ok:true,deleted_events:count?.n??0});
+    return json({ok:true,deleted_events:count});
    }
 
    /* ---------- events ---------- */
