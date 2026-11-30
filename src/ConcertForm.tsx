@@ -87,7 +87,7 @@ export function ConcertFormModal({ event, artists, events, preselectedArtistId, 
     setError('');
     if(!v.artist_id){setError('Choose an artist.');return;}
     if(v.ticket_price&&Number.isNaN(Number(v.ticket_price))){setError('Ticket price must be a number.');return;}
-    if(v.rating&&(Number(v.rating)<1||Number(v.rating)>10)){setError('Rating must be between 1 and 10.');return;}
+    if(v.rating&&(Number(v.rating.replace(',','.'))<1||Number(v.rating.replace(',','.'))>10)){setError('Rating must be between 1 and 10.');return;}
     if(v.ticket_url&&!/^https?:\/\//i.test(v.ticket_url)){setError('Ticket URL must start with http:// or https://.');return;}
     if(v.setlist_url&&!/^https?:\/\//i.test(v.setlist_url)){setError('Setlist URL must start with http:// or https://.');return;}
     await onSubmit(v);
@@ -166,7 +166,7 @@ export function ConcertFormModal({ event, artists, events, preselectedArtistId, 
       <fieldset className="form-section">
         <legend>PERSONAL</legend>
         <label className="form-label">PERSONAL RATING (1–10)
-          <input type="number" min="1" max="10" step="1" value={v.rating} onChange={e=>set({rating:e.target.value})} placeholder="1–10"/>
+          <input type="number" min="1" max="10" step="0.1" value={v.rating} onChange={e=>set({rating:e.target.value})} placeholder="e.g. 8.5"/>
         </label>
         <label className="form-label">PERSONAL REVIEW
           <textarea rows={3} value={v.review} onChange={e=>set({review:e.target.value})} placeholder="How was the show?"/>

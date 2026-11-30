@@ -74,9 +74,10 @@ export function clampPriority(v: unknown, fallback = 3): number {
 
 export function clampRating(v: unknown): number | null {
   if (v === null || v === undefined || v === '') return null;
-  const n = Number(v);
+  // Accept "8.5", "8,5", "8.50" etc. — normalize comma decimal separator.
+  const n = Number(String(v).trim().replace(',', '.'));
   if (!Number.isFinite(n)) return null;
-  return Math.min(10, Math.max(1, Math.round(n)));
+  return Math.min(10, Math.max(1, n));
 }
 
 export function artistWithReconciledStatus(
