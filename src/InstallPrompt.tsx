@@ -35,6 +35,7 @@ export default function InstallPrompt() {
   const [promptEvent, setPromptEvent] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
+  const [isFirefox, setIsFirefox] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -43,6 +44,7 @@ export default function InstallPrompt() {
       || (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
     setInstalled(standalone);
     setIsAndroid(/Android/i.test(window.navigator.userAgent));
+    setIsFirefox(/Firefox\//i.test(window.navigator.userAgent));
 
     const onBeforeInstall = (event: Event) => {
       event.preventDefault();
@@ -90,11 +92,11 @@ export default function InstallPrompt() {
         <button type="button" onClick={() => setShowHelp(value => !value)} aria-label="Installation help" style={{ border: 0, background: 'transparent', color: '#aaa498', fontSize: 18, cursor: 'pointer' }}>⋯</button>
       </div>
       <button type="button" onClick={() => void install()} disabled={busy} style={{ ...buttonStyle, width: '100%', marginTop: 12, opacity: busy ? .6 : 1 }}>
-        {busy ? 'OPENING INSTALL…' : promptEvent ? 'INSTALL APP' : 'HOW TO INSTALL'}
+        {busy ? 'OPENING INSTALL…' : promptEvent ? 'INSTALL APP' : isFirefox ? 'FIREFOX INSTALL STEPS' : 'HOW TO INSTALL'}
       </button>
       {showHelp && (
         <p style={{ margin: '11px 0 0', color: '#c5beb0', fontSize: 11, lineHeight: 1.55 }}>
-          In Chrome on Android, open the ⋮ menu and choose <strong style={{ color: '#eee9dc' }}>Install app</strong> (or <strong style={{ color: '#eee9dc' }}>Add to Home screen</strong>). Confirm the install. Launch LIVEWIRE from its new home-screen icon; it opens in its own app window.
+          {isFirefox ? <>In Firefox for Android, open the ⋮ menu and look for <strong style={{ color: '#eee9dc' }}>Install</strong> (some versions show <strong style={{ color: '#eee9dc' }}>Add app to Home screen</strong>). Choose it, then add LIVEWIRE to your home screen. Firefox should launch a manifest-installed app in its own app-style window. If you only see <strong style={{ color: '#eee9dc' }}>Add to Home screen</strong>, Firefox is treating it as a regular shortcut; update to the latest Firefox and try again after the LIVEWIRE update is deployed.</> : <>In Chrome on Android, open the ⋮ menu and choose <strong style={{ color: '#eee9dc' }}>Install app</strong> (or <strong style={{ color: '#eee9dc' }}>Add to Home screen</strong>). Confirm the install. Launch LIVEWIRE from its new home-screen icon; it opens in its own app window.</>}
         </p>
       )}
     </aside>
