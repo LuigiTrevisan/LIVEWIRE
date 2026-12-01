@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import { Plus, Save } from 'lucide-react';
 import type { Artist, ConcertEvent, TicketStatus } from './types';
 import { BRAZILIAN_STATES, COUNTRIES, DEFAULT_COUNTRY, isBrazil } from './locations';
-import { Combobox, Modal } from './components';
+import { ChipInput, Combobox, ConfirmDialog, Modal } from './components';
+import { norm, today } from './format';
+import { statusForDate } from './shows';
 
 export interface ConcertFormValues {
   artist_id: string;
-  lineup: string;
+  lineup: string[];
   event_name: string;
   event_date: string;
   venue: string;
@@ -25,164 +27,215 @@ export interface ConcertFormValues {
 
 const CURRENCIES = ['BRL','USD','EUR','GBP','ARS','MXN','CLP','COP','PEN','UYU','JPY','CAD','AUD','SEK','NOK','DKK','PLN','CHF','CNY','KRW','INR','ZAR'];
 
-function toValues(event:ConcertEvent|null, artists:Artist[], preselectedArtistId?:string):ConcertFormValues {
-  if(event) return {
-    artist_id:event.artist_id,
-    lineup:Array.isArray(event.lineup)?event.lineup.join(', '):typeof event.lineup==='string'?event.lineup:'',
-    event_name:event.event_name??'',
-    event_date:event.event_date??'',
-    venue:event.venue??'',
-    country:event.country??DEFAULT_COUNTRY,
-    state:event.state??'',
-    city:event.city??'',
-    ticket_status:event.ticket_status,
-    ticket_price:event.ticket_price!=null?String(event.ticket_price):'',
-    currency:event.currency??'',
-    ticket_url:event.ticket_url??'',
-    rating:event.rating!=null?String(event.rating):'',
-    review:event.review??'',
-    travel_notes:event.travel_notes??'',
-    setlist_url:event.setlist_url??'',
-  };
+const STATUS_CHOICES: { value: TicketStatus; label: string }[] = [
+  { value: 'none', label: 'No ticket yet' },
+  { value: 'purchased', label: 'Ticket secured' },
+  { value: 'attended', label: 'Attended' },
+];
+
+function toValues(event: ConcertEvent | null, prefill?: Partial<ConcertEvent>, preselectedArtistId?: string): ConcertFormValues {
+  const src = event ?? prefill ?? null;
   return {
-    artist_id:preselectedArtistId??artists[0]?.id??'',
-    lineup:'',
-    event_name:'',event_date:'',venue:'',
-    country:DEFAULT_COUNTRY,state:'',city:'',
-    ticket_status:'purchased',ticket_price:'',currency:'BRL',
-    ticket_url:'',rating:'',review:'',travel_notes:'',setlist_url:'',
+    artist_id: event?.artist_id ?? preselectedArtistId ?? '',
+    lineup: event && Array.isArray(event.lineup) ? event.lineup : [],
+    event_name: src?.event_name ?? '',
+    event_date: src?.event_date ?? '',
+    venue: src?.venue ?? '',
+    country: src?.country ?? DEFAULT_COUNTRY,
+    state: src?.state ?? '',
+    city: src?.city ?? '',
+    ticket_status: src?.ticket_status ?? 'none',
+    ticket_price: event?.ticket_price != null ? String(event.ticket_price) : '',
+    currency: event?.currency ?? src?.currency ?? 'BRL',
+    ticket_url: event?.ticket_url ?? '',
+    rating: event?.rating != null ? String(event.rating) : '',
+    review: event?.review ?? '',
+    travel_notes: event?.travel_notes ?? '',
+    setlist_url: event?.setlist_url ?? '',
   };
 }
 
-export function ConcertFormModal({ event, artists, events, preselectedArtistId, onClose, onSubmit, busy }:{
-  event:ConcertEvent|null;
-  artists:Artist[];
-  events:ConcertEvent[];
-  preselectedArtistId?:string;
-  onClose:()=>void;
-  onSubmit:(values:ConcertFormValues)=>Promise<void>;
-  busy:boolean;
-}){
-  const [v,setV]=useState<ConcertFormValues>(()=>toValues(event,artists,preselectedArtistId));
-  const [error,setError]=useState('');
-  const set=(patch:Partial<ConcertFormValues>)=>setV(prev=>({...prev,...patch}));
+export function ConcertFormModal({ event, prefill, artists, events, preselectedArtistId, onClose, onSubmit, busy }: {
+  event: ConcertEvent | null;
+  prefill?: Partial<ConcertEvent>;
+  artists: Artist[];
+  events: ConcertEvent[];
+  preselectedArtistId?: string;
+  onClose: () => void;
+  onSubmit: (values: ConcertFormValues) => Promise<void>;
+  busy: boolean;
+}) {
+  const initial = useMemo(() => toValues(event, prefill, preselectedArtistId), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [v, setV] = useState<ConcertFormValues>(initial);
+  const [error, setError] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // Once the person touches these, stop helping.
+  const [statusTouched, setStatusTouched] = useState(Boolean(event || prefill?.ticket_status));
+  const [placeTouched, setPlaceTouched] = useState(Boolean(event));
+  const set = (patch: Partial<ConcertFormValues>) => setV(prev => ({ ...prev, ...patch }));
 
-  const cityOptions=useMemo(()=>{
-    const set=new Set<string>();
-    for(const e of events){ if(e.city&&e.country===v.country&&(!v.state||e.state===v.state)) set.add(e.city); }
-    return [...set].sort((a,b)=>a.localeCompare(b));
-  },[events,v.country,v.state]);
+  const isEdit = Boolean(event);
+  const dirty = JSON.stringify(v) !== JSON.stringify(initial);
+  const requestClose = () => { if (dirty) setConfirmDiscard(true); else onClose(); };
 
-  const venueOptions=useMemo(()=>{
-    const set=new Set<string>();
-    for(const e of events){ if(e.venue) set.add(e.venue); }
-    return [...set].sort((a,b)=>a.localeCompare(b));
-  },[events]);
+  const artistNames = useMemo(() => artists.map(a => a.name).sort((a, b) => a.localeCompare(b)), [artists]);
+  const artistName = artists.find(a => a.id === v.artist_id)?.name ?? '';
 
-  const brazilian=isBrazil(v.country);
-  const isEdit=Boolean(event);
+  // Most recent place we've seen for each venue, so picking a venue fills in where it is.
+  const venueIndex = useMemo(() => {
+    const m = new Map<string, { venue: string; city: string; state: string; country: string; date: string }>();
+    for (const e of events) {
+      if (!e.venue) continue;
+      const k = norm(e.venue);
+      const prev = m.get(k);
+      const date = e.event_date ?? '';
+      if (!prev || date > prev.date) m.set(k, { venue: e.venue, city: e.city ?? '', state: e.state ?? '', country: e.country ?? DEFAULT_COUNTRY, date });
+    }
+    return m;
+  }, [events]);
+  const venueOptions = useMemo(() => [...venueIndex.values()].map(x => x.venue).sort((a, b) => a.localeCompare(b)), [venueIndex]);
 
-  const submit=async(e:React.FormEvent)=>{
+  const cityOptions = useMemo(() => {
+    const out = new Set<string>();
+    for (const e of events) if (e.city && e.country === v.country && (!v.state || e.state === v.state)) out.add(e.city);
+    return [...out].sort((a, b) => a.localeCompare(b));
+  }, [events, v.country, v.state]);
+
+  const onVenue = (venue: string) => {
+    const known = venueIndex.get(norm(venue));
+    if (known && !placeTouched) set({ venue: known.venue, city: known.city, state: known.state, country: known.country });
+    else set({ venue });
+  };
+  const onDate = (event_date: string) => {
+    set(statusTouched ? { event_date } : { event_date, ticket_status: statusForDate(event_date) });
+  };
+
+  const brazilian = isBrazil(v.country);
+  const isPast = v.ticket_status === 'attended' || Boolean(v.event_date && v.event_date < today());
+  const showTicket = v.ticket_status !== 'none' || Boolean(v.ticket_price || v.ticket_url);
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if(!v.artist_id){setError('Choose an artist.');return;}
-    if(v.ticket_price&&Number.isNaN(Number(v.ticket_price))){setError('Ticket price must be a number.');return;}
-    if(v.rating&&(Number(v.rating.replace(',','.'))<1||Number(v.rating.replace(',','.'))>10)){setError('Rating must be between 1 and 10.');return;}
-    if(v.ticket_url&&!/^https?:\/\//i.test(v.ticket_url)){setError('Ticket URL must start with http:// or https://.');return;}
-    if(v.setlist_url&&!/^https?:\/\//i.test(v.setlist_url)){setError('Setlist URL must start with http:// or https://.');return;}
+    if (!v.artist_id) { setError('Choose a band from the list.'); return; }
+    if (v.ticket_price && Number.isNaN(Number(v.ticket_price))) { setError('Ticket price must be a number.'); return; }
+    const rating = Number(v.rating.replace(',', '.'));
+    if (v.rating && (Number.isNaN(rating) || rating < 1 || rating > 10)) { setError('Rating must be between 1 and 10.'); return; }
+    if (v.ticket_url && !/^https?:\/\//i.test(v.ticket_url)) { setError('Ticket link must start with http:// or https://.'); return; }
+    if (v.setlist_url && !/^https?:\/\//i.test(v.setlist_url)) { setError('Setlist link must start with http:// or https://.'); return; }
     await onSubmit(v);
   };
 
-  return <Modal title={isEdit?'Edit concert':'Log a show'} kicker={isEdit?'EDIT SHOW FILE':'NEW SHOW FILE'} onClose={onClose} wide>
-    <form onSubmit={e=>{void submit(e);}}>
-      <h2 className="modal-title">{isEdit?'Edit concert':'Log a show'}</h2>
-      <div className="modal-sub">{isEdit?'Update every detail of this record.':'Only the band is required — everything else is optional.'}</div>
+  return <Modal title={isEdit ? 'Edit show' : 'Log a show'} kicker={isEdit ? 'EDIT SHOW' : 'NEW SHOW'} onClose={requestClose} wide>
+    <form className="modal-form" onSubmit={e => { void submit(e); }} noValidate>
+      <h2 className="modal-title">{isEdit ? 'Edit show' : 'Log a show'}</h2>
+      <p className="modal-sub">{isEdit ? 'Update this record.' : 'Only the band is required. Add the rest now or later.'}</p>
 
       <fieldset className="form-section">
-        <legend>BASIC INFORMATION</legend>
-        <label className="form-label">BAND *
-          <select required value={v.artist_id} onChange={e=>set({artist_id:e.target.value})}>
-            {artists.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-        </label>
-        <label className="form-label">TOUR / EVENT
-          <input value={v.event_name} onChange={e=>set({event_name:e.target.value})} placeholder="Tour, festival or event name"/>
-        </label>
-        <label className="form-label">LINEUP — OTHER ARTISTS ON THE BILL
-          <input value={v.lineup} onChange={e=>set({lineup:e.target.value})} placeholder="e.g. Faith No More, Mastodon (comma-separated)"/>
-        </label>
-        <div className="two-fields">
-          <label className="form-label">DATE
-            <input type="date" value={v.event_date} onChange={e=>set({event_date:e.target.value})}/>
-          </label>
-          <label className="form-label">TICKET STATUS
-            <select value={v.ticket_status} onChange={e=>set({ticket_status:e.target.value as TicketStatus})}>
-              <option value="purchased">TICKET SECURED</option>
-              <option value="none">NO TICKET YET</option>
-              <option value="attended">ATTENDED</option>
-            </select>
-          </label>
+        <legend>The show</legend>
+        <div className="form-label">
+          <label htmlFor="show-band">Band <b aria-hidden="true">*</b></label>
+          <Combobox id="show-band" value={artistName} options={artistNames} placeholder="Search your bands…"
+            onChange={name => set({ artist_id: artists.find(a => a.name === name)?.id ?? '' })}/>
+        </div>
+        <div className="form-label">
+          <label htmlFor="show-date">Date</label>
+          <input id="show-date" type="date" value={v.event_date} onChange={e => onDate(e.target.value)}/>
+        </div>
+        <div className="form-label" role="group" aria-labelledby="status-label">
+          <span id="status-label">Ticket</span>
+          <div className="status-choices tight">
+            {STATUS_CHOICES.map(s => <button key={s.value} type="button" aria-pressed={v.ticket_status === s.value}
+              className={v.ticket_status === s.value ? 'chosen' : ''}
+              onClick={() => { setStatusTouched(true); set({ ticket_status: s.value }); }}>{s.label}</button>)}
+          </div>
+          {!statusTouched && v.event_date && <small className="hint">Picked from the date. Tap another option to change it.</small>}
+        </div>
+        <div className="form-label">
+          <label htmlFor="show-event">Tour / event</label>
+          <input id="show-event" value={v.event_name} onChange={e => set({ event_name: e.target.value })} placeholder="Tour, festival or event name"/>
+        </div>
+        <div className="form-label">
+          <label htmlFor="show-lineup">Also on the bill</label>
+          <ChipInput label="Also on the bill" values={v.lineup} onChange={lineup => set({ lineup })}
+            suggestions={artistNames.filter(n => n !== artistName)} placeholder="Add a band, press Enter"/>
+          <small className="hint">For openers and festival acts you didn’t track separately. To track each band’s ticket and rating, log it as its own show.</small>
         </div>
       </fieldset>
 
       <fieldset className="form-section">
-        <legend>LOCATION</legend>
-        <label className="form-label">VENUE
-          <Combobox value={v.venue} onChange={venue=>set({venue})} options={venueOptions} placeholder="Venue name" allowFree id="concert-venue"/>
-        </label>
-        <label className="form-label">COUNTRY
-          <Combobox value={v.country} onChange={country=>set({country})} options={COUNTRIES.map(c=>c.name)} placeholder="Country" allowFree id="concert-country"/>
-        </label>
+        <legend>Where</legend>
+        <div className="form-label">
+          <label htmlFor="concert-venue">Venue</label>
+          <Combobox id="concert-venue" value={v.venue} onChange={onVenue} options={venueOptions} placeholder="Venue name" allowFree/>
+        </div>
         <div className="two-fields">
-          <label className="form-label">{brazilian?'STATE':'STATE / PROVINCE'}
+          <div className="form-label">
+            <label htmlFor="concert-city">City</label>
+            <Combobox id="concert-city" value={v.city} onChange={city => { setPlaceTouched(true); set({ city }); }} options={cityOptions} placeholder="City" allowFree/>
+          </div>
+          <div className="form-label">
+            <label htmlFor="concert-state">{brazilian ? 'State' : 'State / region'}</label>
             {brazilian
-              ?<Combobox value={v.state} onChange={state=>set({state})} options={BRAZILIAN_STATES} placeholder="State" allowFree id="concert-state"/>
-              :<input value={v.state} onChange={e=>set({state:e.target.value})} placeholder="Region / province"/>}
-          </label>
-          <label className="form-label">CITY
-            <Combobox value={v.city} onChange={city=>set({city})} options={cityOptions} placeholder="City" allowFree id="concert-city"/>
-          </label>
+              ? <Combobox id="concert-state" value={v.state} onChange={state => { setPlaceTouched(true); set({ state }); }} options={BRAZILIAN_STATES} placeholder="State" allowFree/>
+              : <input id="concert-state" value={v.state} onChange={e => { setPlaceTouched(true); set({ state: e.target.value }); }} placeholder="Region / province"/>}
+          </div>
+        </div>
+        <div className="form-label">
+          <label htmlFor="concert-country">Country</label>
+          <Combobox id="concert-country" value={v.country} onChange={country => { setPlaceTouched(true); set({ country }); }} options={COUNTRIES.map(c => c.name)} placeholder="Country" allowFree/>
+        </div>
+        <div className="form-label">
+          <label htmlFor="show-travel">Trip notes</label>
+          <textarea id="show-travel" rows={2} value={v.travel_notes} onChange={e => set({ travel_notes: e.target.value })} placeholder="Transport, hotel, who’s going…"/>
         </div>
       </fieldset>
 
-      <fieldset className="form-section">
-        <legend>TICKET INFORMATION</legend>
-        <div className="two-fields">
-          <label className="form-label">TICKET PRICE
-            <input type="number" min="0" step="0.01" value={v.ticket_price} onChange={e=>set({ticket_price:e.target.value})} placeholder="0.00"/>
-          </label>
-          <label className="form-label">CURRENCY
-            <select value={v.currency} onChange={e=>set({currency:e.target.value})}>
+      {showTicket && <fieldset className="form-section">
+        <legend>Ticket</legend>
+        <div className="two-fields price-fields">
+          <div className="form-label">
+            <label htmlFor="show-price">Price</label>
+            <input id="show-price" type="number" inputMode="decimal" min="0" step="0.01" value={v.ticket_price} onChange={e => set({ ticket_price: e.target.value })} placeholder="0.00"/>
+          </div>
+          <div className="form-label">
+            <label htmlFor="show-currency">Currency</label>
+            <select id="show-currency" value={v.currency} onChange={e => set({ currency: e.target.value })}>
               <option value="">—</option>
-              {CURRENCIES.map(c=><option key={c} value={c}>{c}</option>)}
+              {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
-          </label>
+          </div>
         </div>
-        <label className="form-label">TICKET PURCHASE URL
-          <input type="url" value={v.ticket_url} onChange={e=>set({ticket_url:e.target.value})} placeholder="https://…"/>
-        </label>
-      </fieldset>
+        <div className="form-label">
+          <label htmlFor="show-ticket-url">Purchase link</label>
+          <input id="show-ticket-url" type="url" inputMode="url" value={v.ticket_url} onChange={e => set({ ticket_url: e.target.value })} placeholder="https://…"/>
+        </div>
+      </fieldset>}
 
-      <fieldset className="form-section">
-        <legend>PERSONAL</legend>
-        <label className="form-label">PERSONAL RATING (1–10)
-          <input type="number" min="1" max="10" step="0.1" value={v.rating} onChange={e=>set({rating:e.target.value})} placeholder="e.g. 8.5"/>
-        </label>
-        <label className="form-label">PERSONAL REVIEW
-          <textarea rows={3} value={v.review} onChange={e=>set({review:e.target.value})} placeholder="How was the show?"/>
-        </label>
-        <label className="form-label">TRAVEL NOTES
-          <textarea rows={2} value={v.travel_notes} onChange={e=>set({travel_notes:e.target.value})} placeholder="Trip, transport, road trip notes…"/>
-        </label>
-        <label className="form-label">SETLIST URL
-          <input type="url" value={v.setlist_url} onChange={e=>set({setlist_url:e.target.value})} placeholder="https://…"/>
-        </label>
-      </fieldset>
+      {isPast && <fieldset className="form-section">
+        <legend>How it went</legend>
+        <div className="form-label">
+          <label htmlFor="show-rating">Rating (1–10)</label>
+          <input id="show-rating" type="number" inputMode="decimal" min="1" max="10" step="0.1" value={v.rating} onChange={e => set({ rating: e.target.value })} placeholder="e.g. 8.5"/>
+        </div>
+        <div className="form-label">
+          <label htmlFor="show-review">Review</label>
+          <textarea id="show-review" rows={3} value={v.review} onChange={e => set({ review: e.target.value })} placeholder="How was the show?"/>
+        </div>
+        <div className="form-label">
+          <label htmlFor="show-setlist">Setlist link</label>
+          <input id="show-setlist" type="url" inputMode="url" value={v.setlist_url} onChange={e => set({ setlist_url: e.target.value })} placeholder="https://…"/>
+        </div>
+      </fieldset>}
 
-      {error&&<p className="form-error" role="alert">{error}</p>}
-      <button className="primary-button full" type="submit" disabled={busy}>
-        {busy?'Saving…':isEdit?<><Save size={16}/> SAVE CHANGES</>:<><Plus size={16}/> ADD TO THE LOG</>}
-      </button>
+      <div className="form-actions">
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="primary-button full" type="submit" disabled={busy}>
+          {busy ? 'Saving…' : isEdit ? <><Save size={16}/> Save changes</> : <><Plus size={16}/> Add to the log</>}
+        </button>
+      </div>
     </form>
+    {confirmDiscard && <ConfirmDialog title="Discard this show?" message="You have unsaved details. If you leave now, they’re lost."
+      confirmLabel="Discard" danger onConfirm={onClose} onCancel={() => setConfirmDiscard(false)}/>}
   </Modal>;
 }

@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { countdown, daysBetween, norm, place, today } from '../src/format';
+import { groupNights, needsAttendanceCheck, phaseOf, sectionShows, statusForDate } from '../src/shows';
+import type { ConcertEvent } from '../src/types';
+
+const T = '2026-11-30';
+const ev = (id: string, o: Partial<ConcertEvent> = {}): ConcertEvent => ({
+  id, artist_id: id, artist_name: id, ticket_status: 'purchased', ...o,
+});
+
+describe('today()', () => {
+  it('uses the local calendar date, not UTC', () => {
+    // 23:30 local on Nov 30 — toISOString() would already say Dec 1 in UTC-3.
+    expect(today(new Date(2026, 10, 30, 23, 30))).toBe('2026-11-30');
+  });
+});
+
+describe('countdown', () => {
+  it('speaks in days, then months', () => {
+    expect(daysBetween('2026-12-05', T)).toBe(5);
+    expect(countdown('2026-12-05', T)).toBe('in 5 days');
+    expect(countdown('2026-11-30', T)).toBe('Tonight');
+    expect(countdown('2026-12-01', T)).toBe('Tomorrow');
+    expect(countdown('2027-03-27', T)).toBe('in 4 months');
+    expect(countdown('2026-11-20', T)).toBe('10 days ago');
+  });
+});
+
+describe('norm', () => {
+  it('ignores accents and case', () => {
+    expect(norm('Ana Frango Elétrico')).toBe('ana frango eletrico');
+  });
+});
+
+describe('phaseOf / sectionShows', () => {
+  it('classifies by date and status', () => {
+    expect(phaseOf(ev('a', { event_date: '2026-12-05' }), T)).toBe('upcoming');
+    expect(phaseOf(ev('a', { event_date: '2026-11-30' }), T)).toBe('upcoming');
+    expect(phaseOf(ev('a', { event_date: '2026-11-01' }), T)).toBe('past');
+    expect(phaseOf(ev('a'), T)).toBe('tbd');
+    expect(phaseOf(ev('a', { ticket_status: 'attended' }), T)).toBe('past');
+  });
+
+  it('sorts upcoming nearest-first (Dec 2026 before Oct 2027) and history newest-first', () => {
+    const s = sectionShows([
+      ev('far', { event_date: '2027-10-29' }),
+      ev('near', { event_date: '2026-12-05' }),
+      ev('mid', { event_date: '2027-03-27' }),
+      ev('old', { event_date: '2024-01-10', ticket_status: 'attended' }),
+      ev('newer', { event_date: '2025-06-01', ticket_status: 'attended' }),
+      ev('undated-seen', { ticket_status: 'attended' }),
+    ], e => e.id, T);
+    expect(s.upcoming.map(e => e.id)).toEqual(['near', 'mid', 'far']);
+    expect(s.past.map(e => e.id)).toEqual(['newer', 'old', 'undated-seen']);
+  });
+
+  it('flags past tickets that were never marked attended', () => {
+    expect(needsAttendanceCheck(ev('a', { event_date: '2026-11-01' }), T)).toBe(true);
+    expect(needsAttendanceCheck(ev('a', { event_date: '2026-12-01' }), T)).toBe(false);
+    expect(needsAttendanceCheck(ev('a', { event_date: '2026-11-01', ticket_status: 'attended' }), T)).toBe(false);
+  });
+});
+
+describe('groupNights', () => {
+  const tour = { event_name: 'Faith No More South America Tour', venue: 'Nubank Parque', event_date: '2027-10-29' };
+  it('merges bands sharing date + tour + venue into one night', () => {
+    const nights = groupNights([
+      ev('aic', tour), ev('fnm', tour), ev('mastodon', tour),
+      ev('acid-king', { event_date: '2027-03-27', venue: 'Burning House' }),
+    ]);
+    expect(nights).toHaveLength(2);
+    expect(nights[0].events.map(e => e.id)).toEqual(['aic', 'fnm', 'mastodon']);
+  });
+  it('leads with the band the tour is named after', () => {
+    const nights = groupNights([ev('alice-in-chains', tour), ev('faith-no-more', tour), ev('mastodon', tour)], e => e.id.replace(/-/g, ' '));
+    expect(nights[0].events.map(e => e.id)).toEqual(['faith-no-more', 'alice-in-chains', 'mastodon']);
+  });
+  it('never merges undated shows', () => {
+    expect(groupNights([ev('a', { event_name: 'X' }), ev('b', { event_name: 'X' })])).toHaveLength(2);
+  });
+  it('keeps different venues on the same date apart', () => {
+    expect(groupNights([ev('a', { ...tour }), ev('b', { ...tour, venue: 'Other' })])).toHaveLength(2);
+  });
+});
+
+describe('statusForDate', () => {
+  it('defaults the ticket status from the date, never to a blind "secured"', () => {
+    expect(statusForDate('', T)).toBe('none');
+    expect(statusForDate('2026-12-05', T)).toBe('purchased');
+    expect(statusForDate('2026-11-30', T)).toBe('purchased');
+    expect(statusForDate('2025-05-01', T)).toBe('attended');
+  });
+});
+
+describe('place', () => {
+  it('does not repeat the city as the state', () => {
+    expect(place({ venue: 'Arena+', city: 'São Paulo', state: 'São Paulo' })).toBe('Arena+ · São Paulo');
+    expect(place({ venue: 'Pedreira', city: 'Curitiba', state: 'Paraná' })).toBe('Pedreira · Curitiba · Paraná');
+    expect(place({})).toBe('');
+  });
+});

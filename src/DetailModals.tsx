@@ -1,11 +1,8 @@
 import { useState } from 'react';
-import { CalendarDays, Check, ExternalLink, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
+import { Check, ExternalLink, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
 import type { Artist, ArtistStatus, Attachment, ConcertEvent, Memory } from './types';
-import { Modal, ActionMenu } from './components';
-
-const statusLabel: Record<ArtistStatus,string> = { want:'On the list', ticketed:'Ticket secured', attended:'Seen live' };
-const ticketLabel = { none:'No ticket', purchased:'Ticket secured', attended:'Attended' } as const;
-const fmtDate = (v?:string|null) => v ? new Date(`${v}T12:00:00`).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : 'Date unconfirmed';
+import { Modal } from './components';
+import { fmtDate, statusLabel, ticketLabel, today as localToday } from './format';
 
 /* ---------- Artist detail ---------- */
 
@@ -20,7 +17,7 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
   onOpenEvent:(e:ConcertEvent)=>void;
 }){
   const attended=events.filter(e=>e.ticket_status==='attended').length;
-  const today=new Date().toISOString().slice(0,10);
+  const today=localToday();
   const upcoming=events.filter(e=>e.ticket_status==='purchased'&&(!e.event_date||e.event_date>=today)).sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'));
   return <Modal title={artist.name} kicker="BAND FILE / PRIVATE COLLECTION" onClose={onClose}>
     <h2 className="modal-title">{artist.name}</h2>
@@ -59,9 +56,11 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
 
 /* ---------- Concert detail ---------- */
 
-export function ConcertDetailModal({ event, artist, memories, attachments, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
+export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, memories, attachments, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
   event:ConcertEvent;
   artist?:Artist;
+  sameNight:{event:ConcertEvent;name:string}[];
+  onOpenSibling:(e:ConcertEvent)=>void;
   memories:Memory[];
   attachments:Attachment[];
   onClose:()=>void;
@@ -103,6 +102,10 @@ export function ConcertDetailModal({ event, artist, memories, attachments, onClo
     {Array.isArray(event.lineup)&&event.lineup.length>0&&<div className="lineup-strip">
       <span>WITH</span>
       {event.lineup.map(name=><em key={name}>{name}</em>)}
+    </div>}
+    {sameNight.length>0&&<div className="lineup-strip">
+      <span>SAME NIGHT</span>
+      {sameNight.map(s=><button type="button" key={s.event.id} className="chip link" onClick={()=>onOpenSibling(s.event)}>{s.name}</button>)}
     </div>}
     <div className="detail-actions">
       {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={onMarkAttended}><Check size={14}/> Mark attended</button>}
@@ -172,6 +175,5 @@ export function ConcertDetailModal({ event, artist, memories, attachments, onClo
       <button className="icon-button small" aria-label={`Remove ${a.filename}`} onClick={()=>void onDeleteAttachment(a.id)}><Trash2 size={13}/></button>
     </div>):<div className="muted-note">No files attached yet.</div>}
 
-    <div className="mini-event" style={{border:'none'}}><span><CalendarDays size={11}/> RECORD</span><strong>{event.id.slice(0,8)}</strong><small>PRIVATE</small></div>
   </Modal>;
 }

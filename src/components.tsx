@@ -1,19 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { AlertTriangle, ChevronDown, MoreVertical, X } from 'lucide-react';
+import { norm } from './format';
 
 /* ---------- Modal shell ---------- */
 
 export function Modal({ title, kicker, onClose, children, wide }:{
   title:string; kicker:string; onClose:()=>void; children:ReactNode; wide?:boolean;
 }){
+  const dialogRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const onKey=(e:KeyboardEvent)=>{ if(e.key==='Escape') onClose(); };
     window.addEventListener('keydown',onKey);
     return ()=>window.removeEventListener('keydown',onKey);
   },[onClose]);
+  // Keep the page behind the dialog from scrolling, and put focus inside it.
+  useEffect(()=>{
+    const prev=document.body.style.overflow;
+    document.body.style.overflow='hidden';
+    dialogRef.current?.focus({preventScroll:true});
+    return ()=>{ document.body.style.overflow=prev; };
+  },[]);
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-    <div className={`modal${wide?' modal-wide':''}`} role="dialog" aria-modal="true" aria-label={title}>
+    <div ref={dialogRef} tabIndex={-1} className={`modal${wide?' modal-wide':''}`} role="dialog" aria-modal="true" aria-label={title}>
       <div className="modal-head"><span>{kicker}</span><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
       {children}
     </div>
@@ -26,9 +35,9 @@ export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm,
   title:string; message:string; confirmLabel:string; danger?:boolean; onConfirm:()=>void; onCancel:()=>void;
 }){
   useEffect(()=>{
-    const onKey=(e:KeyboardEvent)=>{ if(e.key==='Escape') onCancel(); };
-    window.addEventListener('keydown',onKey);
-    return ()=>window.removeEventListener('keydown',onKey);
+    const onKey=(e:KeyboardEvent)=>{ if(e.key==='Escape'){ e.stopPropagation(); onCancel(); } };
+    window.addEventListener('keydown',onKey,true);
+    return ()=>window.removeEventListener('keydown',onKey,true);
   },[onCancel]);
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onCancel();}}>
     <div className="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label={title}>
@@ -68,41 +77,103 @@ export function ActionMenu({ items, label }:{ items:ActionMenuItem[]; label:stri
   </div>;
 }
 
-/* ---------- Combobox: searchable dropdown with free entry ---------- */
+/* ---------- Combobox: searchable dropdown, optional free entry ---------- */
 
-export function Combobox({ value, onChange, options, placeholder, allowFree, id }:{
-  value:string; onChange:(v:string)=>void; options:string[]; placeholder?:string; allowFree?:boolean; id?:string;
+export function Combobox({ value, onChange, options, placeholder, allowFree, id, required }:{
+  value:string; onChange:(v:string)=>void; options:string[]; placeholder?:string; allowFree?:boolean; id?:string; required?:boolean;
 }){
   const [open,setOpen]=useState(false);
   const [query,setQuery]=useState('');
+  const [active,setActive]=useState(0);
   const ref=useRef<HTMLDivElement>(null);
   const inputRef=useRef<HTMLInputElement>(null);
-  const filtered=options.filter(o=>o.toLowerCase().includes(query.toLowerCase())).slice(0,40);
+  const listId=useId();
+  const q=norm(query);
+  const filtered=options.filter(o=>norm(o).includes(q)).slice(0,60);
   useEffect(()=>{
     if(!open) return;
     const onDoc=(e:MouseEvent)=>{ if(ref.current&&!ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown',onDoc);
     return ()=>document.removeEventListener('mousedown',onDoc);
   },[open]);
+  useEffect(()=>{ setActive(0); },[query,open]);
+  useEffect(()=>{
+    if(open) document.getElementById(`${listId}-${active}`)?.scrollIntoView({block:'nearest'});
+  },[active,open,listId]);
   const select=(v:string)=>{ onChange(v); setOpen(false); setQuery(''); };
+  const onKeyDown=(e:ReactKeyboardEvent<HTMLInputElement>)=>{
+    if(e.key==='Escape'&&open){ e.stopPropagation(); setOpen(false); return; }
+    if(e.key==='ArrowDown'){ e.preventDefault(); if(!open) setOpen(true); else setActive(i=>Math.min(i+1,filtered.length-1)); return; }
+    if(e.key==='ArrowUp'){ e.preventDefault(); setActive(i=>Math.max(i-1,0)); return; }
+    if(e.key==='Enter'&&open&&filtered.length>0){ e.preventDefault(); select(filtered[active]??filtered[0]); }
+  };
   return <div className="combobox" ref={ref}>
     <input
       id={id}
       ref={inputRef}
       value={open?query:value}
       placeholder={placeholder}
+      required={required&&!value}
       onChange={e=>{setQuery(e.target.value);setOpen(true);if(allowFree)onChange(e.target.value);}}
-      onFocus={()=>{setQuery('');setOpen(true);}}
-      onKeyDown={e=>{ if(e.key==='Escape'){setOpen(false);} if(e.key==='Enter'&&open&&filtered.length>0){e.preventDefault();select(filtered[0]);} }}
+      onFocus={e=>{setQuery(allowFree?value:'');setOpen(true);e.currentTarget.select();}}
+      onKeyDown={onKeyDown}
       autoComplete="off"
       role="combobox"
       aria-expanded={open}
+      aria-controls={listId}
       aria-autocomplete="list"
+      aria-activedescendant={open&&filtered.length?`${listId}-${active}`:undefined}
     />
-    <button type="button" className="combobox-toggle" tabIndex={-1} aria-hidden="true" onClick={()=>{setOpen(o=>!o);inputRef.current?.focus();}}><ChevronDown size={14}/></button>
-    {open&&<div className="combobox-list" role="listbox">
-      {filtered.map(o=><button key={o} type="button" role="option" aria-selected={o===value} className={o===value?'chosen':''} onClick={()=>select(o)}>{o}</button>)}
-      {filtered.length===0&&<div className="combobox-empty">{allowFree?'Type to enter a new value.':'No matches.'}</div>}
+    <button type="button" className="combobox-toggle" tabIndex={-1} aria-hidden="true" onClick={()=>{setOpen(o=>!o);inputRef.current?.focus();}}><ChevronDown size={16}/></button>
+    {open&&<div className="combobox-list" role="listbox" id={listId}>
+      {filtered.map((o,i)=><button key={o} id={`${listId}-${i}`} type="button" role="option" aria-selected={o===value} className={`${o===value?'chosen ':''}${i===active?'active':''}`} onMouseEnter={()=>setActive(i)} onClick={()=>select(o)}>{o}</button>)}
+      {filtered.length===0&&<div className="combobox-empty">{allowFree?'Keep typing to use a new value.':'No match. Add the band from The Bands first.'}</div>}
     </div>}
+  </div>;
+}
+
+/* ---------- Chip input: type, press Enter or comma, tap × to remove ---------- */
+
+export function ChipInput({ values, onChange, suggestions, placeholder, label }:{
+  values:string[]; onChange:(v:string[])=>void; suggestions?:string[]; placeholder?:string; label:string;
+}){
+  const [draft,setDraft]=useState('');
+  const listId=useId();
+  const add=(raw:string)=>{
+    const name=raw.trim();
+    if(!name) return;
+    if(!values.some(v=>norm(v)===norm(name))) onChange([...values,name]);
+    setDraft('');
+  };
+  return <div className="chip-input">
+    {values.map(v=><span className="chip" key={v}>{v}<button type="button" aria-label={`Remove ${v}`} onClick={()=>onChange(values.filter(x=>x!==v))}><X size={12}/></button></span>)}
+    <input
+      value={draft}
+      list={suggestions?listId:undefined}
+      aria-label={label}
+      placeholder={values.length?'':placeholder}
+      onChange={e=>{
+        const v=e.target.value;
+        if(v.endsWith(',')) add(v.slice(0,-1)); else setDraft(v);
+      }}
+      onKeyDown={e=>{
+        if(e.key==='Enter'){ e.preventDefault(); add(draft); }
+        else if(e.key==='Backspace'&&!draft&&values.length) onChange(values.slice(0,-1));
+      }}
+      onBlur={()=>add(draft)}
+    />
+    {suggestions&&<datalist id={listId}>{suggestions.filter(s=>!values.includes(s)).map(s=><option key={s} value={s}/>)}</datalist>}
+  </div>;
+}
+
+/* ---------- Filter chips (one tappable row instead of stacked dropdowns) ---------- */
+
+export function FilterChips<T extends string>({ value, onChange, options, label }:{
+  value:T; onChange:(v:T)=>void; options:{value:T;label:string;count?:number}[]; label:string;
+}){
+  return <div className="chip-row" role="group" aria-label={label}>
+    {options.map(o=><button key={o.value} type="button" className={o.value===value?'on':''} aria-pressed={o.value===value} onClick={()=>onChange(o.value)}>
+      {o.label}{o.count!==undefined&&<span>{o.count}</span>}
+    </button>)}
   </div>;
 }

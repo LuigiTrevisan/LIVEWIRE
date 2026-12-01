@@ -14,6 +14,14 @@ A private, mobile-first concert bucket list and show archive. React + Vite + Typ
 - Local development uses browser localStorage; deployed app uses D1
 - Cloudflare Access JWT verification for production API requests
 
+## UX notes (v0.2)
+
+- **Shows are sorted by phase**: Upcoming (nearest first), Date to confirm, History (newest first). Logic lives in `src/shows.ts` and is unit-tested.
+- **One bill, one night**: shows sharing a date plus tour/venue are grouped on screen, and the headliner (the band named in the tour) leads. Each band keeps its own ticket, rating and notes. Use "Add another band to this night" in a show's menu to log the next act without retyping.
+- **Log form**: starts empty; ticket status follows the date until you pick one; venue autofills city/state/country from your history; rating/review/setlist only appear for past shows; the submit button is sticky.
+- Dates use the *local* calendar day (`today()` in `src/format.ts`). `toISOString()` is UTC and flipped to "tomorrow" at 21:00 in Brazil.
+- Smallest text is 11px; touch targets are at least 40px.
+
 ## Local development
 
 Requirements: Node.js 20.19+ or 22.12+.
