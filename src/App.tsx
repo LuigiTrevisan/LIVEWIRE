@@ -6,8 +6,9 @@ import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { ConfirmDialog } from './components';
-import { countdown, fmtDate, statusLabel, today } from './format';
+import { countdown, fmtDate, norm, statusLabel, today } from './format';
 import { groupNights, nightTemplate, sectionShows } from './shows';
+import { featuringEvents } from './status';
 import { Wall } from './Wall';
 import { ShowsPage, type EventFilter } from './ShowsPage';
 import { BandsPage, type BandFilter } from './BandsPage';
@@ -96,8 +97,7 @@ function App() {
   /* ---------- show actions ---------- */
   const submitConcertForm = async (values: ConcertFormValues) => {
     const editing = concertForm.event;
-    const payload: Partial<ConcertEvent> & { artist_id: string } = {
-      artist_id: values.artist_id,
+    const payload: Omit<Partial<ConcertEvent>, 'artist_id'> = {
       lineup: values.lineup.length ? values.lineup : null,
       event_name: values.event_name || null,
       event_date: values.event_date || null,
@@ -115,7 +115,22 @@ function App() {
       setlist_url: values.setlist_url || null,
     };
     const ok = await run(
-      () => editing ? api.updateEvent(editing.id, payload) : api.addEvent(payload),
+      async () => {
+        let artist_id = values.artist_id;
+        let createdNow = false;
+        if (!artist_id) {
+          // A band typed into the log form: add it to The Bands first. The show then promotes it.
+          const existingBand = data.artists.find(a => norm(a.name) === norm(values.new_band_name));
+          if (existingBand) artist_id = existingBand.id;
+          else {
+            const created = await api.addArtist({ name: values.new_band_name, genre: values.new_band_genre.trim() || 'Unclassified', status: 'want' });
+            artist_id = created.id; createdNow = true;
+          }
+        }
+        const body = { ...payload, artist_id };
+        try { return await (editing ? api.updateEvent(editing.id, body) : api.addEvent(body)); }
+        catch (err) { if (createdNow) await reload(); throw err; } // keep the new band so a retry reuses it
+      },
       editing ? 'Show updated.' : 'Show added.',
     );
     if (ok) setConcertForm({ open: false, event: null });
@@ -238,7 +253,7 @@ function App() {
 
     {selectedArtist && <ArtistDetailModal
       artist={selectedArtist}
-      events={data.events.filter(e => e.artist_id === selectedArtist.id)}
+      events={featuringEvents(selectedArtist, data.events)}
       onClose={() => setSelectedArtist(null)}
       onStatus={s => void run(() => api.updateArtist(selectedArtist.id, { status: s }), `${selectedArtist.name}: ${statusLabel[s].toLowerCase()}.`)}
       onAddEvent={() => { setSelectedArtist(null); openLog({ preselect: selectedArtist.id }); }}

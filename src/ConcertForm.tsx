@@ -8,6 +8,9 @@ import { statusForDate } from './shows';
 
 export interface ConcertFormValues {
   artist_id: string;
+  /** Set instead of artist_id when the band doesn't exist yet; it's created on save. */
+  new_band_name: string;
+  new_band_genre: string;
   lineup: string[];
   event_name: string;
   event_date: string;
@@ -37,6 +40,8 @@ function toValues(event: ConcertEvent | null, prefill?: Partial<ConcertEvent>, p
   const src = event ?? prefill ?? null;
   return {
     artist_id: event?.artist_id ?? preselectedArtistId ?? '',
+    new_band_name: '',
+    new_band_genre: '',
     lineup: event && Array.isArray(event.lineup) ? event.lineup : [],
     event_name: src?.event_name ?? '',
     event_date: src?.event_date ?? '',
@@ -80,6 +85,7 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
 
   const artistNames = useMemo(() => artists.map(a => a.name).sort((a, b) => a.localeCompare(b)), [artists]);
   const artistName = artists.find(a => a.id === v.artist_id)?.name ?? '';
+  const isUntracked = (name: string) => !artists.some(a => norm(a.name) === norm(name));
 
   // Most recent place we've seen for each venue, so picking a venue fills in where it is.
   const venueIndex = useMemo(() => {
@@ -117,7 +123,7 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!v.artist_id) { setError('Choose a band from the list.'); return; }
+    if (!v.artist_id && !v.new_band_name) { setError('Choose a band, or type a name to add a new one.'); return; }
     if (v.ticket_price && Number.isNaN(Number(v.ticket_price))) { setError('Ticket price must be a number.'); return; }
     const rating = Number(v.rating.replace(',', '.'));
     if (v.rating && (Number.isNaN(rating) || rating < 1 || rating > 10)) { setError('Rating must be between 1 and 10.'); return; }
@@ -135,9 +141,17 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
         <legend>The show</legend>
         <div className="form-label">
           <label htmlFor="show-band">Band <b aria-hidden="true">*</b></label>
-          <Combobox id="show-band" value={artistName} options={artistNames} placeholder="Search your bands…"
-            onChange={name => set({ artist_id: artists.find(a => a.name === name)?.id ?? '' })}/>
+          <Combobox id="show-band" value={artistName || v.new_band_name} options={artistNames} placeholder="Search or add a band…"
+            createLabel="Add new band"
+            onChange={name => set({ artist_id: artists.find(a => a.name === name)?.id ?? '', new_band_name: '', new_band_genre: '' })}
+            onCreate={name => set({ artist_id: '', new_band_name: name })}/>
         </div>
+        {v.new_band_name && <div className="new-band">
+          <p><b>New band.</b> “{v.new_band_name}” will be added to The Bands when you save.</p>
+          <label className="form-label" htmlFor="new-band-genre"><span>Genre <i>optional</i></span>
+            <input id="new-band-genre" value={v.new_band_genre} onChange={e => set({ new_band_genre: e.target.value })} placeholder="e.g. Progressive Metal"/>
+          </label>
+        </div>}
         <div className="form-label">
           <label htmlFor="show-date">Date</label>
           <input id="show-date" type="date" value={v.event_date} onChange={e => onDate(e.target.value)}/>
@@ -157,9 +171,9 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
         </div>
         <div className="form-label">
           <label htmlFor="show-lineup">Also on the bill</label>
-          <ChipInput label="Also on the bill" values={v.lineup} onChange={lineup => set({ lineup })}
+          <ChipInput label="Also on the bill" values={v.lineup} onChange={lineup => set({ lineup: lineup.map(n => artists.find(a => norm(a.name) === norm(n))?.name ?? n) })} isNew={isUntracked}
             suggestions={artistNames.filter(n => n !== artistName)} placeholder="Add a band, press Enter"/>
-          <small className="hint">For openers and festival acts you didn’t track separately. To track each band’s ticket and rating, log it as its own show.</small>
+          <small className="hint">Every band here is added to The Bands (if it isn’t there yet) and gets this show’s ticket status. Delete the show and they go back.</small>
         </div>
       </fieldset>
 

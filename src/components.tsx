@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import { AlertTriangle, ChevronDown, MoreVertical, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, MoreVertical, Plus, X } from 'lucide-react';
 import { norm } from './format';
 
 /* ---------- Modal shell ---------- */
@@ -79,8 +79,10 @@ export function ActionMenu({ items, label }:{ items:ActionMenuItem[]; label:stri
 
 /* ---------- Combobox: searchable dropdown, optional free entry ---------- */
 
-export function Combobox({ value, onChange, options, placeholder, allowFree, id, required }:{
+export function Combobox({ value, onChange, options, placeholder, allowFree, id, required, onCreate, createLabel }:{
   value:string; onChange:(v:string)=>void; options:string[]; placeholder?:string; allowFree?:boolean; id?:string; required?:boolean;
+  /** When set, typing a name that isn't in `options` offers to create it. */
+  onCreate?:(name:string)=>void; createLabel?:string;
 }){
   const [open,setOpen]=useState(false);
   const [query,setQuery]=useState('');
@@ -90,6 +92,9 @@ export function Combobox({ value, onChange, options, placeholder, allowFree, id,
   const listId=useId();
   const q=norm(query);
   const filtered=options.filter(o=>norm(o).includes(q)).slice(0,60);
+  const typed=query.trim().replace(/\s+/g,' ');
+  const creatable=Boolean(onCreate&&typed&&!options.some(o=>norm(o)===q))?typed:null;
+  const count=filtered.length+(creatable?1:0);
   useEffect(()=>{
     if(!open) return;
     const onDoc=(e:MouseEvent)=>{ if(ref.current&&!ref.current.contains(e.target as Node)) setOpen(false); };
@@ -101,11 +106,13 @@ export function Combobox({ value, onChange, options, placeholder, allowFree, id,
     if(open) document.getElementById(`${listId}-${active}`)?.scrollIntoView({block:'nearest'});
   },[active,open,listId]);
   const select=(v:string)=>{ onChange(v); setOpen(false); setQuery(''); };
+  const create=(name:string)=>{ onCreate?.(name); setOpen(false); setQuery(''); };
+  const choose=(i:number)=>{ if(i<filtered.length) select(filtered[i]); else if(creatable) create(creatable); };
   const onKeyDown=(e:ReactKeyboardEvent<HTMLInputElement>)=>{
     if(e.key==='Escape'&&open){ e.stopPropagation(); setOpen(false); return; }
-    if(e.key==='ArrowDown'){ e.preventDefault(); if(!open) setOpen(true); else setActive(i=>Math.min(i+1,filtered.length-1)); return; }
+    if(e.key==='ArrowDown'){ e.preventDefault(); if(!open) setOpen(true); else setActive(i=>Math.min(i+1,count-1)); return; }
     if(e.key==='ArrowUp'){ e.preventDefault(); setActive(i=>Math.max(i-1,0)); return; }
-    if(e.key==='Enter'&&open&&filtered.length>0){ e.preventDefault(); select(filtered[active]??filtered[0]); }
+    if(e.key==='Enter'&&open&&count>0){ e.preventDefault(); choose(Math.min(active,count-1)); }
   };
   return <div className="combobox" ref={ref}>
     <input
@@ -122,20 +129,25 @@ export function Combobox({ value, onChange, options, placeholder, allowFree, id,
       aria-expanded={open}
       aria-controls={listId}
       aria-autocomplete="list"
-      aria-activedescendant={open&&filtered.length?`${listId}-${active}`:undefined}
+      aria-activedescendant={open&&count?`${listId}-${active}`:undefined}
     />
     <button type="button" className="combobox-toggle" tabIndex={-1} aria-hidden="true" onClick={()=>{setOpen(o=>!o);inputRef.current?.focus();}}><ChevronDown size={16}/></button>
     {open&&<div className="combobox-list" role="listbox" id={listId}>
       {filtered.map((o,i)=><button key={o} id={`${listId}-${i}`} type="button" role="option" aria-selected={o===value} className={`${o===value?'chosen ':''}${i===active?'active':''}`} onMouseEnter={()=>setActive(i)} onClick={()=>select(o)}>{o}</button>)}
-      {filtered.length===0&&<div className="combobox-empty">{allowFree?'Keep typing to use a new value.':'No match. Add the band from The Bands first.'}</div>}
+      {creatable&&<button id={`${listId}-${filtered.length}`} type="button" role="option" aria-selected={false} className={`combobox-create${active===filtered.length?' active':''}`} onMouseEnter={()=>setActive(filtered.length)} onClick={()=>create(creatable)}>
+        <Plus size={14}/>{createLabel??'Add'} <b>“{creatable}”</b>
+      </button>}
+      {count===0&&<div className="combobox-empty">{allowFree?'Keep typing to use a new value.':'No match.'}</div>}
     </div>}
   </div>;
 }
 
 /* ---------- Chip input: type, press Enter or comma, tap × to remove ---------- */
 
-export function ChipInput({ values, onChange, suggestions, placeholder, label }:{
+export function ChipInput({ values, onChange, suggestions, placeholder, label, isNew }:{
   values:string[]; onChange:(v:string[])=>void; suggestions?:string[]; placeholder?:string; label:string;
+  /** Marks names that aren't tracked yet; they'll be added to The Bands on save. */
+  isNew?:(name:string)=>boolean;
 }){
   const [draft,setDraft]=useState('');
   const listId=useId();
@@ -146,7 +158,7 @@ export function ChipInput({ values, onChange, suggestions, placeholder, label }:
     setDraft('');
   };
   return <div className="chip-input">
-    {values.map(v=><span className="chip" key={v}>{v}<button type="button" aria-label={`Remove ${v}`} onClick={()=>onChange(values.filter(x=>x!==v))}><X size={12}/></button></span>)}
+    {values.map(v=><span className={`chip${isNew?.(v)?' new':''}`} key={v}>{v}{isNew?.(v)&&<em>New</em>}<button type="button" aria-label={`Remove ${v}`} onClick={()=>onChange(values.filter(x=>x!==v))}><X size={12}/></button></span>)}
     <input
       value={draft}
       list={suggestions?listId:undefined}

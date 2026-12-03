@@ -1,6 +1,7 @@
 import type { ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, ImportResult, Memory } from './types';
 import { seedArtists, seedEvents } from './seed';
-import { clampRating, clampPriority, reconcileAfterEventChange, statusAfterUpsert } from './status';
+import { clampRating, clampPriority, planStatusSync, renameInLineup, resolveLineup } from './status';
+import type { Snapshot } from './status';
 
 const KEY='livewire-demo-v1';
 const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(location.hostname);
@@ -28,16 +29,18 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
   return r.json() as Promise<T>;
 }
 
-/** Recompute an artist's status from its remaining concerts, never downgrading manual promotions. */
-function reconcileArtist(d:LocalData,artistId:string){
-  const artist=d.artists.find(a=>a.id===artistId);
-  if(!artist) return;
-  const remaining=d.events.filter(e=>e.artist_id===artistId);
-  const source=(artist as Artist&{status_source?:'manual'|'derived'}).status_source??'derived';
-  const next=reconcileAfterEventChange(artist.status,remaining,source);
-  if(next!==artist.status){
-    d.artists=d.artists.map(a=>a.id===artistId?{...a,status:next,status_source:'derived'}:a);
+/** Same flow as the Worker: snapshot, change shows, then sync only the bands whose shows changed. */
+const snapshotOf=(d:LocalData):Snapshot=>({artists:d.artists.map(a=>({...a})),events:d.events.map(e=>({...e}))});
+function syncStatuses(d:LocalData,before:Snapshot){
+  for(const u of planStatusSync(before,snapshotOf(d))){
+    d.artists=d.artists.map(a=>a.id===u.id?{...a,status:u.status,status_source:u.status_source}:a);
   }
+}
+/** Normalise a lineup against tracked bands and add any that are missing (as "on the list"). */
+function prepareLineup(d:LocalData,names:unknown,mainArtistId:string):string[]|null{
+  const {lineup,create}=resolveLineup(names,d.artists,mainArtistId);
+  for(const name of create) d.artists.push({id:crypto.randomUUID(),name,genre:'Unclassified',status:'want',priority:3,notes:null,status_source:'derived'});
+  return lineup.length?lineup:null;
 }
 
 export const api={
@@ -56,7 +59,7 @@ export const api={
     const name=input.name.trim();
     if(!name) throw new Error('Artist name is required.');
     if(d.artists.some(a=>a.name.toLowerCase()===name.toLowerCase())) throw new Error(`An artist named “${name}” already exists.`);
-    const a:Artist={...input,name,id:crypto.randomUUID(),priority:clampPriority(3),notes:null};
+    const a:Artist={...input,name,id:crypto.randomUUID(),priority:clampPriority(3),notes:null,status_source:input.status==='want'?'derived':'manual'};
     d.artists.push(a);writeLocal(d);return a;
   }
   return request('/api/artists',{method:'POST',body:JSON.stringify(input)});
@@ -73,8 +76,11 @@ export const api={
       patch={...patch,name};
     }
     const updated:Artist={...existing,...patch};
-    if(patch.status!==undefined&&patch.status!==existing.status) (updated as Artist&{status_source?:string}).status_source='manual';
+    if(patch.status!==undefined&&patch.status!==existing.status) updated.status_source='manual';
     d.artists=d.artists.map(a=>a.id===id?updated:a);
+    if(updated.name!==existing.name){
+      d.events=d.events.map(e=>{const next=renameInLineup(e.lineup,existing.name,updated.name);return next?{...e,lineup:next}:e;});
+    }
     writeLocal(d);return updated;
   }
   return request(`/api/artists/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
@@ -85,8 +91,10 @@ export const api={
     if(!d.artists.some(a=>a.id===id)) throw new Error('Artist not found.');
     const deleted=d.events.filter(e=>e.artist_id===id).length;
     const removedEventIds=new Set(d.events.filter(e=>e.artist_id===id).map(e=>e.id));
+    const before=snapshotOf(d);
     d.artists=d.artists.filter(a=>a.id!==id);
     d.events=d.events.filter(e=>e.artist_id!==id);
+    syncStatuses(d,before);
     d.memories=d.memories.filter(m=>!removedEventIds.has(m.event_id));
     d.attachments=d.attachments.filter(a=>!removedEventIds.has(a.event_id));
     writeLocal(d);return {deleted_events:deleted};
@@ -100,6 +108,8 @@ export const api={
     const d=readLocal();
     const artist=d.artists.find(a=>a.id===input.artist_id);
     if(!artist) throw new Error('Artist not found.');
+    const before=snapshotOf(d);
+    const lineup=prepareLineup(d,input.lineup,artist.id);
     const e:ConcertEvent={
       id:crypto.randomUUID(),
       artist_id:input.artist_id,
@@ -118,11 +128,10 @@ export const api={
       rating:clampRating(input.rating),
       review:input.review??null,
       setlist_url:input.setlist_url??null,
-      lineup:Array.isArray(input.lineup)&&input.lineup.length?input.lineup:null,
+      lineup,
     };
     d.events.push(e);
-    const next=statusAfterUpsert(artist.status,e.ticket_status);
-    if(next!==artist.status) d.artists=d.artists.map(a=>a.id===artist.id?{...a,status:next,status_source:'derived'}:a);
+    syncStatuses(d,before);
     writeLocal(d);return e;
   }
   return request('/api/events',{method:'POST',body:JSON.stringify(input)});
@@ -133,11 +142,12 @@ export const api={
     const existing=d.events.find(e=>e.id===id);
     if(!existing) throw new Error('Concert not found.');
     if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error('Artist not found.');
+    const before=snapshotOf(d);
     const updated:ConcertEvent={...existing,...patch};
+    if('lineup' in patch) updated.lineup=prepareLineup(d,patch.lineup,updated.artist_id);
     d.events=d.events.map(e=>e.id===id?updated:e);
-    // Recompute from the complete post-update event set, including downgrades.
-    reconcileArtist(d,existing.artist_id);
-    if(updated.artist_id!==existing.artist_id) reconcileArtist(d,updated.artist_id);
+    // Bands on the bill follow the show: promoted when it is ticketed/attended, released when edited back.
+    syncStatuses(d,before);
     writeLocal(d);return updated;
   }
   return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
@@ -147,10 +157,11 @@ export const api={
     const d=readLocal();
     const existing=d.events.find(e=>e.id===id);
     if(!existing) throw new Error('Concert not found.');
+    const before=snapshotOf(d);
     d.events=d.events.filter(e=>e.id!==id);
     d.memories=d.memories.filter(m=>m.event_id!==id);
     d.attachments=d.attachments.filter(a=>a.event_id!==id);
-    reconcileArtist(d,existing.artist_id);
+    syncStatuses(d,before);
     writeLocal(d);return;
   }
   await request(`/api/events/${id}`,{method:'DELETE'});
@@ -231,6 +242,7 @@ export const api={
   if(local()){
     const d=readLocal();
     const artistMap=new Map<string,string>();
+    const before=snapshotOf(d);
     const eventMap=new Map<string,string>();
     let importedArtists=0,importedEvents=0,importedMemories=0,skipped=0;
     for(const a of data.artists){
@@ -256,7 +268,7 @@ export const api={
       d.memories.push({...m,event_id:eventId});
       importedMemories++;
     }
-    for(const a of [...d.artists]) reconcileArtist(d,a.id);
+    syncStatuses(d,before);
     writeLocal(d);
     return {artists:importedArtists,events:importedEvents,memories:importedMemories,skipped};
   }

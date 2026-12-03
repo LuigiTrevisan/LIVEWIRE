@@ -1,4 +1,5 @@
 import type { ArtistStatus, TicketStatus } from './types';
+import { normName } from './status';
 
 export const statusLabel: Record<ArtistStatus, string> = {
   want: 'On the list',
@@ -62,13 +63,11 @@ export function dateParts(v: string): { day: string; month: string; year: string
   };
 }
 
-/** Lowercase + strip accents so "eletrico" finds "Elétrico". */
-export const norm = (s: string): string =>
-  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+export { normName as norm } from './status';
 
 /** "Venue · City · State", without repeating São Paulo twice. */
 export function place(e: { venue?: string | null; city?: string | null; state?: string | null }): string {
   const city = e.city?.trim() ?? '';
   const state = e.state?.trim() ?? '';
-  return [e.venue?.trim(), city, state && norm(state) !== norm(city) ? state : ''].filter(Boolean).join(' · ');
+  return [e.venue?.trim(), city, state && normName(state) !== normName(city) ? state : ''].filter(Boolean).join(' · ');
 }
