@@ -1,0 +1,125 @@
+import { useMemo } from 'react';
+import { ChevronRight, Ticket } from 'lucide-react';
+import type { Artist, ConcertEvent } from './types';
+import { countdown, daysBetween, fmtDate, today } from './format';
+import { groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
+
+const where = (e: ConcertEvent) => [e.venue, e.city].filter(Boolean).join(' · ');
+
+export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBands, onGoShows }: {
+  artists: Artist[];
+  events: ConcertEvent[];
+  onOpenEvent: (e: ConcertEvent) => void;
+  onOpenArtist: (a: Artist) => void;
+  onLog: () => void;
+  onGoBands: (status: 'want' | 'ticketed' | 'attended') => void;
+  onGoShows: (filter: 'upcoming' | 'attended' | 'past') => void;
+}) {
+  const now = today();
+  const nameOf = (e: ConcertEvent) => artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name ?? 'Unknown band';
+
+  const counts = useMemo(() => ({
+    want: artists.filter(a => a.status === 'want').length,
+    ticketed: artists.filter(a => a.status === 'ticketed').length,
+    attended: artists.filter(a => a.status === 'attended').length,
+  }), [artists]);
+
+  const { upcoming, tbd } = useMemo(() => sectionShows(events, nameOf, now), [events, artists, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  const next = upcoming.find(e => e.ticket_status === 'purchased') ?? upcoming[0];
+  const nextNight = next ? groupNights(upcoming, nameOf).find(n => n.events.includes(next)) : undefined;
+
+  // Ticketed shows other than the featured one, grouped so a shared bill is one ticket.
+  const ticketNights = useMemo(() => {
+    const held = [...upcoming, ...tbd].filter(e => e.ticket_status === 'purchased' && !nextNight?.events.includes(e));
+    return groupNights(held, nameOf);
+  }, [upcoming, tbd, nextNight]);
+
+  // Bands flagged "ticket secured" by hand with no dated ticket behind them.
+  const undocumented = useMemo(() => artists.filter(a => a.status === 'ticketed'
+    && !events.some(e => e.artist_id === a.id && e.ticket_status === 'purchased' && phaseOf(e, now) !== 'past')), [artists, events, now]);
+
+  const passed = events.filter(e => needsAttendanceCheck(e, now));
+
+  const seen = useMemo(() => {
+    const dated = events.filter(e => e.ticket_status === 'attended')
+      .sort((a, b) => (b.event_date ?? '').localeCompare(a.event_date ?? ''));
+    const covered = new Set(dated.map(e => e.artist_id));
+    const bare = artists.filter(a => a.status === 'attended' && !covered.has(a.id)).sort((a, b) => a.name.localeCompare(b.name));
+    return { dated, bare };
+  }, [events, artists]);
+  const SEEN_LIMIT = 6;
+  const seenRows = [
+    ...seen.dated.map(e => ({ key: e.id, name: nameOf(e), sub: [fmtDate(e.event_date, 'Date not logged'), where(e)].filter(Boolean).join(' · '), rating: e.rating, open: () => onOpenEvent(e) })),
+    ...seen.bare.map(a => ({ key: a.id, name: a.name, sub: 'No show logged yet', rating: null as number | null, open: () => onOpenArtist(a) })),
+  ];
+
+  return <section className="page wall">
+    <div className="hero-slab">
+      <h1 aria-label="Livewire">LIVE<br/><em>WIRE</em></h1>
+      <div className="hero-stats" role="group" aria-label="Your collection">
+        <button onClick={() => onGoBands('attended')}><strong>{String(counts.attended).padStart(2, '0')}</strong><span>Seen live</span></button>
+        <button onClick={() => onGoBands('ticketed')}><strong>{String(counts.ticketed).padStart(2, '0')}</strong><span>Tickets in hand</span></button>
+        <button onClick={() => onGoBands('want')}><strong>{String(counts.want).padStart(2, '0')}</strong><span>Still to catch</span></button>
+      </div>
+    </div>
+
+    {passed.length > 0 && <div className="nudge" role="status">
+      <span>{passed.length === 1 ? `${nameOf(passed[0])} has passed.` : `${passed.length} shows have passed.`} Did you go?</span>
+      <button className="plain-link" onClick={() => onGoShows('past')}>Review</button>
+    </div>}
+
+    <section className="content-section">
+      <div className="section-title"><h2>Next up</h2><button className="plain-link" onClick={() => onGoShows('upcoming')}>All shows <ChevronRight size={14}/></button></div>
+      {next && nextNight ? (() => {
+        const lead = nextNight.events[0];
+        return <button className={`next-card${daysBetween(lead.event_date!, now) <= 14 ? ' soon' : ''}`} onClick={() => onOpenEvent(lead)}>
+          <span className="next-when"><strong>{countdown(lead.event_date!, now)}</strong><small>{fmtDate(lead.event_date)}</small></span>
+          <span className="next-what">
+            <strong>{nameOf(lead)}</strong>
+            {nextNight.events.length > 1 && <em>+ {nextNight.events.slice(1).map(nameOf).join(', ')}</em>}
+            <span>{[lead.event_name, where(lead)].filter(Boolean).join(' · ') || 'Venue not recorded'}</span>
+          </span>
+          <ChevronRight size={20}/>
+        </button>;
+      })() : <p className="empty-state">Nothing on the calendar. <button className="plain-link inline" onClick={onLog} disabled={artists.length === 0}>Log a show</button> when a ticket is booked.</p>}
+    </section>
+
+    {(ticketNights.length > 0 || undocumented.length > 0) && <section className="content-section">
+      <div className="section-title"><h2>Tickets in hand</h2></div>
+      <div className="ticket-grid">
+        {ticketNights.map(n => {
+          const e = n.events[0];
+          const soon = e.event_date && daysBetween(e.event_date, now) <= 14;
+          return <button key={n.key} className={`ticket${soon ? ' soon' : ''}`} onClick={() => onOpenEvent(e)}>
+            <span className="ticket-body">
+              <small>{e.event_date ? `${fmtDate(e.event_date)}` : 'Date to confirm'}</small>
+              <strong>{nameOf(e)}</strong>
+              {n.events.length > 1 && <em>+ {n.events.slice(1).map(nameOf).join(', ')}</em>}
+              <span>{where(e) || e.event_name || 'Venue not recorded'}</span>
+            </span>
+            <span className="ticket-stub"><Ticket size={14}/>{e.event_date ? countdown(e.event_date, now) : 'No date yet'}<ChevronRight size={14}/></span>
+          </button>;
+        })}
+        {undocumented.map(a => <button key={a.id} className="ticket" onClick={() => onOpenArtist(a)}>
+          <span className="ticket-body"><small>Date to confirm</small><strong>{a.name}</strong><span>{a.genre}</span></span>
+          <span className="ticket-stub"><Ticket size={14}/>Add the details<ChevronRight size={14}/></span>
+        </button>)}
+      </div>
+    </section>}
+
+    <section className="content-section">
+      <div className="section-title"><h2>Already witnessed</h2><button className="plain-link" onClick={() => onGoShows('attended')}>History <ChevronRight size={14}/></button></div>
+      {seenRows.length ? <>
+        <ol className="witness-list">
+          {seenRows.slice(0, SEEN_LIMIT).map(r => <li key={r.key}><button onClick={r.open}>
+            <strong>{r.name}</strong>
+            <span className="witness-sub">{r.sub}</span>
+            {r.rating != null && <span className="witness-rating">{r.rating}<small>/10</small></span>}
+          </button></li>)}
+        </ol>
+        {seenRows.length > SEEN_LIMIT && <button className="plain-link more" onClick={() => onGoShows('attended')}>+ {seenRows.length - SEEN_LIMIT} more</button>}
+      </> : <p className="empty-state">Your first show is waiting to be logged.</p>}
+    </section>
+
+  </section>;
+}

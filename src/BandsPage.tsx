@@ -1,0 +1,95 @@
+import { useMemo } from 'react';
+import { ChevronRight, Plus, Search } from 'lucide-react';
+import type { Artist, ArtistStatus, ConcertEvent } from './types';
+import { ActionMenu, FilterChips } from './components';
+import { fmtDate, norm, statusLabel, today } from './format';
+import { phaseOf } from './shows';
+
+export type BandFilter = 'all' | ArtistStatus;
+
+const letterOf = (name: string) => {
+  const c = norm(name).charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : '#';
+};
+
+export function BandsPage({ artists, events, query, onQuery, filter, onFilter, onOpen, onAdd, onEdit, onDelete }: {
+  artists: Artist[];
+  events: ConcertEvent[];
+  query: string; onQuery: (v: string) => void;
+  filter: BandFilter; onFilter: (f: BandFilter) => void;
+  onOpen: (a: Artist) => void;
+  onAdd: () => void;
+  onEdit: (a: Artist) => void;
+  onDelete: (a: Artist) => void;
+}) {
+  const now = today();
+
+  const list = useMemo(() => {
+    const q = norm(query);
+    return artists
+      .filter(a => (filter === 'all' || a.status === filter) && (!q || norm(a.name).includes(q) || norm(a.genre).includes(q)))
+      .sort((a, b) => norm(a.name).localeCompare(norm(b.name)));
+  }, [artists, filter, query]);
+
+  const groups = useMemo(() => {
+    const m = new Map<string, Artist[]>();
+    for (const a of list) { const l = letterOf(a.name); m.set(l, [...(m.get(l) ?? []), a]); }
+    return [...m.entries()];
+  }, [list]);
+
+  // The date that matters most for each band: when you'll see them, or when you last did.
+  const whenFor = (a: Artist): string | null => {
+    const mine = events.filter(e => e.artist_id === a.id);
+    if (a.status === 'ticketed') {
+      const next = mine.filter(e => e.ticket_status === 'purchased' && phaseOf(e, now) === 'upcoming').sort((x, y) => x.event_date!.localeCompare(y.event_date!))[0];
+      return next ? fmtDate(next.event_date) : null;
+    }
+    if (a.status === 'attended') {
+      const seen = mine.filter(e => e.ticket_status === 'attended' && e.event_date).sort((x, y) => y.event_date!.localeCompare(x.event_date!));
+      if (!seen.length) return null;
+      const n = mine.filter(e => e.ticket_status === 'attended').length;
+      return `${n > 1 ? `${n}× · ` : ''}${fmtDate(seen[0].event_date)}`;
+    }
+    return null;
+  };
+
+  const counts = (s: ArtistStatus) => artists.filter(a => a.status === s).length;
+  const showJump = !query && groups.length > 5;
+
+  return <section className="page">
+    <div className="page-heading">
+      <div><p className="page-kicker">{artists.length} bands</p><h1>The bands</h1></div>
+      <button className="primary-button" onClick={onAdd}><Plus size={16}/> Add band</button>
+    </div>
+    <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder="Find a band…" aria-label="Search bands" type="search"/></label>
+    <FilterChips label="Filter bands" value={filter} onChange={onFilter} options={[
+      { value: 'all', label: 'All', count: artists.length },
+      { value: 'want', label: 'On the list', count: counts('want') },
+      { value: 'ticketed', label: 'Ticket secured', count: counts('ticketed') },
+      { value: 'attended', label: 'Seen live', count: counts('attended') },
+    ]}/>
+    {showJump && <nav className="jump" aria-label="Jump to letter">
+      {groups.map(([l]) => <button key={l} onClick={() => document.getElementById(`band-${l}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{l}</button>)}
+    </nav>}
+    {groups.map(([letter, items]) => <section key={letter} id={`band-${letter}`} className="letter-group">
+      <h2 className="group-head">{letter}</h2>
+      <ul className="band-list">
+        {items.map(a => {
+          const when = whenFor(a);
+          return <li className="band" key={a.id}>
+            <button className="band-main" onClick={() => onOpen(a)}>
+              <span className="band-name">{a.name}<small>{a.genre || 'Genre not set'}</small></span>
+              <span className={`band-status ${a.status}`}>{statusLabel[a.status]}{when && <small>{when}</small>}</span>
+              <ChevronRight size={16} className="chev"/>
+            </button>
+            <ActionMenu label={`Actions for ${a.name}`} items={[
+              { label: 'Edit', onSelect: () => onEdit(a) },
+              { label: 'Delete', danger: true, onSelect: () => onDelete(a) },
+            ]}/>
+          </li>;
+        })}
+      </ul>
+    </section>)}
+    {list.length === 0 && <p className="empty-state">No band matches.</p>}
+  </section>;
+}
