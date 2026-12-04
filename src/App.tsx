@@ -296,9 +296,9 @@ function App() {
     <nav className="mobile-nav" aria-label="Mobile navigation">
       <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>Wall</span></button>
       <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={20}/><span>Bands</span></button>
+      <button className="log" onClick={() => openLog()} aria-label="Log a show"><span className="log-mark"><Plus size={22}/></span></button>
       <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={20}/><span>Shows</span></button>
       <button onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-label="Archive actions"><Archive size={20}/><span>Archive</span></button>
-      <button className="log" onClick={() => openLog()} aria-label="Log a show"><span className="log-mark"><Plus size={22}/></span></button>
     </nav>
 
     {selectedArtist && <ArtistDetailModal
