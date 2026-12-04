@@ -160,7 +160,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .show-main { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; padding: 14px 4px; border: 0; background: transparent; text-align: left; }
 .show-main:hover { background: #1a1916; }
 .show-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.show-info strong { font: 700 25px/.95 var(--display); text-transform: uppercase; overflow-wrap: anywhere; }
+.show-info strong { font: 700 25px/.95 var(--display); text-transform: uppercase; overflow-wrap: break-word; hyphens: auto; }
 .show-info strong em { color: var(--muted); font: 500 14px var(--display); font-style: normal; }
 .show-where { color: var(--muted); font-size: 13px; line-height: 1.4; }
 .show-with { color: var(--bone-dim); font-size: 13px; line-height: 1.4; }
@@ -237,7 +237,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .next-card.soon .next-when strong { color: var(--red-text); }
 .next-when small { color: var(--muted); }
 .next-what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.next-what strong { font: 800 36px/.9 var(--display); text-transform: uppercase; overflow-wrap: anywhere; }
+.next-what strong { font: 800 36px/.9 var(--display); text-transform: uppercase; overflow-wrap: break-word; hyphens: auto; }
 .next-what em { font-style: normal; color: var(--bone-dim); }
 .next-what span { color: var(--muted); font-size: 13px; }
 
@@ -247,7 +247,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .ticket.soon { --edge-c: var(--red); }
 .ticket-body { display: flex; flex-direction: column; gap: 3px; padding: 14px 14px 16px; }
 .ticket-body small { color: var(--muted); }
-.ticket-body strong { margin: 6px 0 2px; font: 800 30px/.88 var(--display); text-transform: uppercase; overflow-wrap: anywhere; }
+.ticket-body strong { margin: 6px 0 2px; font: 800 30px/.88 var(--display); text-transform: uppercase; overflow-wrap: break-word; hyphens: auto; }
 .ticket-body em { font-style: normal; color: var(--bone-dim); font-size: 13px; }
 .ticket-body > span { color: var(--muted); font-size: 13px; line-height: 1.35; }
 .ticket-stub { position: relative; display: flex; align-items: center; gap: 7px; padding: 11px 12px; border-top: 1px dashed var(--edge-c); color: var(--acid); }

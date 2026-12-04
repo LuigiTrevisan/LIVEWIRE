@@ -49,7 +49,20 @@ function App() {
   useEffect(() => { void reload(); }, []);
 
   // Switching tabs should start at the top, not wherever the last list was scrolled to.
-  useEffect(() => { window.scrollTo({ top: 0 }); }, [tab]);
+  useEffect(() => { window.scrollTo({ top: 0 }); setMobileArchiveOpen(false); }, [tab]);
+
+  // The mobile Archive popover closes on Escape or a tap anywhere outside it.
+  useEffect(() => {
+    if (!mobileArchiveOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t?.closest('.mobile-archive-menu, button[aria-label="Archive actions"]')) setMobileArchiveOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMobileArchiveOpen(false); };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey); };
+  }, [mobileArchiveOpen]);
 
   const notify = (s: string) => { setToast(s); if(toastTimer.current!==null) window.clearTimeout(toastTimer.current); toastTimer.current=window.setTimeout(() => {setToast('');toastTimer.current=null;},2600); };
   useEffect(()=>()=>{if(toastTimer.current!==null)window.clearTimeout(toastTimer.current);},[]);
@@ -72,7 +85,7 @@ function App() {
   }, [data.events]);
 
   const sameNight = (e: ConcertEvent) => {
-    const night = groupNights(data.events.filter(x => x.event_date === e.event_date)).find(n => n.events.some(x => x.id === e.id));
+    const night = groupNights(data.events.filter(x => x.event_date === e.event_date), nameOf).find(n => n.events.some(x => x.id === e.id));
     return (night?.events ?? []).filter(x => x.id !== e.id).map(x => ({ event: x, name: nameOf(x) }));
   };
 
@@ -148,7 +161,7 @@ function App() {
     });
   };
   const markAttended = async (e: ConcertEvent) => { await run(() => api.updateEvent(e.id, { ticket_status: 'attended' }), `${nameOf(e)} marked as attended.`); };
-  const openLog = (patch: Partial<ConcertFormState> = {}) => setConcertForm({ open: true, event: null, ...patch });
+  const openLog = (patch: Partial<ConcertFormState> = {}) => { setMobileArchiveOpen(false); setConcertForm({ open: true, event: null, ...patch }); };
 
   /* ---------- memories + attachments ---------- */
   const addMemory = async (note: string) => { if (!selectedEvent) throw new Error('No show selected.'); const ok = await run(() => api.addMemory(selectedEvent.id, note), 'Memory added.'); if (!ok) throw new Error('Memory was not saved.'); };
@@ -195,12 +208,11 @@ function App() {
   };
 
   const title = tab === 'overview' ? 'The wall' : tab === 'artists' ? 'The bands' : 'The shows';
-  const canLog = data.artists.length > 0;
 
   return <div className="app-shell">
     <aside className="sidebar">
       <a className="brand" href="#" onClick={e => { e.preventDefault(); setTab('overview'); }}><span className="brand-name">LIVE<span>WIRE</span></span></a>
-      <button className="primary-button full side-log" onClick={() => openLog()} disabled={!canLog}><Plus size={16}/> Log a show</button>
+      <button className="primary-button full side-log" onClick={() => openLog()} ><Plus size={16}/> Log a show</button>
       <nav className="side-nav" aria-label="Main navigation">
         <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={16}/>The wall</button>
         <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={16}/>The bands<span className="nav-count">{data.artists.length}</span></button>
@@ -254,7 +266,7 @@ function App() {
       <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={20}/><span>Bands</span></button>
       <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={20}/><span>Shows</span></button>
       <button onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-label="Archive actions"><Archive size={20}/><span>Archive</span></button>
-      <button className="log" onClick={() => openLog()} disabled={!canLog} aria-label="Log a show"><span className="log-mark"><Plus size={22}/></span></button>
+      <button className="log" onClick={() => openLog()} aria-label="Log a show"><span className="log-mark"><Plus size={22}/></span></button>
     </nav>
 
     {selectedArtist && <ArtistDetailModal

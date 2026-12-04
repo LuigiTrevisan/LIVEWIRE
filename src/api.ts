@@ -143,8 +143,9 @@ export const api={
     if(!existing) throw new Error('Concert not found.');
     if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error('Artist not found.');
     const before=snapshotOf(d);
-    const updated:ConcertEvent={...existing,...patch};
-    if('lineup' in patch) updated.lineup=prepareLineup(d,patch.lineup,updated.artist_id,patch.lineup_genres);
+    const {lineup_genres:genres,...clean}=patch; // form-only field: never persisted on the event
+    const updated:ConcertEvent={...existing,...clean};
+    if('lineup' in patch) updated.lineup=prepareLineup(d,patch.lineup,updated.artist_id,genres);
     d.events=d.events.map(e=>e.id===id?updated:e);
     // Bands on the bill follow the show: promoted when it is ticketed/attended, released when edited back.
     syncStatuses(d,before);

@@ -109,3 +109,31 @@ describe('place', () => {
     expect(place({})).toBe('');
   });
 });
+
+describe('groupNights is deterministic', () => {
+  const mk = (id: string, o: Partial<ConcertEvent>) => ({
+    id, artist_id: id, artist_name: id, event_name: null, event_date: '2026-12-05', venue: null,
+    city: null, state: null, country: 'Brazil', ticket_status: 'purchased', lineup: null, ...o,
+  }) as ConcertEvent;
+
+  it('gives two bare same-date shows distinct keys', () => {
+    const nights = groupNights([mk('A', {}), mk('B', {})]);
+    expect(nights).toHaveLength(2);
+    expect(new Set(nights.map(n => n.key)).size).toBe(2);
+  });
+
+  it('groups the same shows the same way whatever the input order', () => {
+    const a = mk('A', { venue: 'Fresno' });
+    const b = mk('B', { event_name: 'Tour' });
+    const c = mk('C', { venue: 'Fresno', event_name: 'Tour' });
+    const shape = (list: ConcertEvent[]) => groupNights(list).map(n => n.events.map(e => e.id).sort().join('+')).sort();
+    expect(shape([a, b, c])).toEqual(shape([c, a, b]));
+    expect(shape([a, b, c])).toEqual(shape([b, c, a]));
+  });
+
+  it('keeps keys stable when the order changes', () => {
+    const a = mk('A', { venue: 'Fresno', event_name: 'Tour' });
+    const b = mk('B', { venue: 'Fresno' });
+    expect(groupNights([a, b])[0].key).toBe(groupNights([b, a])[0].key);
+  });
+});

@@ -59,32 +59,40 @@ export interface Night {
  * Several bands on the same bill are logged as separate records (each keeps its
  * own ticket status, rating and notes). Show them as ONE night when they share
  * a date plus a tour/event name or venue.
+ *
+ * The result must not depend on input order: records with the most detail are
+ * placed first so sparser ones attach to them, and keys come from record ids.
  */
 export function groupNights(sorted: ConcertEvent[], nameOf: (e: ConcertEvent) => string = e => e.artist_name ?? ''): Night[] {
-  const nights: Night[] = [];
-  for (const e of sorted) {
+  const detail = (e: ConcertEvent) => (norm(e.venue ?? '') ? 1 : 0) + (norm(e.event_name ?? '') ? 1 : 0);
+  const placed = sorted.map((e, i) => ({ e, i })).sort((a, b) => detail(b.e) - detail(a.e) || a.i - b.i);
+  const groups: { members: { e: ConcertEvent; i: number }[] }[] = [];
+  for (const item of placed) {
+    const e = item.e;
     const eventName = norm(e.event_name ?? '');
     const venue = norm(e.venue ?? '');
-    const hit = e.event_date ? nights.find(n => {
-      const sameDate = n.events[0]?.event_date === e.event_date;
-      if (!sameDate) return false;
+    const hit = e.event_date ? groups.find(g => {
+      if (g.members[0].e.event_date !== e.event_date) return false;
       // Missing details may be filled by another record, but conflicting known
       // venues or event names must never collapse two different concerts.
-      const compatible = n.events.every(other => {
+      const compatible = g.members.every(({ e: other }) => {
         const otherName = norm(other.event_name ?? '');
         const otherVenue = norm(other.venue ?? '');
         return (!eventName || !otherName || eventName === otherName)
           && (!venue || !otherVenue || venue === otherVenue);
       });
-      const sharesAnchor = n.events.some(other =>
+      const sharesAnchor = g.members.some(({ e: other }) =>
         (eventName && eventName === norm(other.event_name ?? ''))
         || (venue && venue === norm(other.venue ?? '')),
       );
       return compatible && sharesAnchor;
     }) : undefined;
-    if (hit) { hit.events.push(e); continue; }
-    nights.push({ key: e.event_date ? `${e.event_date}|${venue}|${eventName}` : `solo|${e.id}`, events: [e] });
+    if (hit) hit.members.push(item); else groups.push({ members: [item] });
   }
+  const nights: Night[] = groups
+    .map(g => ({ first: Math.min(...g.members.map(m => m.i)), members: [...g.members].sort((a, b) => a.i - b.i) }))
+    .sort((a, b) => a.first - b.first)
+    .map(g => ({ key: `night|${g.members.map(m => m.e.id).sort()[0]}`, events: g.members.map(m => m.e) }));
   // Lead with the band the tour is named after ("Faith No More South America Tour").
   for (const n of nights) {
     if (n.events.length < 2) continue;

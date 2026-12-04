@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { ChevronRight, Ticket } from 'lucide-react';
 import type { Artist, ConcertEvent } from './types';
-import { countdown, daysBetween, fmtDate, norm, today } from './format';
-import { billWith, groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
+import { countdown, daysBetween, fmtDate, today } from './format';
+import { billWith, groupNights, needsAttendanceCheck, sectionShows } from './shows';
+import { featuringEvents } from './status';
 
 const where = (e: ConcertEvent) => [e.venue, e.city].filter(Boolean).join(' · ');
 
@@ -41,27 +42,28 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
     });
   }, [upcoming, tbd, nextNight, artists]);
 
-  // Bands flagged "ticket secured" by hand with no dated ticket behind them.
-  const billedOnTicketedShows = useMemo(() => new Set(
-    [...upcoming, ...tbd].filter(e => e.ticket_status === 'purchased').flatMap(e => (e.lineup ?? []).map(norm)),
-  ), [upcoming, tbd]);
+  // Bands flagged "ticket secured" by hand with no ticket on any logged show. A ticket whose
+  // date has passed is not "missing details": the "Did you go?" nudge above covers it.
   const undocumented = useMemo(() => artists.filter(a => a.status === 'ticketed'
-    && !billedOnTicketedShows.has(norm(a.name))
-    && !events.some(e => e.artist_id === a.id && e.ticket_status === 'purchased' && phaseOf(e, now) !== 'past')), [artists, events, now, billedOnTicketedShows]);
+    && !featuringEvents(a, events).some(e => e.ticket_status === 'purchased')), [artists, events]);
 
   const passed = events.filter(e => needsAttendanceCheck(e, now));
 
   const seen = useMemo(() => {
     const dated = events.filter(e => e.ticket_status === 'attended')
       .sort((a, b) => (b.event_date ?? '').localeCompare(a.event_date ?? ''));
-    const covered = new Set(dated.map(e => e.artist_id));
-    const bare = artists.filter(a => a.status === 'attended' && !covered.has(a.id)).sort((a, b) => a.name.localeCompare(b.name));
+    // A band that only played the bill still counts as seen: point at the attended show it played.
+    const own = new Set(dated.map(e => e.artist_id));
+    const bare = artists.filter(a => a.status === 'attended' && !own.has(a.id)).sort((a, b) => a.name.localeCompare(b.name))
+      .map(a => ({ artist: a, show: featuringEvents(a, dated)[0] }));
     return { dated, bare };
   }, [events, artists]);
   const SEEN_LIMIT = 6;
   const seenRows = [
     ...seen.dated.map(e => ({ key: e.id, name: nameOf(e), sub: [fmtDate(e.event_date, 'Date not logged'), where(e)].filter(Boolean).join(' · '), rating: e.rating, open: () => onOpenEvent(e) })),
-    ...seen.bare.map(a => ({ key: a.id, name: a.name, sub: 'No show logged yet', rating: null as number | null, open: () => onOpenArtist(a) })),
+    ...seen.bare.map(({ artist: a, show }) => show
+      ? { key: a.id, name: a.name, sub: [`On the bill with ${nameOf(show)}`, fmtDate(show.event_date, 'Date not logged')].join(' · '), rating: null as number | null, open: () => onOpenEvent(show) }
+      : { key: a.id, name: a.name, sub: 'No show logged yet', rating: null as number | null, open: () => onOpenArtist(a) }),
   ];
 
   return <section className="page wall">
@@ -92,7 +94,7 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
           </span>
           <ChevronRight size={20}/>
         </button>;
-      })() : <p className="empty-state">Nothing on the calendar. <button className="plain-link inline" onClick={onLog} disabled={artists.length === 0}>Log a show</button> when a ticket is booked.</p>}
+      })() : <p className="empty-state">Nothing on the calendar. <button className="plain-link inline" onClick={onLog}>Log a show</button> when a ticket is booked.</p>}
     </section>
 
     {(ticketNights.length > 0 || undocumented.length > 0) && <section className="content-section">

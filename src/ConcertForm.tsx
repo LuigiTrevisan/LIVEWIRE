@@ -174,8 +174,10 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
         </div>
         <div className="form-label">
           <label htmlFor="show-lineup">Also on the bill</label>
-          <ChipInput label="Also on the bill" values={v.lineup} onChange={lineup => {
-            const normalized = lineup.map(n => artists.find(a => norm(a.name) === norm(n))?.name ?? n);
+          <ChipInput id="show-lineup" label="Also on the bill" values={v.lineup} onChange={lineup => {
+            // A band can't be on its own bill.
+            const self = norm(artistName || v.new_band_name);
+            const normalized = lineup.filter(n => !self || norm(n) !== self).map(n => artists.find(a => norm(a.name) === norm(n))?.name ?? n);
             const keep = new Set(normalized.filter(isUntracked).map(norm));
             set({ lineup: normalized, lineup_genres: Object.fromEntries(Object.entries(v.lineup_genres).filter(([key]) => keep.has(key))) });
           }} isNew={isUntracked}

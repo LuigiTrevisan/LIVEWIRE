@@ -133,7 +133,7 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
   return <section className="page">
     <div className="page-heading">
       <div><p className="page-kicker">{events.length} {events.length === 1 ? 'show' : 'shows'} logged</p><h1>The shows</h1></div>
-      <button className="primary-button" onClick={onLog} disabled={artists.length === 0}><Plus size={16}/> Log a show</button>
+      <button className="primary-button" onClick={onLog}><Plus size={16}/> Log a show</button>
     </div>
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder="Search band, tour, venue, city…" aria-label="Search shows" type="search"/></label>
     <FilterChips label="Filter shows" value={filter} onChange={onFilter} options={[

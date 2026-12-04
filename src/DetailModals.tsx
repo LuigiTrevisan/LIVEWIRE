@@ -80,6 +80,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
   const [uploadError,setUploadError]=useState('');
   const [memoryError,setMemoryError]=useState('');
   const [memoryToDelete,setMemoryToDelete]=useState<string|null>(null);
+  const [attachmentToDelete,setAttachmentToDelete]=useState<Attachment|null>(null);
   const location=[event.venue,event.city,event.state,event.country].filter(Boolean).join(', ');
   const isLocalFile=(a:Attachment)=>a.key.startsWith('local-');
 
@@ -173,9 +174,10 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
         ?<span className="attachment-name">{a.filename} <small>(local demo — file not stored)</small></span>
         :<a href={`/api/attachments/${a.id}/download`} target="_blank" rel="noreferrer" className="attachment-name">{a.filename}</a>}
       <small>{Math.round(a.size/1024)} KB</small>
-      <button className="icon-button small" aria-label={`Remove ${a.filename}`} onClick={()=>void onDeleteAttachment(a.id)}><Trash2 size={13}/></button>
+      <button className="icon-button small" aria-label={`Remove ${a.filename}`} onClick={()=>setAttachmentToDelete(a)}><Trash2 size={13}/></button>
     </div>):<div className="muted-note">No files attached yet.</div>}
 
+    {attachmentToDelete&&<ConfirmDialog title="Remove this file?" message={`${attachmentToDelete.filename} will be permanently deleted from this show. This cannot be undone.`} confirmLabel="Remove file" danger onCancel={()=>setAttachmentToDelete(null)} onConfirm={()=>{const id=attachmentToDelete.id;setAttachmentToDelete(null);void onDeleteAttachment(id);}}/>}
     {memoryToDelete&&<ConfirmDialog title="Delete this memory?" message="This note will be permanently removed from this concert. This cannot be undone." confirmLabel="Delete memory" danger onCancel={()=>setMemoryToDelete(null)} onConfirm={()=>{const id=memoryToDelete;setMemoryToDelete(null);void onDeleteMemory(id);}}/>}
   </Modal>;
 }
