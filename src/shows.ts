@@ -56,6 +56,7 @@ export interface Night {
 }
 
 /**
+ * LEGACY grouping, only used to migrate records that predate night_id.
  * Several bands on the same bill are logged as separate records (each keeps its
  * own ticket status, rating and notes). Show them as ONE night when they share
  * a date plus a tour/event name or venue.
@@ -63,7 +64,7 @@ export interface Night {
  * The result must not depend on input order: records with the most detail are
  * placed first so sparser ones attach to them, and keys come from record ids.
  */
-export function groupNights(sorted: ConcertEvent[], nameOf: (e: ConcertEvent) => string = e => e.artist_name ?? ''): Night[] {
+export function groupLegacyNights(sorted: ConcertEvent[], nameOf: (e: ConcertEvent) => string = e => e.artist_name ?? ''): Night[] {
   const detail = (e: ConcertEvent) => (norm(e.venue ?? '') ? 1 : 0) + (norm(e.event_name ?? '') ? 1 : 0);
   const placed = sorted.map((e, i) => ({ e, i })).sort((a, b) => detail(b.e) - detail(a.e) || a.i - b.i);
   const groups: { members: { e: ConcertEvent; i: number }[] }[] = [];
@@ -137,5 +138,30 @@ export function billWith(night: ConcertEvent[], nameOf: (e: ConcertEvent) => str
   const add = (n: string) => { const k = norm(n); if (n.trim() && !seen.has(k)) { seen.add(k); out.push(n.trim()); } };
   rest.forEach(e => add(nameOf(e)));
   night.forEach(e => (e.lineup ?? []).forEach(add));
+  return out;
+}
+
+const ROLE_RANK: Record<string, number> = { headliner: 0, cohead: 1, opener: 2, act: 3 };
+
+/**
+ * Records that share a night_id are one night. Headliners first, then openers and
+ * festival acts, each group A–Z. Records without a night_id stand alone.
+ */
+export function groupNights(sorted: ConcertEvent[], nameOf: (e: ConcertEvent) => string = e => e.artist_name ?? ''): Night[] {
+  const byKey = new Map<string, Night>();
+  const out: Night[] = [];
+  for (const e of sorted) {
+    const key = e.night_id ? `night|${e.night_id}` : `solo|${e.id}`;
+    const hit = byKey.get(key);
+    if (hit) { hit.events.push(e); continue; }
+    const n: Night = { key, events: [e] };
+    byKey.set(key, n);
+    out.push(n);
+  }
+  for (const n of out) {
+    if (n.events.length < 2) continue;
+    const rank = (e: ConcertEvent) => (e.role ? ROLE_RANK[e.role] ?? 2 : 2);
+    n.events = n.events.map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || nameOf(a.e).localeCompare(nameOf(b.e)) || a.i - b.i).map(x => x.e);
+  }
   return out;
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, ExternalLink, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
-import type { Artist, ArtistStatus, Attachment, ConcertEvent, Memory } from './types';
+import type { Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role } from './types';
+import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
 import { fmtDate, statusLabel, ticketLabel, today as localToday } from './format';
 
@@ -59,7 +60,7 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
 export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, memories, attachments, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
   event:ConcertEvent;
   artist?:Artist;
-  sameNight:{event:ConcertEvent;name:string}[];
+  sameNight:{event:ConcertEvent;name:string;role?:Role|null}[];
   onOpenSibling:(e:ConcertEvent)=>void;
   memories:Memory[];
   attachments:Attachment[];
@@ -100,14 +101,14 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
 
   return <Modal title={event.event_name??artist?.name??'Concert'} kicker="SHOW FILE / PRIVATE COLLECTION" onClose={onClose} wide>
     <h2 className="modal-title">{artist?.name??event.artist_name??'Unknown artist'}</h2>
-    <div className="modal-sub">{[event.event_name,fmtDate(event.event_date)].filter(Boolean).join(' · ')||'Concert record'}</div>
+    <div className="modal-sub">{[sameNight.length>0&&event.role?ROLE_LABEL[event.role]:null,event.event_name,fmtDate(event.event_date)].filter(Boolean).join(' · ')||'Concert record'}</div>
     {Array.isArray(event.lineup)&&event.lineup.length>0&&<div className="lineup-strip">
       <span>WITH</span>
       {event.lineup.map(name=><em key={name}>{name}</em>)}
     </div>}
     {sameNight.length>0&&<div className="lineup-strip">
       <span>SAME NIGHT</span>
-      {sameNight.map(s=><button type="button" key={s.event.id} className="chip link" onClick={()=>onOpenSibling(s.event)}>{s.name}</button>)}
+      {sameNight.map(s=><button type="button" key={s.event.id} className="chip link" onClick={()=>onOpenSibling(s.event)}>{s.name}{s.role&&<small> · {ROLE_LABEL[s.role]}</small>}</button>)}
     </div>}
     <div className="detail-actions">
       {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={onMarkAttended}><Check size={14}/> Mark attended</button>}

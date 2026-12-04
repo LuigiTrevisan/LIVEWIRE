@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { countdown, daysBetween, norm, place, today } from '../src/format';
-import { groupNights, needsAttendanceCheck, phaseOf, sectionShows, statusForDate } from '../src/shows';
+import { groupLegacyNights, groupNights, needsAttendanceCheck, phaseOf, sectionShows, statusForDate } from '../src/shows';
 import type { ConcertEvent } from '../src/types';
 
 const T = '2026-11-30';
@@ -61,10 +61,10 @@ describe('phaseOf / sectionShows', () => {
   });
 });
 
-describe('groupNights', () => {
+describe('groupLegacyNights', () => {
   const tour = { event_name: 'Faith No More South America Tour', venue: 'Nubank Parque', event_date: '2027-10-29' };
   it('merges bands sharing date + tour + venue into one night', () => {
-    const nights = groupNights([
+    const nights = groupLegacyNights([
       ev('aic', tour), ev('fnm', tour), ev('mastodon', tour),
       ev('acid-king', { event_date: '2027-03-27', venue: 'Burning House' }),
     ]);
@@ -72,21 +72,21 @@ describe('groupNights', () => {
     expect(nights[0].events.map(e => e.id)).toEqual(['aic', 'fnm', 'mastodon']);
   });
   it('leads with the band the tour is named after', () => {
-    const nights = groupNights([ev('alice-in-chains', tour), ev('faith-no-more', tour), ev('mastodon', tour)], e => e.id.replace(/-/g, ' '));
+    const nights = groupLegacyNights([ev('alice-in-chains', tour), ev('faith-no-more', tour), ev('mastodon', tour)], e => e.id.replace(/-/g, ' '));
     expect(nights[0].events.map(e => e.id)).toEqual(['faith-no-more', 'alice-in-chains', 'mastodon']);
   });
   it('never merges undated shows', () => {
-    expect(groupNights([ev('a', { event_name: 'X' }), ev('b', { event_name: 'X' })])).toHaveLength(2);
+    expect(groupLegacyNights([ev('a', { event_name: 'X' }), ev('b', { event_name: 'X' })])).toHaveLength(2);
   });
   it('keeps different venues on the same date apart', () => {
-    expect(groupNights([ev('a', { ...tour }), ev('b', { ...tour, venue: 'Other' })])).toHaveLength(2);
+    expect(groupLegacyNights([ev('a', { ...tour }), ev('b', { ...tour, venue: 'Other' })])).toHaveLength(2);
   });
   it('groups records when one has incomplete event or venue details', () => {
-    expect(groupNights([
+    expect(groupLegacyNights([
       ev('a', { event_date: '2027-10-29', venue: 'Nubank Parque', event_name: 'Faith No More South America Tour' }),
       ev('b', { event_date: '2027-10-29', venue: 'Nubank Parque', event_name: null }),
     ])).toHaveLength(1);
-    expect(groupNights([
+    expect(groupLegacyNights([
       ev('a', { event_date: '2027-10-29', venue: 'Nubank Parque', event_name: 'Faith No More South America Tour' }),
       ev('b', { event_date: '2027-10-29', venue: null, event_name: 'Faith No More South America Tour' }),
     ])).toHaveLength(1);
@@ -110,14 +110,14 @@ describe('place', () => {
   });
 });
 
-describe('groupNights is deterministic', () => {
+describe("groupLegacyNights is deterministic", () => {
   const mk = (id: string, o: Partial<ConcertEvent>) => ({
     id, artist_id: id, artist_name: id, event_name: null, event_date: '2026-12-05', venue: null,
     city: null, state: null, country: 'Brazil', ticket_status: 'purchased', lineup: null, ...o,
   }) as ConcertEvent;
 
   it('gives two bare same-date shows distinct keys', () => {
-    const nights = groupNights([mk('A', {}), mk('B', {})]);
+    const nights = groupLegacyNights([mk('A', {}), mk('B', {})]);
     expect(nights).toHaveLength(2);
     expect(new Set(nights.map(n => n.key)).size).toBe(2);
   });
@@ -126,7 +126,7 @@ describe('groupNights is deterministic', () => {
     const a = mk('A', { venue: 'Fresno' });
     const b = mk('B', { event_name: 'Tour' });
     const c = mk('C', { venue: 'Fresno', event_name: 'Tour' });
-    const shape = (list: ConcertEvent[]) => groupNights(list).map(n => n.events.map(e => e.id).sort().join('+')).sort();
+    const shape = (list: ConcertEvent[]) => groupLegacyNights(list).map(n => n.events.map(e => e.id).sort().join('+')).sort();
     expect(shape([a, b, c])).toEqual(shape([c, a, b]));
     expect(shape([a, b, c])).toEqual(shape([b, c, a]));
   });
@@ -134,6 +134,23 @@ describe('groupNights is deterministic', () => {
   it('keeps keys stable when the order changes', () => {
     const a = mk('A', { venue: 'Fresno', event_name: 'Tour' });
     const b = mk('B', { venue: 'Fresno' });
-    expect(groupNights([a, b])[0].key).toBe(groupNights([b, a])[0].key);
+    expect(groupLegacyNights([a, b])[0].key).toBe(groupLegacyNights([b, a])[0].key);
+  });
+});
+
+describe('groupNights (night_id)', () => {
+  const mk = (id: string, o: Partial<ConcertEvent>) => ({ id, artist_id: id, artist_name: id, ticket_status: 'purchased', ...o }) as ConcertEvent;
+
+  it('groups by night_id, headliners first then A-Z', () => {
+    const nights = groupNights([
+      mk('zeta', { night_id: 'n1', role: 'opener' }), mk('alpha', { night_id: 'n1', role: 'opener' }),
+      mk('head', { night_id: 'n1', role: 'headliner' }), mk('other', { night_id: 'n2', role: 'headliner' }),
+    ]);
+    expect(nights.map(n => n.events.map(e => e.id))).toEqual([['head', 'alpha', 'zeta'], ['other']]);
+    expect(new Set(nights.map(n => n.key)).size).toBe(2);
+  });
+
+  it('never merges records that have no night_id', () => {
+    expect(groupNights([mk('a', {}), mk('b', {})])).toHaveLength(2);
   });
 });

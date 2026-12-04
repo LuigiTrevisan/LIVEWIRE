@@ -5,13 +5,17 @@ import { BRAZILIAN_STATES, COUNTRIES, DEFAULT_COUNTRY, isBrazil } from './locati
 import { ChipInput, Combobox, ConfirmDialog, Modal } from './components';
 import { norm, today } from './format';
 import { statusForDate } from './shows';
+import { ROLE_LABEL, SHOW_TYPES, roleFor } from './nights';
+import type { ShowType } from './nights';
 
 export interface ConcertFormValues {
   artist_id: string;
   /** Set instead of artist_id when the band doesn't exist yet; it's created on save. */
   new_band_name: string;
   new_band_genre: string;
+  /** The other bands on the night, by name. Each gets a show record of its own. */
   lineup: string[];
+  show_type: ShowType;
   /** Optional genres for new bands added through the lineup field, keyed by normalized band name. */
   lineup_genres: Record<string, string>;
   event_name: string;
@@ -38,13 +42,14 @@ const STATUS_CHOICES: { value: TicketStatus; label: string }[] = [
   { value: 'attended', label: 'Attended' },
 ];
 
-function toValues(event: ConcertEvent | null, prefill?: Partial<ConcertEvent>, preselectedArtistId?: string): ConcertFormValues {
+function toValues(event: ConcertEvent | null, prefill: Partial<ConcertEvent> | undefined, preselectedArtistId: string | undefined, billNames: string[], initialType: ShowType): ConcertFormValues {
   const src = event ?? prefill ?? null;
   return {
     artist_id: event?.artist_id ?? preselectedArtistId ?? '',
     new_band_name: '',
     new_band_genre: '',
-    lineup: event && Array.isArray(event.lineup) ? event.lineup : [],
+    lineup: event ? billNames : [],
+    show_type: initialType,
     lineup_genres: {},
     event_name: src?.event_name ?? '',
     event_date: src?.event_date ?? '',
@@ -63,9 +68,14 @@ function toValues(event: ConcertEvent | null, prefill?: Partial<ConcertEvent>, p
   };
 }
 
-export function ConcertFormModal({ event, prefill, artists, events, preselectedArtistId, onClose, onSubmit, busy }: {
+export function ConcertFormModal({ event, prefill, billNames = [], initialType = 'support', join, artists, events, preselectedArtistId, onClose, onSubmit, busy }: {
   event: ConcertEvent | null;
   prefill?: Partial<ConcertEvent>;
+  /** Editing: the other bands on this show's night. */
+  billNames?: string[];
+  initialType?: ShowType;
+  /** Adding a band to a night that already exists. */
+  join?: { id: string; title: string; type: ShowType };
   artists: Artist[];
   events: ConcertEvent[];
   preselectedArtistId?: string;
@@ -73,7 +83,7 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
   onSubmit: (values: ConcertFormValues) => Promise<void>;
   busy: boolean;
 }) {
-  const initial = useMemo(() => toValues(event, prefill, preselectedArtistId), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const initial = useMemo(() => toValues(event, prefill, preselectedArtistId, billNames, join?.type ?? initialType), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [v, setV] = useState<ConcertFormValues>(initial);
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -83,6 +93,9 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
   const set = (patch: Partial<ConcertFormValues>) => setV(prev => ({ ...prev, ...patch }));
 
   const isEdit = Boolean(event);
+  const joining = Boolean(join);
+  const typeInfo = SHOW_TYPES.find(t => t.value === v.show_type) ?? SHOW_TYPES[0];
+  const billLabel = v.show_type === 'cobill' ? 'Other headliners' : v.show_type === 'festival' ? 'Other acts' : 'Also on the bill';
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
   const requestClose = () => { if (dirty) setConfirmDiscard(true); else onClose(); };
 
@@ -168,13 +181,23 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
           </div>
           {!statusTouched && v.event_date && <small className="hint">Picked from the date. Tap another option to change it.</small>}
         </div>
+        {!joining && <div className="form-label" role="group" aria-labelledby="type-label">
+          <span id="type-label">Show type</span>
+          <div className="status-choices tight">
+            {SHOW_TYPES.map(t => <button key={t.value} type="button" aria-pressed={v.show_type === t.value}
+              className={v.show_type === t.value ? 'chosen' : ''} onClick={() => set({ show_type: t.value })}>{t.label}</button>)}
+          </div>
+          <small className="hint">{typeInfo.hint}</small>
+        </div>}
         <div className="form-label">
           <label htmlFor="show-event">Tour / event</label>
           <input id="show-event" value={v.event_name} onChange={e => set({ event_name: e.target.value })} placeholder="Tour, festival or event name"/>
         </div>
-        <div className="form-label">
-          <label htmlFor="show-lineup">Also on the bill</label>
-          <ChipInput id="show-lineup" label="Also on the bill" values={v.lineup} onChange={lineup => {
+        {joining ? <p className="new-band join-note">
+          <span>Adding to <b>{join!.title}</b> as {ROLE_LABEL[roleFor(join!.type, false)].toLowerCase()}. Date and place come from that night.</span>
+        </p> : <div className="form-label">
+          <label htmlFor="show-lineup">{billLabel}</label>
+          <ChipInput id="show-lineup" label={billLabel} values={v.lineup} onChange={lineup => {
             // A band can't be on its own bill.
             const self = norm(artistName || v.new_band_name);
             const normalized = lineup.filter(n => !self || norm(n) !== self).map(n => artists.find(a => norm(a.name) === norm(n))?.name ?? n);
@@ -186,8 +209,8 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
             <span>{name} <i>new band · genre optional</i></span>
             <input id={"lineup-genre-" + index} value={v.lineup_genres[norm(name)] ?? ''} onChange={e => set({ lineup_genres: { ...v.lineup_genres, [norm(name)]: e.target.value } })} placeholder="e.g. Progressive Metal"/>
           </label>)}
-          <small className="hint">New bands are added to The Bands with their genre and get this show’s ticket status. Delete the show and they go back.</small>
-        </div>
+          <small className="hint">Each band gets its own show, with its own status and rating. New bands are added to The Bands and start with this show’s ticket status.{isEdit ? ' A band you take off keeps its show if it has a rating, notes or memories.' : ''}</small>
+        </div>}
       </fieldset>
 
       <fieldset className="form-section">

@@ -12,10 +12,17 @@ export interface Artist {
   status_source?: 'manual' | 'derived';
 }
 
+/** What a band is on a given night. Each band keeps its own show record (status, rating, notes). */
+export type Role = 'headliner' | 'cohead' | 'opener' | 'act';
+
 export interface ConcertEvent {
   id: string;
   artist_id: string;
   artist_name?: string;
+  /** Shows that happened on the same night share a night_id. */
+  night_id?: string | null;
+  role?: Role | null;
+  /** Legacy: bill names stored as text. Migrated into one show per band; kept null afterwards. */
   lineup?: string[] | null;
   event_name?: string | null;
   event_date?: string | null;

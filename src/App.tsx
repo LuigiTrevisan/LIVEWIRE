@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, CalendarDays, Disc3, Download, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
+import type { EventInput } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
 import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
@@ -9,12 +10,17 @@ import { ConfirmDialog } from './components';
 import { countdown, fmtDate, norm, statusLabel, today } from './format';
 import { groupNights, nightTemplate, sectionShows } from './shows';
 import { featuringEvents } from './status';
+import { nightRows, showTypeOf } from './nights';
+import type { ShowType } from './nights';
 import { Wall } from './Wall';
 import { ShowsPage, type EventFilter } from './ShowsPage';
 import { BandsPage, type BandFilter } from './BandsPage';
 
 type Tab = 'overview' | 'artists' | 'events';
-type ConcertFormState = { open: boolean; event: ConcertEvent | null; preselect?: string; prefill?: Partial<ConcertEvent> };
+type ConcertFormState = {
+  open: boolean; event: ConcertEvent | null; preselect?: string; prefill?: Partial<ConcertEvent>;
+  billNames?: string[]; initialType?: ShowType; join?: { id: string; title: string; type: ShowType };
+};
 
 function App() {
   const [data, setData] = useState<Bootstrap>({ artists: [], events: [] });
@@ -84,9 +90,21 @@ function App() {
     return upcoming.find(e => e.ticket_status === 'purchased') ?? upcoming[0];
   }, [data.events]);
 
+  // The other bands logged on the same night, headliners first.
   const sameNight = (e: ConcertEvent) => {
-    const night = groupNights(data.events.filter(x => x.event_date === e.event_date), nameOf).find(n => n.events.some(x => x.id === e.id));
-    return (night?.events ?? []).filter(x => x.id !== e.id).map(x => ({ event: x, name: nameOf(x) }));
+    const night = groupNights(nightRows(data.events, e.night_id), nameOf)[0];
+    return (night?.events ?? []).filter(x => x.id !== e.id).map(x => ({ event: x, name: nameOf(x), role: x.role ?? null }));
+  };
+
+  const nightTitle = (e: ConcertEvent) => e.event_name || [e.venue, fmtDate(e.event_date)].filter(Boolean).join(' · ') || nameOf(e);
+  const editShow = (e: ConcertEvent) => {
+    const night = nightRows(data.events, e.night_id);
+    const bill = groupNights(night, nameOf)[0]?.events.filter(x => x.id !== e.id).map(nameOf) ?? [];
+    setConcertForm({ open: true, event: e, billNames: bill, initialType: showTypeOf(night.length ? night : [e]) });
+  };
+  const addToNight = (e: ConcertEvent) => {
+    const night = nightRows(data.events, e.night_id);
+    openLog({ prefill: nightTemplate(e), join: e.night_id ? { id: e.night_id, title: nightTitle(e), type: showTypeOf(night) } : undefined });
   };
 
   /* ---------- band actions ---------- */
@@ -113,9 +131,10 @@ function App() {
   /* ---------- show actions ---------- */
   const submitConcertForm = async (values: ConcertFormValues) => {
     const editing = concertForm.event;
-    const payload: Omit<Partial<ConcertEvent>, 'artist_id'> & { lineup_genres: Record<string, string> } = {
-      lineup: values.lineup.length ? values.lineup : null,
+    const payload: EventInput = {
+      lineup: values.lineup,
       lineup_genres: values.lineup_genres,
+      show_type: values.show_type,
       event_name: values.event_name || null,
       event_date: values.event_date || null,
       venue: values.venue || null,
@@ -144,7 +163,7 @@ function App() {
             artist_id = created.id; createdNow = true;
           }
         }
-        const body = { ...payload, artist_id };
+        const body = { ...payload, artist_id, ...(!editing && concertForm.join ? { night_id: concertForm.join.id } : {}) };
         try { return await (editing ? api.updateEvent(editing.id, body) : api.addEvent(body)); }
         catch (err) { if (createdNow) await reload(); throw err; } // keep the new band so a retry reuses it
       },
@@ -153,12 +172,24 @@ function App() {
     if (ok) setConcertForm({ open: false, event: null });
   };
   const deleteEvent = (e: ConcertEvent) => {
+    const rest = nightRows(data.events, e.night_id).filter(x => x.id !== e.id);
     setConfirm({
       title: 'Delete this show?',
-      message: `${nameOf(e)} (${fmtDate(e.event_date)}) will be removed permanently, along with its memories and attachments. This cannot be undone.`,
+      message: `${nameOf(e)} (${fmtDate(e.event_date)}) will be removed permanently, along with its memories and attachments. ${rest.length ? `The ${rest.length === 1 ? 'other band' : `other ${rest.length} bands`} on this night stay logged. ` : ''}This cannot be undone.`,
       confirmLabel: 'Delete show',
       action: async () => { setConfirm(null); const ok = await run(() => api.deleteEvent(e.id), 'Show deleted.'); if (ok) setSelectedEvent(null); },
     });
+  };
+  const deleteNight = (night: ConcertEvent[]) => {
+    setConfirm({
+      title: 'Delete this whole night?',
+      message: `${night.map(nameOf).join(', ')} (${fmtDate(night[0]?.event_date)}) will be removed permanently, with their memories and attachments. Bands that only came in through this night go back to where they were. This cannot be undone.`,
+      confirmLabel: `Delete ${night.length} shows`,
+      action: async () => { setConfirm(null); const ok = await run(() => api.deleteEvent(night[0].id, true), 'Night deleted.'); if (ok) setSelectedEvent(null); },
+    });
+  };
+  const markNightAttended = async (night: ConcertEvent[]) => {
+    await run(async () => { for (const e of night) if (e.ticket_status !== 'attended') await api.updateEvent(e.id, { ticket_status: 'attended' }); }, 'Night marked as attended.');
   };
   const markAttended = async (e: ConcertEvent) => { await run(() => api.updateEvent(e.id, { ticket_status: 'attended' }), `${nameOf(e)} marked as attended.`); };
   const openLog = (patch: Partial<ConcertFormState> = {}) => { setMobileArchiveOpen(false); setConcertForm({ open: true, event: null, ...patch }); };
@@ -253,9 +284,10 @@ function App() {
           artists={data.artists} events={data.events}
           query={showQuery} onQuery={setShowQuery} filter={showFilter} onFilter={setShowFilter}
           onOpen={setSelectedEvent} onLog={() => openLog()}
-          onEdit={e => setConcertForm({ open: true, event: e })} onDelete={deleteEvent}
+          onEdit={editShow} onDelete={deleteEvent}
           onMarkAttended={e => void markAttended(e)}
-          onAddToNight={e => openLog({ prefill: nightTemplate(e) })}
+          onAddToNight={addToNight}
+          onDeleteNight={deleteNight} onMarkNightAttended={n => void markNightAttended(n)}
         />}
       </>}
     </main>
@@ -287,7 +319,7 @@ function App() {
       memories={memoriesFor(selectedEvent.id)}
       attachments={attachmentsFor(selectedEvent.id)}
       onClose={() => setSelectedEvent(null)}
-      onEdit={() => { setConcertForm({ open: true, event: selectedEvent }); setSelectedEvent(null); }}
+      onEdit={() => { editShow(selectedEvent); setSelectedEvent(null); }}
       onDelete={() => deleteEvent(selectedEvent)}
       onMarkAttended={() => void markAttended(selectedEvent)}
       onAddMemory={addMemory}
@@ -297,7 +329,7 @@ function App() {
       onDeleteAttachment={deleteAttachment}
     />}
     {artistForm.open && <ArtistFormModal artist={artistForm.artist} onClose={() => setArtistForm({ open: false, artist: null })} onSubmit={submitArtistForm} busy={saving}/>}
-    {concertForm.open && <ConcertFormModal event={concertForm.event} prefill={concertForm.prefill} artists={data.artists} events={data.events} preselectedArtistId={concertForm.preselect} onClose={() => setConcertForm({ open: false, event: null })} onSubmit={submitConcertForm} busy={saving}/>}
+    {concertForm.open && <ConcertFormModal event={concertForm.event} prefill={concertForm.prefill} billNames={concertForm.billNames} initialType={concertForm.initialType} join={concertForm.join} artists={data.artists} events={data.events} preselectedArtistId={concertForm.preselect} onClose={() => setConcertForm({ open: false, event: null })} onSubmit={submitConcertForm} busy={saving}/>}
     {confirm && <ConfirmDialog title={confirm.title} message={confirm.message} confirmLabel={confirm.confirmLabel} danger onConfirm={() => void confirm.action()} onCancel={() => setConfirm(null)}/>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>;

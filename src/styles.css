@@ -176,6 +176,12 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .night { display: block; padding-bottom: 4px; }
 .night-head { display: flex; align-items: center; gap: 14px; padding: 14px 4px 4px; }
 .night-title { font: 700 22px/1 var(--display); text-transform: uppercase; color: var(--bone-dim); }
+.night-head .action-menu { margin-left: auto; align-self: flex-start; }
+.night-type, .role-tag { color: var(--muted); font: 500 var(--t-label) var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.night-type { margin-top: 2px; }
+.role-tag { margin: 2px 0 1px; }
+.join-note { padding-bottom: 12px; }
+.join-note b { color: var(--acid); font-weight: 600; }
 .night-acts { margin-left: 70px; }
 .night-acts > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-top: 1px dashed #34332e; }
 .night-acts .show-main { padding: 12px 4px; }

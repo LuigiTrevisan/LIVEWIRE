@@ -2,21 +2,36 @@ import type { ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, Import
 import { seedArtists, seedEvents } from './seed';
 import { clampRating, clampPriority, normName, planStatusSync, renameInLineup, resolveLineup } from './status';
 import type { Snapshot } from './status';
+import { applyPlan, isEmptyPlan, nightIdsOf, nightRows, planNightMigration, planNightSave, showTypeOf } from './nights';
+import type { ShowType } from './nights';
 
 const KEY='livewire-demo-v1';
 const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(location.hostname);
 
 interface LocalData extends Bootstrap { memories:Memory[]; attachments:Attachment[]; }
 
+/** Form payload for a show: show fields plus the bill (band names) and how the night is billed. */
+export type EventInput=Partial<ConcertEvent>&{lineup_genres?:Record<string,string>;show_type?:ShowType};
+
+/** Records saved before nights existed get a night_id, a role, and a record per band on the bill. */
+function migrateNights(d:LocalData):LocalData{
+  const plan=planNightMigration(d.events,d.artists,()=>crypto.randomUUID());
+  if(isEmptyPlan(plan)) return d;
+  applyPlan(d,plan);
+  try{writeLocal(d);}catch{}
+  return d;
+}
+const keepSet=(d:LocalData)=>new Set([...d.memories.map(m=>m.event_id),...d.attachments.map(a=>a.event_id)]);
+
 function readLocal():LocalData {
   try {
     const v=localStorage.getItem(KEY);
     if(v){
       const parsed=JSON.parse(v) as Partial<LocalData>;
-      return {artists:parsed.artists??seedArtists,events:parsed.events??seedEvents,memories:parsed.memories??[],attachments:parsed.attachments??[]};
+      return migrateNights({artists:parsed.artists??seedArtists,events:parsed.events??seedEvents,memories:parsed.memories??[],attachments:parsed.attachments??[]});
     }
   }catch{}
-  return {artists:seedArtists,events:seedEvents,memories:[],attachments:[]};
+  return migrateNights({artists:structuredClone(seedArtists),events:structuredClone(seedEvents),memories:[],attachments:[]});
 }
 function writeLocal(data:LocalData){localStorage.setItem(KEY,JSON.stringify(data));}
 
@@ -103,69 +118,57 @@ export const api={
  },
 
  /* ---------- events ---------- */
- async addEvent(input:Partial<ConcertEvent>&{artist_id:string;lineup_genres?:Record<string,string>}):Promise<ConcertEvent>{
+ async addEvent(input:EventInput&{artist_id:string}):Promise<ConcertEvent>{
   if(local()){
     const d=readLocal();
-    const artist=d.artists.find(a=>a.id===input.artist_id);
-    if(!artist) throw new Error('Artist not found.');
+    if(!d.artists.some(a=>a.id===input.artist_id)) throw new Error('Artist not found.');
     const before=snapshotOf(d);
-    const lineup=prepareLineup(d,input.lineup,artist.id,input.lineup_genres);
-    const e:ConcertEvent={
-      id:crypto.randomUUID(),
-      artist_id:input.artist_id,
-      artist_name:artist.name,
-      event_name:input.event_name??null,
-      event_date:input.event_date??null,
-      venue:input.venue??null,
-      city:input.city??null,
-      state:input.state??null,
-      country:input.country??'Brazil',
-      ticket_status:input.ticket_status??'none',
-      ticket_price:input.ticket_price??null,
-      currency:input.currency??null,
-      ticket_url:input.ticket_url??null,
-      travel_notes:input.travel_notes??null,
-      rating:clampRating(input.rating),
-      review:input.review??null,
-      setlist_url:input.setlist_url??null,
-      lineup,
-    };
-    d.events.push(e);
+    const {lineup,lineup_genres,show_type,night_id,...fields}=input;
+    const {plan,eventId}=planNightSave({artists:d.artists,events:d.events,keep:keepSet(d),targetId:null,joinNightId:night_id??null,fields,bill:lineup??[],genres:lineup_genres,type:show_type??'support',newId:()=>crypto.randomUUID()});
+    applyPlan(d,plan);
     syncStatuses(d,before);
-    writeLocal(d);return e;
+    writeLocal(d);
+    return d.events.find(e=>e.id===eventId)!;
   }
   return request('/api/events',{method:'POST',body:JSON.stringify(input)});
  },
- async updateEvent(id:string,patch:Partial<ConcertEvent>&{lineup_genres?:Record<string,string>}):Promise<ConcertEvent>{
+ /** A patch with `lineup` or `show_type` is a full save from the form and keeps the whole night in step; anything else only touches this show. */
+ async updateEvent(id:string,patch:EventInput):Promise<ConcertEvent>{
   if(local()){
     const d=readLocal();
     const existing=d.events.find(e=>e.id===id);
     if(!existing) throw new Error('Concert not found.');
     if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error('Artist not found.');
     const before=snapshotOf(d);
-    const {lineup_genres:genres,...clean}=patch; // form-only field: never persisted on the event
-    const updated:ConcertEvent={...existing,...clean};
-    if('lineup' in patch) updated.lineup=prepareLineup(d,patch.lineup,updated.artist_id,genres);
-    d.events=d.events.map(e=>e.id===id?updated:e);
-    // Bands on the bill follow the show: promoted when it is ticketed/attended, released when edited back.
+    const {lineup,lineup_genres,show_type,night_id:_night,...fields}=patch;
+    void _night;
+    if('lineup' in patch||'show_type' in patch){
+      const type=show_type??showTypeOf(nightRows(d.events,existing.night_id).length?nightRows(d.events,existing.night_id):[existing]);
+      const {plan}=planNightSave({artists:d.artists,events:d.events,keep:keepSet(d),targetId:id,fields,bill:lineup??[],genres:lineup_genres,type,newId:()=>crypto.randomUUID()});
+      applyPlan(d,plan);
+    }else{
+      d.events=d.events.map(e=>e.id===id?{...e,...fields}:e);
+    }
     syncStatuses(d,before);
-    writeLocal(d);return updated;
+    writeLocal(d);
+    return d.events.find(e=>e.id===id)!;
   }
   return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
  },
- async deleteEvent(id:string):Promise<void>{
+ /** `wholeNight` also deletes every other band logged on the same night. */
+ async deleteEvent(id:string,wholeNight=false):Promise<void>{
   if(local()){
     const d=readLocal();
-    const existing=d.events.find(e=>e.id===id);
-    if(!existing) throw new Error('Concert not found.');
+    if(!d.events.some(e=>e.id===id)) throw new Error('Concert not found.');
     const before=snapshotOf(d);
-    d.events=d.events.filter(e=>e.id!==id);
-    d.memories=d.memories.filter(m=>m.event_id!==id);
-    d.attachments=d.attachments.filter(a=>a.event_id!==id);
+    const gone=new Set(wholeNight?nightIdsOf(d.events,id):[id]);
+    d.events=d.events.filter(e=>!gone.has(e.id));
+    d.memories=d.memories.filter(m=>!gone.has(m.event_id));
+    d.attachments=d.attachments.filter(a=>!gone.has(a.event_id));
     syncStatuses(d,before);
     writeLocal(d);return;
   }
-  await request(`/api/events/${id}`,{method:'DELETE'});
+  await request(`/api/events/${id}${wholeNight?'?night=1':''}`,{method:'DELETE'});
  },
 
  /* ---------- memories ---------- */

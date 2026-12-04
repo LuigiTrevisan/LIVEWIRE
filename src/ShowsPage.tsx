@@ -5,6 +5,7 @@ import { ActionMenu, FilterChips } from './components';
 import type { ActionMenuItem } from './components';
 import { countdown, dateParts, norm, place, ticketLabel, today } from './format';
 import { billWith, groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
+import { ROLE_LABEL, SHOW_TYPES, showTypeOf } from './nights';
 import type { Night } from './shows';
 
 export type EventFilter = 'all' | 'upcoming' | 'past' | 'attended' | 'none';
@@ -17,7 +18,7 @@ function DateBlock({ date }: { date?: string | null }) {
   return <span className="date-block"><b>{p.day}</b><small>{p.month}</small><small>{p.year}</small></span>;
 }
 
-export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, onOpen, onLog, onEdit, onDelete, onMarkAttended, onAddToNight }: {
+export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, onOpen, onLog, onEdit, onDelete, onMarkAttended, onAddToNight, onDeleteNight, onMarkNightAttended }: {
   artists: Artist[];
   events: ConcertEvent[];
   query: string; onQuery: (v: string) => void;
@@ -28,6 +29,8 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
   onDelete: (e: ConcertEvent) => void;
   onMarkAttended: (e: ConcertEvent) => void;
   onAddToNight: (e: ConcertEvent) => void;
+  onDeleteNight: (night: ConcertEvent[]) => void;
+  onMarkNightAttended: (night: ConcertEvent[]) => void;
 }) {
   const now = today();
   const nameOf = (e: ConcertEvent) => artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name ?? 'Unknown band';
@@ -63,11 +66,11 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
     };
   }, [events, now]);
 
-  const menu = (e: ConcertEvent): ActionMenuItem[] => [
+  const menu = (e: ConcertEvent, multi = false): ActionMenuItem[] => [
     ...(e.ticket_status !== 'attended' ? [{ label: 'Mark attended', onSelect: () => onMarkAttended(e) }] : []),
     { label: 'Edit', onSelect: () => onEdit(e) },
-    ...(e.event_date || e.event_name ? [{ label: 'Add another band to this night', onSelect: () => onAddToNight(e) }] : []),
-    { label: 'Delete', danger: true, onSelect: () => onDelete(e) },
+    ...(e.night_id ? [{ label: 'Add another band to this night', onSelect: () => onAddToNight(e) }] : []),
+    { label: multi ? 'Delete this band’s show' : 'Delete', danger: true, onSelect: () => onDelete(e) },
   ];
 
   const statusLine = (e: ConcertEvent) => {
@@ -110,15 +113,20 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
         <span className="show-info">
           <strong className="night-title">{head.event_name || head.venue}</strong>
           <span className="show-where">{place({ venue: head.event_name ? head.venue : null, city: head.city, state: head.state })}</span>
+          <span className="night-type">{SHOW_TYPES.find(t => t.value === showTypeOf(n.events))?.label} · {n.events.length} bands</span>
         </span>
+        <ActionMenu label={`Actions for the night at ${head.event_name || head.venue || 'this venue'}`} items={[
+          ...(n.events.some(x => x.ticket_status !== 'attended') ? [{ label: 'Mark whole night attended', onSelect: () => onMarkNightAttended(n.events) }] : []),
+          { label: 'Delete whole night', danger: true, onSelect: () => onDeleteNight(n.events) },
+        ]}/>
       </div>
       <ul className="night-acts">
         {n.events.map(e => <li key={e.id}>
           <button className="show-main" onClick={() => onOpen(e)}>
-            <span className="show-info"><strong>{nameOf(e)}</strong>{withLine(billWith([e], nameOf).filter(name => !actKeys.has(norm(name))))}{statusLine(e)}</span>
+            <span className="show-info"><strong>{nameOf(e)}</strong>{e.role && <span className="role-tag">{ROLE_LABEL[e.role]}</span>}{withLine(billWith([e], nameOf).filter(name => !actKeys.has(norm(name))))}{statusLine(e)}</span>
             <ChevronRight size={16} className="chev"/>
           </button>
-          <ActionMenu label={`Actions for ${nameOf(e)}`} items={menu(e)}/>
+          <ActionMenu label={`Actions for ${nameOf(e)}`} items={menu(e, true)}/>
           {prompt(e)}
         </li>)}
       </ul>
