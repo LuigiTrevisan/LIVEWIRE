@@ -377,6 +377,7 @@ a.attachment-name:hover { text-decoration: underline; }
 .toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: min(440px, 90vw); padding: 12px 18px; border: 1px solid var(--edge); border-left: 3px solid var(--acid); background: var(--panel-raised); color: var(--bone); font-size: 14px; box-shadow: 0 12px 32px #000b; }
 
 .mobile-nav { display: none; }
+.mobile-archive-menu { display: none; }
 
 /* ------------------------------------------------------------------ medium */
 @media (max-width: 1050px) {
@@ -419,7 +420,7 @@ a.attachment-name:hover { text-decoration: underline; }
   .chip-row { margin-right: -5%; padding-right: 5%; }
 
   .mobile-nav {
-    position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr);
+    position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr);
     height: calc(64px + var(--safe-bottom)); padding-bottom: var(--safe-bottom); border-top: 1px solid var(--edge); background: #191916;
   }
   .mobile-nav button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 0; background: transparent; color: var(--muted); }
@@ -427,6 +428,8 @@ a.attachment-name:hover { text-decoration: underline; }
   .mobile-nav button.active::before { content: ''; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; background: var(--red); }
   .mobile-nav .log-mark { width: 52px; height: 52px; margin-top: -22px; display: grid; place-items: center; background: var(--red); color: #fff4e8; box-shadow: 0 0 0 5px #191916; }
   .mobile-nav .log:disabled { opacity: .4; }
+  .mobile-archive-menu { position: fixed; z-index: 11; right: 12px; bottom: calc(72px + var(--safe-bottom)); display: grid; gap: 8px; width: min(220px, calc(100vw - 24px)); padding: 10px; border: 1px solid var(--edge); background: var(--panel); box-shadow: 0 12px 32px #000b; }
+  .mobile-archive-menu .export-button { min-height: 42px; }
 
   .modal-backdrop { align-items: end; padding: 0; }
   .modal { width: 100%; max-height: 94vh; max-height: 94dvh; padding: 0 18px 20px; border-width: 1px 0 0; }
