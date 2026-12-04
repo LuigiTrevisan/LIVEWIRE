@@ -2,7 +2,7 @@
 
 A private, mobile-first concert bucket list and show archive. React + Vite + TypeScript frontend with a custom CSS design system, Cloudflare Worker API, D1 database, R2 media bucket, and Cloudflare Access authentication.
 
-## What's included in v0.1
+## What's included
 - Dashboard with live counts and next-show panel
 - Artist library seeded with the 52 artists from the supplied list
 - Artist statuses: `want`, `ticketed`, `attended`
@@ -41,7 +41,7 @@ To test the D1-backed Worker locally instead, configure a local D1 database in `
 
 1. Create a D1 database named `livewire-db` and replace `REPLACE_WITH_D1_DATABASE_ID` in `wrangler.jsonc` with its ID.
 2. Create an R2 bucket named `livewire-media`.
-3. Apply the schema: `npm run db:remote`.
+3. Apply all pending migrations: `npm run db:remote` (or `npm run db:migrate:remote`). For local D1, use `npm run db:local`.
 4. Configure Cloudflare Access to protect the app's custom domain (including `/api/*`). Use an allow policy for your own email identity.
 5. Set Worker secrets/vars:
    - `ACCESS_TEAM_DOMAIN`: your Access team issuer, e.g. `https://example.cloudflareaccess.com`
@@ -59,13 +59,12 @@ Cloudflare Access JWTs are verified in the Worker against the Access JWKS, issue
 - `events`: individual show instances, ticket state, location, ticket URL, travel notes, rating and review
 - `memories`: notes attached to an event
 
-The schema is in `migrations/0001_init.sql`. The Worker seeds the initial artists and ticketed events into an empty database on first API access.
+The database schema is maintained through the ordered migrations in `migrations/` (currently `0001` through `0005`). Always use the migration commands; do not execute only `0001_init.sql` against an existing database. The Worker seeds the initial artists and ticketed events into an empty database on first API access.
 
 ## Current limitations / next build
 
 - Event dates and venues for Acid King, Fresno, Maneva and Alice In Chains need confirmation from ticket receipts before filling them in.
-- R2 upload endpoint exists; the UI for attaching ticket images, posters and photos is not wired yet.
-- Memories, ticket price fields, setlist links, travel notes, event editing, artist deletion, and export are planned for the next iteration.
+- Archive JSON backups include artists, status provenance, shows and memories. R2 attachment files are not embedded in JSON backups; keep this in mind when moving or restoring the archive.
 - The app uses a simple one-owner Access policy rather than an in-app user-management system.
 
 ## Security notes
