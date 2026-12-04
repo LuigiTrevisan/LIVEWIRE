@@ -51,7 +51,6 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
       <span>{fmtDate(e.event_date)}</span><strong>{e.event_name||'Concert event'}</strong><small>{ticketLabel[e.ticket_status]}</small>
     </button>):<div className="muted-note">No individual shows logged for this band.</div>}
     <button className="primary-button full" onClick={onAddEvent}><Plus size={16}/> LOG A SHOW FOR THIS BAND</button>
-    {memoryToDelete&&<ConfirmDialog title="Delete this memory?" message="This note will be permanently removed from this concert. This cannot be undone." confirmLabel="Delete memory" danger onCancel={()=>setMemoryToDelete(null)} onConfirm={()=>{const id=memoryToDelete;setMemoryToDelete(null);void onDeleteMemory(id);}}/>}
   </Modal>;
 }
 
@@ -177,5 +176,6 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
       <button className="icon-button small" aria-label={`Remove ${a.filename}`} onClick={()=>void onDeleteAttachment(a.id)}><Trash2 size={13}/></button>
     </div>):<div className="muted-note">No files attached yet.</div>}
 
+    {memoryToDelete&&<ConfirmDialog title="Delete this memory?" message="This note will be permanently removed from this concert. This cannot be undone." confirmLabel="Delete memory" danger onCancel={()=>setMemoryToDelete(null)} onConfirm={()=>{const id=memoryToDelete;setMemoryToDelete(null);void onDeleteMemory(id);}}/>}
   </Modal>;
 }
