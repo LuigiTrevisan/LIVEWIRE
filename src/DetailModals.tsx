@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, ExternalLink, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
 import type { Artist, ArtistStatus, Attachment, ConcertEvent, Memory } from './types';
-import { Modal } from './components';
+import { ConfirmDialog, Modal } from './components';
 import { fmtDate, statusLabel, ticketLabel, today as localToday } from './format';
 
 /* ---------- Artist detail ---------- */
@@ -51,6 +51,7 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
       <span>{fmtDate(e.event_date)}</span><strong>{e.event_name||'Concert event'}</strong><small>{ticketLabel[e.ticket_status]}</small>
     </button>):<div className="muted-note">No individual shows logged for this band.</div>}
     <button className="primary-button full" onClick={onAddEvent}><Plus size={16}/> LOG A SHOW FOR THIS BAND</button>
+    {memoryToDelete&&<ConfirmDialog title="Delete this memory?" message="This note will be permanently removed from this concert. This cannot be undone." confirmLabel="Delete memory" danger onCancel={()=>setMemoryToDelete(null)} onConfirm={()=>{const id=memoryToDelete;setMemoryToDelete(null);void onDeleteMemory(id);}}/>}
   </Modal>;
 }
 
@@ -79,6 +80,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
   const [memoryBusy,setMemoryBusy]=useState(false);
   const [uploadError,setUploadError]=useState('');
   const [memoryError,setMemoryError]=useState('');
+  const [memoryToDelete,setMemoryToDelete]=useState<string|null>(null);
   const location=[event.venue,event.city,event.state,event.country].filter(Boolean).join(', ');
   const isLocalFile=(a:Attachment)=>a.key.startsWith('local-');
 
@@ -151,7 +153,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
           <p>{m.note}</p>
           <div className="memory-actions">
             <button className="icon-button small" aria-label="Edit memory" onClick={()=>{setEditingMemoryId(m.id);setEditingMemoryText(m.note);}}><Pencil size={13}/></button>
-            <button className="icon-button small" aria-label="Delete memory" onClick={()=>void onDeleteMemory(m.id)}><Trash2 size={13}/></button>
+            <button className="icon-button small" aria-label="Delete memory" onClick={()=>setMemoryToDelete(m.id)}><Trash2 size={13}/></button>
           </div>
         </div>
     ):<div className="muted-note">No memories recorded yet.</div>}
