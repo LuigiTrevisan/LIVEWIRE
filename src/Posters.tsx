@@ -61,6 +61,36 @@ export function PosterImage({ att, alt, variant = 'thumb', className }: { att: A
 
 /* ---------- the collection page ---------- */
 
+/** Deals items into columns, each to the currently shortest one, so the newest sit along the top and read left to right. */
+export function dealColumns(items: PosterItem[], cols: number): PosterItem[][] {
+  const out: PosterItem[][] = Array.from({ length: Math.max(1, cols) }, () => []);
+  const heights = out.map(() => 0);
+  for (const i of items) {
+    const ratio = i.att.width && i.att.height ? i.att.height / i.att.width : 4 / 3;
+    let c = 0;
+    for (let k = 1; k < heights.length; k++) if (heights[k] < heights[c] - 0.001) c = k;
+    out[c].push(i);
+    heights[c] += ratio + 0.35; // the caption adds a roughly constant slice
+  }
+  return out;
+}
+
+function useColumns(ref: React.RefObject<HTMLElement | null>): number {
+  const [cols, setCols] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 760 ? 2 : 4));
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth, narrow = window.innerWidth <= 760;
+      const min = narrow ? 140 : 190, gap = narrow ? 12 : 18;
+      setCols(Math.max(narrow ? 2 : 1, Math.min(4, Math.floor((w + gap) / (min + gap)))));
+    };
+    measure();
+    const ro = new ResizeObserver(measure); ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return cols;
+}
+
 export function PostersPage({ items, hasShows, onOpen, onAdd }: {
   items: PosterItem[];
   hasShows: boolean;
@@ -79,6 +109,9 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
     return items.filter(i => (year === 'all' || i.year === year) && (!q || norm(`${i.title} ${i.band} ${i.sub}`).includes(q)));
   }, [items, year, query]);
   const shows = new Set(items.map(i => i.att.event_id)).size;
+  const wallRef = useRef<HTMLDivElement>(null);
+  const cols = useColumns(wallRef);
+  const columns = useMemo(() => dealColumns(visible, cols), [visible, cols]);
 
   return <section className="page">
     <div className="page-heading">
@@ -98,15 +131,17 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
         ...years.map(([y, n]) => ({ value: y, label: y, count: n })),
       ]}/>}
       {items.length > 8 && <label className="search-box"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a poster by band, tour or venue…" aria-label="Search posters" type="search"/></label>}
-      <ul className="poster-wall">
-        {visible.map(i => <li key={i.att.id}>
+      <div className="poster-wall" ref={wallRef}>
+        {columns.map((col, c) => <ul className="poster-col" key={c}>
+        {col.map(i => <li key={i.att.id}>
           <button className="poster-card" onClick={() => onOpen(visible, i)} aria-label={`${i.title}, ${i.sub}. Open poster`}>
             <PosterImage att={i.att} alt=""/>
             <span className="poster-stamp">{i.event?.event_date ? i.event.event_date.slice(0, 4) : '----'}</span>
             <span className="poster-cap"><strong>{i.title}</strong><small>{i.title !== i.band ? `${i.band} · ` : ''}{i.sub}</small></span>
           </button>
         </li>)}
-      </ul>
+        </ul>)}
+      </div>
       {visible.length === 0 && <p className="empty-state">No posters match.</p>}
     </>}
   </section>;
