@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ChevronRight, Ticket } from 'lucide-react';
 import type { Artist, ConcertEvent } from './types';
-import { countdown, daysBetween, fmtDate, today } from './format';
+import { countdown, daysBetween, fmtDate, norm, today } from './format';
 import { billWith, groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
 
 const where = (e: ConcertEvent) => [e.venue, e.city].filter(Boolean).join(' · ');
@@ -31,12 +31,23 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
   // Ticketed shows other than the featured one, grouped so a shared bill is one ticket.
   const ticketNights = useMemo(() => {
     const held = [...upcoming, ...tbd].filter(e => e.ticket_status === 'purchased' && !nextNight?.events.includes(e));
-    return groupNights(held, nameOf);
-  }, [upcoming, tbd, nextNight]);
+    return groupNights(held, nameOf).sort((a, b) => {
+      const aDate = a.events[0]?.event_date ?? '';
+      const bDate = b.events[0]?.event_date ?? '';
+      if (aDate && bDate) return aDate.localeCompare(bDate) || nameOf(a.events[0]).localeCompare(nameOf(b.events[0]));
+      if (aDate) return -1;
+      if (bDate) return 1;
+      return nameOf(a.events[0]).localeCompare(nameOf(b.events[0]));
+    });
+  }, [upcoming, tbd, nextNight, artists]);
 
   // Bands flagged "ticket secured" by hand with no dated ticket behind them.
+  const billedOnTicketedShows = useMemo(() => new Set(
+    [...upcoming, ...tbd].filter(e => e.ticket_status === 'purchased').flatMap(e => (e.lineup ?? []).map(norm)),
+  ), [upcoming, tbd]);
   const undocumented = useMemo(() => artists.filter(a => a.status === 'ticketed'
-    && !events.some(e => e.artist_id === a.id && e.ticket_status === 'purchased' && phaseOf(e, now) !== 'past')), [artists, events, now]);
+    && !billedOnTicketedShows.has(norm(a.name))
+    && !events.some(e => e.artist_id === a.id && e.ticket_status === 'purchased' && phaseOf(e, now) !== 'past')), [artists, events, now, billedOnTicketedShows]);
 
   const passed = events.filter(e => needsAttendanceCheck(e, now));
 
