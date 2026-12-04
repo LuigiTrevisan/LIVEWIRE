@@ -113,11 +113,13 @@ async function syncStatuses(db:D1Database,before:Snapshot){
   }
 }
 /** Normalise a lineup against tracked bands and create any that are missing. Returns the JSON to store. */
-async function prepareLineup(db:D1Database,names:unknown,mainArtistId:string):Promise<string|null>{
+async function prepareLineup(db:D1Database,names:unknown,mainArtistId:string,genres?:unknown):Promise<string|null>{
   const all=await db.prepare('SELECT id,name FROM artists').all<{id:string;name:string}>();
   const {lineup,create}=resolveLineup(names,all.results??[],mainArtistId);
+  const genreMap=genres&&typeof genres==='object'&&!Array.isArray(genres)?genres as Record<string,unknown>:{};
   for(const name of create){
-    await db.prepare("INSERT INTO artists(id,name,genre,status,priority,status_source) VALUES(?,?,?,?,?,'derived')").bind(id(),name,'Unclassified','want',3).run();
+    const genre=String(genreMap[normName(name)]??'').trim()||'Unclassified';
+    await db.prepare("INSERT INTO artists(id,name,genre,status,priority,status_source) VALUES(?,?,?,?,?,'derived')").bind(id(),name,genre,'want',3).run();
   }
   return lineup.length?JSON.stringify(lineup):null;
 }
@@ -217,7 +219,7 @@ export default {
     const setlist_url=strOrNull(b.setlist_url);
     if(setlist_url&&!isUrl(setlist_url)) return json({error:'Setlist URL must start with http:// or https://.'},400);
     const before=await snapshot(env.DB);
-    const lineup=await prepareLineup(env.DB,b.lineup,artist.id);
+    const lineup=await prepareLineup(env.DB,b.lineup,artist.id,b.lineup_genres);
     const event={id:id(),artist_id:artist.id,event_name:strOrNull(b.event_name),event_date,venue:strOrNull(b.venue),city:strOrNull(b.city),state:strOrNull(b.state),country:strOrNull(b.country)??'Brazil',ticket_status,ticket_price,currency:strOrNull(b.currency)??(ticket_price!==null?'BRL':null),ticket_url,travel_notes:strOrNull(b.travel_notes),rating,review:strOrNull(b.review),setlist_url,lineup};
     await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .bind(event.id,event.artist_id,event.event_name,event.event_date,event.venue,event.city,event.state,event.country,event.ticket_status,event.ticket_price,event.currency,event.ticket_url,event.travel_notes,event.rating,event.review,event.setlist_url,event.lineup).run();
@@ -250,7 +252,7 @@ export default {
       fields.push('artist_id=?');vals.push(newArtist.id);
       mainArtistId=newArtist.id;
     }
-    if('lineup' in b){fields.push('lineup=?');vals.push(await prepareLineup(env.DB,b.lineup,mainArtistId));}
+    if('lineup' in b){fields.push('lineup=?');vals.push(await prepareLineup(env.DB,b.lineup,mainArtistId,b.lineup_genres));}
     if(!fields.length)return json({error:'No editable fields supplied.'},400);
     fields.push('updated_at=CURRENT_TIMESTAMP');vals.push(eventMatch[1]);await env.DB.prepare(`UPDATE events SET ${fields.join(',')} WHERE id=?`).bind(...vals).run();
     // Bands on the bill follow the show: promoted when it is ticketed/attended, released when edited back.
