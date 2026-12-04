@@ -99,6 +99,7 @@ function App() {
     const editing = concertForm.event;
     const payload: Omit<Partial<ConcertEvent>, 'artist_id'> & { lineup_genres: Record<string, string> } = {
       lineup: values.lineup.length ? values.lineup : null,
+      lineup_genres: values.lineup_genres,
       event_name: values.event_name || null,
       event_date: values.event_date || null,
       venue: values.venue || null,
