@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Disc3, Download, LayoutDashboard, Plus, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Archive, CalendarDays, Disc3, Download, LayoutDashboard, Plus, Upload, X } from 'lucide-react';
 import { api } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
 import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
@@ -32,6 +32,8 @@ function App() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
+  const toastTimer = useRef<number | null>(null);
+  const [mobileArchiveOpen, setMobileArchiveOpen] = useState(false);
 
   const reload = async () => {
     setBusy(true);
@@ -49,7 +51,8 @@ function App() {
   // Switching tabs should start at the top, not wherever the last list was scrolled to.
   useEffect(() => { window.scrollTo({ top: 0 }); }, [tab]);
 
-  const notify = (s: string) => { setToast(s); window.setTimeout(() => setToast(''), 2600); };
+  const notify = (s: string) => { setToast(s); if(toastTimer.current!==null) window.clearTimeout(toastTimer.current); toastTimer.current=window.setTimeout(() => {setToast('');toastTimer.current=null;},2600); };
+  useEffect(()=>()=>{if(toastTimer.current!==null)window.clearTimeout(toastTimer.current);},[]);
   const run = async (action: () => Promise<unknown>, successMessage: string) => {
     setSaving(true);
     try { await action(); await reload(); notify(successMessage); return true; }
@@ -245,10 +248,12 @@ function App() {
       </>}
     </main>
 
+    {mobileArchiveOpen&&<div className="mobile-archive-menu" role="group" aria-label="Archive actions"><button className="export-button" onClick={()=>{setMobileArchiveOpen(false);void exportArchive();}}><Download size={14}/> Export archive</button><label className="export-button"><Upload size={14}/> Import archive<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';setMobileArchiveOpen(false);if(file)void importArchiveFile(file);}}/></label></div>}
     <nav className="mobile-nav" aria-label="Mobile navigation">
       <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>Wall</span></button>
       <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={20}/><span>Bands</span></button>
       <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={20}/><span>Shows</span></button>
+      <button onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-label="Archive actions"><Archive size={20}/><span>Archive</span></button>
       <button className="log" onClick={() => openLog()} disabled={!canLog} aria-label="Log a show"><span className="log-mark"><Plus size={22}/></span></button>
     </nav>
 
@@ -262,7 +267,7 @@ function App() {
       onDelete={() => deleteArtist(selectedArtist)}
       onOpenEvent={e => { setSelectedArtist(null); setSelectedEvent(e); }}
     />}
-    {selectedEvent && <ConcertDetailModal
+    {selectedEvent && <ConcertDetailModal key={selectedEvent.id}
       event={selectedEvent}
       artist={artistById(selectedEvent.artist_id)}
       sameNight={sameNight(selectedEvent)}
