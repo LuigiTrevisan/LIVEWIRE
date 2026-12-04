@@ -1,5 +1,6 @@
+import { PosterImage, type PosterItem } from './Posters';
 import { useState } from 'react';
-import { Check, ExternalLink, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
+import { Check, ExternalLink, ImagePlus, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
 import type { Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role } from './types';
 import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
@@ -64,13 +65,16 @@ export function ArtistDetailModal({ artist, events, nightMates, onClose, onStatu
 
 /* ---------- Concert detail ---------- */
 
-export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, memories, attachments, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
+export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
   event:ConcertEvent;
   artist?:Artist;
   sameNight:{event:ConcertEvent;name:string;role?:Role|null}[];
   onOpenSibling:(e:ConcertEvent)=>void;
   memories:Memory[];
   attachments:Attachment[];
+  posters:PosterItem[];
+  onOpenPoster:(list:PosterItem[],item:PosterItem)=>void;
+  onAddPoster:()=>void;
   onClose:()=>void;
   onEdit:()=>void;
   onDelete:()=>void;
@@ -91,6 +95,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
   const [attachmentToDelete,setAttachmentToDelete]=useState<Attachment|null>(null);
   const location=[event.venue,event.city,event.state,event.country].filter(Boolean).join(', ');
   const isLocalFile=(a:Attachment)=>a.key.startsWith('local-');
+  const files=attachments.filter(a=>a.kind!=='poster');
 
   const addMemory=async()=>{
     if(!newMemory.trim()||memoryBusy) return;
@@ -166,17 +171,23 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
         </div>
     ):<div className="muted-note">No memories recorded yet.</div>}
 
-    <div className="form-label">ATTACHMENTS / {attachments.length}</div>
+    <div className="form-label">POSTERS / {posters.length}</div>
+    {posters.length>0&&<ul className="poster-row">{posters.map(p=><li key={p.att.id}>
+      <button type="button" className="poster-mini" onClick={()=>onOpenPoster(posters,p)} aria-label={`Open poster ${p.att.filename}`}><PosterImage att={p.att} alt=""/></button>
+    </li>)}</ul>}
+    <button type="button" className="upload-button" onClick={onAddPoster}><ImagePlus size={14}/> Add poster</button>
+
+    <div className="form-label">ATTACHMENTS / {files.length}</div>
     <label className="upload-button">
       <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>{
         const f=e.target.files?.[0];
         if(f){ void onUploadAttachment(f).catch(err=>setUploadError(err instanceof Error?err.message:'Upload failed')); }
         e.target.value='';
       }}/>
-      <Upload size={14}/> Attach ticket, poster or photo
+      <Upload size={14}/> Attach ticket or file
     </label>
     {uploadError&&<p className="form-error" role="alert">{uploadError}</p>}
-    {attachments.length?attachments.map(a=><div className="attachment-item" key={a.id}>
+    {files.length?files.map(a=><div className="attachment-item" key={a.id}>
       <Paperclip size={13}/>
       {isLocalFile(a)
         ?<span className="attachment-name">{a.filename} <small>(local demo — file not stored)</small></span>

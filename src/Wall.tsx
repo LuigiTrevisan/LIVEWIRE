@@ -1,3 +1,4 @@
+import { PosterStrip, type PosterItem } from './Posters';
 import { useMemo } from 'react';
 import { ChevronRight, Ticket } from 'lucide-react';
 import type { Artist, ConcertEvent } from './types';
@@ -7,7 +8,7 @@ import { featuringEvents } from './status';
 
 const where = (e: ConcertEvent) => [e.venue, e.city].filter(Boolean).join(' · ');
 
-export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBands, onGoShows }: {
+export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBands, onGoShows, posters, onOpenPoster, onGoPosters }: {
   artists: Artist[];
   events: ConcertEvent[];
   onOpenEvent: (e: ConcertEvent) => void;
@@ -15,6 +16,9 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
   onLog: () => void;
   onGoBands: (status: 'want' | 'ticketed' | 'attended') => void;
   onGoShows: (filter: 'upcoming' | 'attended' | 'past') => void;
+  posters: PosterItem[];
+  onOpenPoster: (list: PosterItem[], item: PosterItem) => void;
+  onGoPosters: () => void;
 }) {
   const now = today();
   const nameOf = (e: ConcertEvent) => artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name ?? 'Unknown band';
@@ -134,5 +138,6 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
       </> : <p className="empty-state">Your first show is waiting to be logged.</p>}
     </section>
 
+    <PosterStrip items={posters} onOpen={i => onOpenPoster(posters, i)} onAll={onGoPosters}/>
   </section>;
 }

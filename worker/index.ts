@@ -189,8 +189,8 @@ async function ensureNights(db:D1Database,media:R2Bucket){
 
 async function deleteAttachmentsForEvents(db:D1Database,media:R2Bucket,eventIds:string[]){
   for(const eventId of eventIds){
-    const rows=await db.prepare('SELECT key FROM attachments WHERE event_id=?').bind(eventId).all<{key:string}>();
-    for(const row of rows.results??[]) await media.delete(row.key);
+    const rows=await db.prepare('SELECT key,thumb_key FROM attachments WHERE event_id=?').bind(eventId).all<{key:string;thumb_key:string|null}>();
+    for(const row of rows.results??[]){ await media.delete(row.key); if(row.thumb_key) await media.delete(row.thumb_key); }
   }
 }
 
@@ -210,7 +210,7 @@ export default {
      env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT e.*,a.name AS artist_name FROM events e JOIN artists a ON a.id=e.artist_id ORDER BY CASE WHEN e.event_date IS NULL THEN 1 ELSE 0 END,e.event_date').all(),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at DESC').all(),
-     env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,created_at FROM attachments ORDER BY created_at DESC').all(),
+     env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,kind,width,height,created_at FROM attachments ORDER BY created_at DESC').all(),
     ]);
     return json({artists:artists.results.map(withParsedLineup),events:events.results.map(withParsedLineup),memories:memories.results,attachments:attachments.results});
    }
@@ -375,34 +375,57 @@ export default {
     const ev=await env.DB.prepare('SELECT id FROM events WHERE id=?').bind(attachmentMatch[1]).first();
     if(!ev) return json({error:'Concert not found.'},404);
     const form=await request.formData();const file=form.get('file');if(!(file instanceof File))return json({error:'File required.'},400);
-    if(file.size>12*1024*1024)return json({error:'Maximum file size is 12 MB.'},413);
-    if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))return json({error:'Only JPG, PNG, WebP or PDF files are supported.'},415);
-    const key=`${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
+    const kind=form.get('kind')==='poster'?'poster':'file';
+    const thumb=form.get('thumb');
+    const dim=(v:unknown)=>{const n=Math.round(Number(v));return Number.isFinite(n)&&n>0&&n<100000?n:null;};
+    if(kind==='poster'){
+      if(file.size>40*1024*1024)return json({error:'Posters can be up to 40 MB.'},413);
+      if(!['image/jpeg','image/png','image/webp'].includes(file.type))return json({error:'Posters must be JPG, PNG or WebP images.'},415);
+      if(!(thumb instanceof File)||!['image/webp','image/jpeg'].includes(thumb.type)||thumb.size>3*1024*1024)return json({error:'A small preview image is required with every poster.'},400);
+    }else{
+      if(file.size>12*1024*1024)return json({error:'Maximum file size is 12 MB.'},413);
+      if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))return json({error:'Only JPG, PNG, WebP or PDF files are supported.'},415);
+    }
+    const base=crypto.randomUUID();
+    const key=`${base}-${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
+    const thumbKey=kind==='poster'?`${base}-thumb.webp`:null;
     await env.MEDIA.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
-    const a={id:id(),event_id:attachmentMatch[1],key,filename:file.name,content_type:file.type,size:file.size};
+    if(thumbKey&&thumb instanceof File) await env.MEDIA.put(thumbKey,thumb.stream(),{httpMetadata:{contentType:thumb.type}});
+    const a={id:id(),event_id:attachmentMatch[1],key,filename:file.name,content_type:file.type,size:file.size,kind,width:kind==='poster'?dim(form.get('width')):null,height:kind==='poster'?dim(form.get('height')):null};
     try{
-      await env.DB.prepare('INSERT INTO attachments(id,event_id,key,filename,content_type,size) VALUES(?,?,?,?,?,?)').bind(a.id,a.event_id,a.key,a.filename,a.content_type,a.size).run();
+      await env.DB.prepare('INSERT INTO attachments(id,event_id,key,filename,content_type,size,kind,width,height,thumb_key) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(a.id,a.event_id,a.key,a.filename,a.content_type,a.size,a.kind,a.width,a.height,thumbKey).run();
     }catch(err){
       await env.MEDIA.delete(key);
+      if(thumbKey) await env.MEDIA.delete(thumbKey);
       throw err;
     }
     return json(a,201);
    }
    const attachmentItemMatch=url.pathname.match(/^\/api\/attachments\/([^/]+)$/);
    if(attachmentItemMatch&&request.method==='DELETE'){
-    const row=await env.DB.prepare('SELECT key FROM attachments WHERE id=?').bind(attachmentItemMatch[1]).first<{key:string}>();
+    const row=await env.DB.prepare('SELECT key,thumb_key FROM attachments WHERE id=?').bind(attachmentItemMatch[1]).first<{key:string;thumb_key:string|null}>();
     if(!row) return json({error:'Attachment not found.'},404);
     await env.MEDIA.delete(row.key);
+    if(row.thumb_key) await env.MEDIA.delete(row.thumb_key);
     await env.DB.prepare('DELETE FROM attachments WHERE id=?').bind(attachmentItemMatch[1]).run();
     return json({ok:true});
    }
-   const attachmentDownloadMatch=url.pathname.match(/^\/api\/attachments\/([^/]+)\/download$/);
+   const attachmentDownloadMatch=url.pathname.match(/^\/api\/attachments\/([^/]+)\/(download|thumb)$/);
    if(attachmentDownloadMatch&&request.method==='GET'){
-    const row=await env.DB.prepare('SELECT key,content_type,filename FROM attachments WHERE id=?').bind(attachmentDownloadMatch[1]).first<{key:string;content_type:string;filename:string}>();
+    const row=await env.DB.prepare('SELECT key,thumb_key,content_type,filename FROM attachments WHERE id=?').bind(attachmentDownloadMatch[1]).first<{key:string;thumb_key:string|null;content_type:string;filename:string}>();
     if(!row) return json({error:'Attachment not found.'},404);
-    const obj=await env.MEDIA.get(row.key);
+    const wantThumb=attachmentDownloadMatch[2]==='thumb';
+    const objectKey=wantThumb?row.thumb_key:row.key;
+    if(!objectKey) return json({error:'No preview for this file.'},404);
+    const obj=await env.MEDIA.get(objectKey);
     if(!obj) return json({error:'File missing from storage.'},404);
-    return new Response(obj.body,{headers:{'content-type':row.content_type,'content-disposition':`inline; filename="${row.filename.replace(/"/g,'')}"`}});
+    return new Response(obj.body,{headers:{
+      'content-type':wantThumb?(obj.httpMetadata?.contentType??'image/webp'):row.content_type,
+      'content-disposition':`inline; filename="${row.filename.replace(/["\r\n]/g,'')}"`,
+      'x-content-type-options':'nosniff',
+      // Uploads never change once stored, so the browser and the service worker can keep them.
+      'cache-control':'private, max-age=31536000, immutable',
+    }});
    }
 
    /* ---------- export ---------- */
@@ -411,7 +434,7 @@ export default {
      env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT * FROM events ORDER BY event_date').all().then(r=>r.results.map(withParsedLineup)),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at').all(),
-     env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,created_at FROM attachments ORDER BY created_at').all(),
+     env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,kind,width,height,created_at FROM attachments ORDER BY created_at').all(),
     ]);
     return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events,memories:memories.results,attachments:attachments.results});
    }

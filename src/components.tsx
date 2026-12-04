@@ -6,7 +6,7 @@ import { norm } from './format';
 /* ---------- Dialog stack: only the topmost dialog answers Escape and Tab ---------- */
 
 const dialogStack: symbol[] = [];
-function useDialogLayer(): () => boolean {
+export function useDialogLayer(): () => boolean {
   const token = useRef(Symbol('dialog')).current;
   useEffect(() => {
     dialogStack.push(token);
@@ -81,7 +81,7 @@ export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm,
     document.addEventListener('keydown',onKey,true);
     return ()=>{document.removeEventListener('keydown',onKey,true);previous?.focus?.({preventScroll:true});};
   },[]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onCancel();}}>
+  return <div className="modal-backdrop confirm-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onCancel();}}>
     <div ref={dialogRef} className="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId}>
       <div className="confirm-icon"><AlertTriangle size={22}/></div>
       <h2 id={titleId} className="confirm-title">{title}</h2>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, CalendarDays, Disc3, Download, LayoutDashboard, Plus, Upload } from 'lucide-react';
+import { Archive, CalendarDays, Disc3, Download, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { EventInput } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
@@ -7,6 +7,8 @@ import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { ConfirmDialog } from './components';
+import { AddPosterModal, Lightbox, PostersPage, buildPosterItems, type PosterItem } from './Posters';
+import { prepareImage } from './images';
 import { buildArchiveZip, readArchiveZip } from './archiveFiles';
 import { countdown, fmtDate, norm, statusLabel, today } from './format';
 import { groupNights, nightTemplate, sectionShows } from './shows';
@@ -17,7 +19,7 @@ import { Wall } from './Wall';
 import { ShowsPage, type EventFilter } from './ShowsPage';
 import { BandsPage, type BandFilter } from './BandsPage';
 
-type Tab = 'overview' | 'artists' | 'events';
+type Tab = 'overview' | 'artists' | 'events' | 'posters';
 type ConcertFormState = {
   open: boolean; event: ConcertEvent | null; preselect?: string; prefill?: Partial<ConcertEvent>;
   billNames?: string[]; initialType?: ShowType; join?: { id: string; title: string; type: ShowType };
@@ -41,6 +43,8 @@ function App() {
   const [toast, setToast] = useState('');
   const toastTimer = useRef<number | null>(null);
   const [mobileArchiveOpen, setMobileArchiveOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<{ items: PosterItem[]; startId: string } | null>(null);
+  const [posterForm, setPosterForm] = useState<{ open: boolean; eventId?: string }>({ open: false });
 
   const reload = async () => {
     setBusy(true);
@@ -84,6 +88,9 @@ function App() {
   const nameOf = (e: ConcertEvent) => artistById(e.artist_id)?.name ?? e.artist_name ?? 'Unknown band';
   const memoriesFor = (eventId: string) => (data.memories ?? []).filter(m => m.event_id === eventId);
   const attachmentsFor = (eventId: string) => (data.attachments ?? []).filter(a => a.event_id === eventId);
+  const posters = useMemo(() => buildPosterItems(data.attachments ?? [], data.events, nameOf), [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Keep the open viewer in step with the data (a removed poster drops out; an edited show updates its caption).
+  const viewerItems = lightbox ? lightbox.items.map(i => posters.find(p => p.att.id === i.att.id)).filter((p): p is PosterItem => Boolean(p)) : [];
 
   // The one fact worth repeating on every screen: what's coming next.
   const nextShow = useMemo(() => {
@@ -201,6 +208,20 @@ function App() {
   const deleteMemory = async (id: string) => { await run(() => api.deleteMemory(id), 'Memory deleted.'); };
   const uploadAttachment = async (file: File) => { if (!selectedEvent) throw new Error('No show selected.'); const ok = await run(() => api.addAttachment(selectedEvent.id, file), 'File attached.'); if (!ok) throw new Error('File was not attached.'); };
   const deleteAttachment = async (id: string) => { await run(() => api.deleteAttachment(id), 'Attachment removed.'); };
+  const uploadPoster = async (eventId: string, file: File) => {
+    setSaving(true);
+    try {
+      const prepared = await prepareImage(file);
+      await api.addPoster(eventId, file, prepared);
+      await reload();
+      setPosterForm({ open: false });
+      notify('Poster added to the collection.');
+    } finally { setSaving(false); }
+  };
+  const askRemovePoster = (att: { id: string; filename: string }) => setConfirm({
+    title: 'Remove this poster?', message: `${att.filename} will be permanently deleted, including the full-quality original. This cannot be undone.`, confirmLabel: 'Remove poster',
+    action: async () => { setConfirm(null); await deleteAttachment(att.id); },
+  });
 
   /* ---------- export / import ---------- */
   const download = (blob: Blob, name: string) => {
@@ -277,7 +298,7 @@ function App() {
     </label>
   </>;
 
-  const title = tab === 'overview' ? 'The wall' : tab === 'artists' ? 'The bands' : 'The shows';
+  const title = tab === 'overview' ? 'The wall' : tab === 'artists' ? 'The bands' : tab === 'posters' ? 'The posters' : 'The shows';
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -287,6 +308,7 @@ function App() {
         <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={16}/>The wall</button>
         <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={16}/>The bands<span className="nav-count">{data.artists.length}</span></button>
         <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={16}/>The shows<span className="nav-count">{data.events.length}</span></button>
+        <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={16}/>The posters<span className="nav-count">{posters.length}</span></button>
       </nav>
       <div className="sidebar-bottom">{archiveButtons()}</div>
     </aside>
@@ -307,7 +329,9 @@ function App() {
           onLog={() => openLog()}
           onGoBands={s => { setBandQuery(''); setBandFilter(s); setTab('artists'); }}
           onGoShows={f => { setShowQuery(''); setShowFilter(f); setTab('events'); }}
+          posters={posters} onOpenPoster={(list, i) => setLightbox({ items: list, startId: i.att.id })} onGoPosters={() => setTab('posters')}
         />}
+        {tab === 'posters' && <PostersPage items={posters} hasShows={data.events.length > 0} onOpen={(list, i) => setLightbox({ items: list, startId: i.att.id })} onAdd={() => setPosterForm({ open: true })}/>}
         {tab === 'artists' && <BandsPage
           artists={data.artists} events={data.events}
           query={bandQuery} onQuery={setBandQuery} filter={bandFilter} onFilter={setBandFilter}
@@ -326,7 +350,10 @@ function App() {
       </>}
     </main>
 
-    {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label="Archive actions">{archiveButtons(() => setMobileArchiveOpen(false))}</div>}
+    {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label="Archive actions">
+      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> The posters ({posters.length})</button>
+      {archiveButtons(() => setMobileArchiveOpen(false))}
+    </div>}
     <nav className="mobile-nav" aria-label="Mobile navigation">
       <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>Wall</span></button>
       <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={20}/><span>Bands</span></button>
@@ -353,6 +380,9 @@ function App() {
       onOpenSibling={setSelectedEvent}
       memories={memoriesFor(selectedEvent.id)}
       attachments={attachmentsFor(selectedEvent.id)}
+      posters={posters.filter(p => p.att.event_id === selectedEvent.id)}
+      onOpenPoster={(list, i) => setLightbox({ items: list, startId: i.att.id })}
+      onAddPoster={() => setPosterForm({ open: true, eventId: selectedEvent.id })}
       onClose={() => setSelectedEvent(null)}
       onEdit={() => { editShow(selectedEvent); setSelectedEvent(null); }}
       onDelete={() => deleteEvent(selectedEvent)}
@@ -365,6 +395,9 @@ function App() {
     />}
     {artistForm.open && <ArtistFormModal artist={artistForm.artist} onClose={() => setArtistForm({ open: false, artist: null })} onSubmit={submitArtistForm} busy={saving}/>}
     {concertForm.open && <ConcertFormModal event={concertForm.event} prefill={concertForm.prefill} billNames={concertForm.billNames} initialType={concertForm.initialType} join={concertForm.join} artists={data.artists} events={data.events} preselectedArtistId={concertForm.preselect} onClose={() => setConcertForm({ open: false, event: null })} onSubmit={submitConcertForm} busy={saving}/>}
+    {posterForm.open && <AddPosterModal events={data.events} nameOf={nameOf} eventId={posterForm.eventId} busy={saving} onClose={() => setPosterForm({ open: false })} onSubmit={uploadPoster}/>}
+    {lightbox && <Lightbox items={viewerItems} startId={lightbox.startId} onClose={() => setLightbox(null)}
+      onOpenShow={e => { setLightbox(null); setSelectedEvent(e); }} onDelete={askRemovePoster}/>}
     {confirm && <ConfirmDialog title={confirm.title} message={confirm.message} confirmLabel={confirm.confirmLabel} danger onConfirm={() => void confirm.action()} onCancel={() => setConfirm(null)}/>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>;

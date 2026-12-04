@@ -4,6 +4,8 @@ import { clampRating, clampPriority, normName, planStatusSync, renameInLineup, r
 import type { Snapshot } from './status';
 import { applyPlan, isEmptyPlan, nightIdsOf, nightRows, planNightMigration, planNightSave, showTypeOf } from './nights';
 import type { ShowType } from './nights';
+import { deleteBlob, getBlob, putBlob } from './blobstore';
+import type { PreparedImage } from './images';
 
 const KEY='livewire-demo-v1';
 const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(location.hostname);
@@ -21,6 +23,8 @@ function migrateNights(d:LocalData):LocalData{
   try{writeLocal(d);}catch{}
   return d;
 }
+/** Local demo mode: forget the poster images of attachments that are going away. */
+const dropLocalBlobs=(list:Attachment[])=>{for(const a of list) if(a.kind==='poster'){void deleteBlob(`${a.id}:full`).catch(()=>undefined);void deleteBlob(`${a.id}:thumb`).catch(()=>undefined);}};
 const keepSet=(d:LocalData)=>new Set([...d.memories.map(m=>m.event_id),...d.attachments.map(a=>a.event_id)]);
 
 function readLocal():LocalData {
@@ -176,6 +180,7 @@ export const api={
     const gone=new Set(wholeNight?nightIdsOf(d.events,id):[id]);
     d.events=d.events.filter(e=>!gone.has(e.id));
     d.memories=d.memories.filter(m=>!gone.has(m.event_id));
+    dropLocalBlobs(d.attachments.filter(a=>gone.has(a.event_id)));
     d.attachments=d.attachments.filter(a=>!gone.has(a.event_id));
     syncStatuses(d,before);
     writeLocal(d);return;
@@ -231,10 +236,30 @@ export const api={
   if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error((e as {error?:string}).error??'Upload failed');}
   return r.json() as Promise<Attachment>;
  },
+ /** A poster or banner for the collection: the original is kept as-is, with a small preview for the grid. */
+ async addPoster(eventId:string,file:File,prepared:PreparedImage):Promise<Attachment>{
+  if(local()){
+    const d=readLocal();
+    if(!d.events.some(e=>e.id===eventId)) throw new Error('Concert not found.');
+    const a:Attachment={id:crypto.randomUUID(),event_id:eventId,kind:'poster',width:prepared.width,height:prepared.height,key:`local-${crypto.randomUUID()}`,filename:file.name,content_type:file.type,size:file.size,created_at:new Date().toISOString()};
+    await putBlob(`${a.id}:full`,file);
+    await putBlob(`${a.id}:thumb`,prepared.thumb);
+    d.attachments.unshift(a);writeLocal(d);return a;
+  }
+  const form=new FormData();
+  form.append('file',file);form.append('kind','poster');
+  form.append('width',String(prepared.width));form.append('height',String(prepared.height));
+  form.append('thumb',new File([prepared.thumb],'thumb.webp',{type:prepared.thumb.type||'image/webp'}));
+  let r:Response;
+  try{ r=await fetch(`/api/events/${eventId}/attachments`,{method:'POST',body:form}); }catch{ throw new Error(OFFLINE_MESSAGE); }
+  if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error((e as {error?:string}).error??'Upload failed');}
+  return r.json() as Promise<Attachment>;
+ },
  async deleteAttachment(id:string):Promise<void>{
   if(local()){
     const d=readLocal();
     if(!d.attachments.some(a=>a.id===id)) throw new Error('Attachment not found.');
+    dropLocalBlobs(d.attachments.filter(a=>a.id===id));
     d.attachments=d.attachments.filter(a=>a.id!==id);
     writeLocal(d);return;
   }
@@ -247,13 +272,21 @@ export const api={
  /* ---------- export / import ---------- */
  /** The bytes of an uploaded file, or null when this device does not hold them. */
  async attachmentBlob(a:Attachment,variant:'full'|'thumb'='full'):Promise<Blob|null>{
-  if(a.key.startsWith('local-')) return null;
+  if(a.key.startsWith('local-')) return a.kind==='poster'?getBlob(`${a.id}:${variant}`).catch(()=>null):null;
   const r=await fetch(`/api/attachments/${a.id}/${variant==='thumb'?'thumb':'download'}`);
   return r.ok?r.blob():null;
  },
  /** Put a file from a backup back onto its show (skips files the show already has). */
  async restoreAttachment(meta:Attachment,file:Uint8Array,thumb?:Uint8Array):Promise<boolean>{
-  if(local()) return false;
+  if(local()){
+    if(meta.kind!=='poster'||!thumb) return false;
+    const d=readLocal();
+    if(!d.events.some(e=>e.id===meta.event_id)||d.attachments.some(a=>a.id===meta.id)) return false;
+    await putBlob(`${meta.id}:full`,new Blob([file as BlobPart],{type:meta.content_type}));
+    await putBlob(`${meta.id}:thumb`,new Blob([thumb as BlobPart],{type:'image/webp'}));
+    d.attachments.unshift({...meta,key:`local-${meta.id}`});writeLocal(d);
+    return true;
+  }
   const form=new FormData();
   form.append('file',new File([file as BlobPart],meta.filename,{type:meta.content_type}));
   form.append('kind',meta.kind??'file');
