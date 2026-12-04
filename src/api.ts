@@ -1,6 +1,6 @@
 import type { ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, ImportResult, Memory } from './types';
 import { seedArtists, seedEvents } from './seed';
-import { clampRating, clampPriority, planStatusSync, renameInLineup, resolveLineup } from './status';
+import { clampRating, clampPriority, normName, planStatusSync, renameInLineup, resolveLineup } from './status';
 import type { Snapshot } from './status';
 
 const KEY='livewire-demo-v1';
@@ -37,9 +37,9 @@ function syncStatuses(d:LocalData,before:Snapshot){
   }
 }
 /** Normalise a lineup against tracked bands and add any that are missing (as "on the list"). */
-function prepareLineup(d:LocalData,names:unknown,mainArtistId:string):string[]|null{
+function prepareLineup(d:LocalData,names:unknown,mainArtistId:string,genres?:Record<string,string>):string[]|null{
   const {lineup,create}=resolveLineup(names,d.artists,mainArtistId);
-  for(const name of create) d.artists.push({id:crypto.randomUUID(),name,genre:'Unclassified',status:'want',priority:3,notes:null,status_source:'derived'});
+  for(const name of create) d.artists.push({id:crypto.randomUUID(),name,genre:genres?.[normName(name)]?.trim()||'Unclassified',status:'want',priority:3,notes:null,status_source:'derived'});
   return lineup.length?lineup:null;
 }
 
@@ -103,13 +103,13 @@ export const api={
  },
 
  /* ---------- events ---------- */
- async addEvent(input:Partial<ConcertEvent>&{artist_id:string}):Promise<ConcertEvent>{
+ async addEvent(input:Partial<ConcertEvent>&{artist_id:string;lineup_genres?:Record<string,string>}):Promise<ConcertEvent>{
   if(local()){
     const d=readLocal();
     const artist=d.artists.find(a=>a.id===input.artist_id);
     if(!artist) throw new Error('Artist not found.');
     const before=snapshotOf(d);
-    const lineup=prepareLineup(d,input.lineup,artist.id);
+    const lineup=prepareLineup(d,input.lineup,artist.id,input.lineup_genres);
     const e:ConcertEvent={
       id:crypto.randomUUID(),
       artist_id:input.artist_id,
@@ -136,7 +136,7 @@ export const api={
   }
   return request('/api/events',{method:'POST',body:JSON.stringify(input)});
  },
- async updateEvent(id:string,patch:Partial<ConcertEvent>):Promise<ConcertEvent>{
+ async updateEvent(id:string,patch:Partial<ConcertEvent>&{lineup_genres?:Record<string,string>}):Promise<ConcertEvent>{
   if(local()){
     const d=readLocal();
     const existing=d.events.find(e=>e.id===id);
@@ -144,7 +144,7 @@ export const api={
     if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error('Artist not found.');
     const before=snapshotOf(d);
     const updated:ConcertEvent={...existing,...patch};
-    if('lineup' in patch) updated.lineup=prepareLineup(d,patch.lineup,updated.artist_id);
+    if('lineup' in patch) updated.lineup=prepareLineup(d,patch.lineup,updated.artist_id,patch.lineup_genres);
     d.events=d.events.map(e=>e.id===id?updated:e);
     // Bands on the bill follow the show: promoted when it is ticketed/attended, released when edited back.
     syncStatuses(d,before);
