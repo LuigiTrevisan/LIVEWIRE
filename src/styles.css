@@ -400,7 +400,8 @@ a.attachment-name:hover { text-decoration: underline; }
   .next-chip { margin-left: auto; max-width: 100%; }
   .page { width: 90%; padding: 26px 0 36px; }
   .page.wall { padding-top: 16px; }
-  .page-heading { margin-bottom: 20px; gap: 10px; }
+  .page-heading { margin-bottom: 20px; gap: 10px; flex-wrap: wrap; }
+  .page-heading > div { min-width: 0; }
   .page-heading h1 { font-size: 54px; }
   .primary-button { padding: 0 14px; }
 
