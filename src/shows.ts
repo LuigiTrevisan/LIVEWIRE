@@ -64,14 +64,20 @@ export function groupNights(sorted: ConcertEvent[], nameOf: (e: ConcertEvent) =>
   const nights: Night[] = [];
   const index = new Map<string, Night>();
   for (const e of sorted) {
-    const anchor = e.event_name?.trim() || e.venue?.trim();
-    const key = e.event_date && anchor
-      ? `${e.event_date}|${norm(e.venue ?? '')}|${norm(e.event_name ?? '')}`
-      : `solo|${e.id}`;
-    const hit = index.get(key);
-    if (hit) { hit.events.push(e); continue; }
+    const date = e.event_date;
+    const eventKey = date && e.event_name?.trim() ? `${date}|event|${norm(e.event_name)}` : '';
+    const venueKey = date && e.venue?.trim() ? `${date}|venue|${norm(e.venue)}` : '';
+    const hit = (eventKey && index.get(eventKey)) || (venueKey && index.get(venueKey));
+    if (hit) {
+      hit.events.push(e);
+      if (eventKey) index.set(eventKey, hit);
+      if (venueKey) index.set(venueKey, hit);
+      continue;
+    }
+    const key = eventKey || venueKey || `solo|${e.id}`;
     const night: Night = { key, events: [e] };
-    index.set(key, night);
+    if (eventKey) index.set(eventKey, night);
+    if (venueKey) index.set(venueKey, night);
     nights.push(night);
   }
   // Lead with the band the tour is named after ("Faith No More South America Tour"),
