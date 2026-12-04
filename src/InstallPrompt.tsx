@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import type { CSSProperties } from 'react';
 
 type InstallPromptEvent = Event & {
@@ -31,7 +32,12 @@ const buttonStyle: React.CSSProperties = {
   cursor: 'pointer',
 };
 
+const DISMISSED_KEY = 'livewire-install-prompt-dismissed';
+
 export default function InstallPrompt() {
+  const [dismissed, setDismissed] = useState(() => {
+    try { return window.localStorage.getItem(DISMISSED_KEY) === '1'; } catch { return false; }
+  });
   const [promptEvent, setPromptEvent] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
@@ -78,7 +84,12 @@ export default function InstallPrompt() {
     }
   };
 
-  if (installed || (!isAndroid && !promptEvent)) return null;
+  if (installed || dismissed || (!isAndroid && !promptEvent)) return null;
+
+  const dismiss = () => {
+    try { window.localStorage.setItem(DISMISSED_KEY, '1'); } catch { /* storage may be unavailable */ }
+    setDismissed(true);
+  };
 
   return (
     <aside style={cardStyle} aria-label="Install LIVEWIRE">
@@ -89,7 +100,10 @@ export default function InstallPrompt() {
           <div style={{ marginTop: 3, fontSize: 14, fontWeight: 700 }}>Install LIVEWIRE</div>
           <div style={{ marginTop: 2, color: '#aaa498', fontSize: 11 }}>Open it fullscreen like a real app.</div>
         </div>
-        <button type="button" onClick={() => setShowHelp(value => !value)} aria-label="Installation help" style={{ border: 0, background: 'transparent', color: '#aaa498', fontSize: 18, cursor: 'pointer' }}>⋯</button>
+        <div style={{ display: 'flex', gap: 4, flex: '0 0 auto' }}>
+          <button type="button" onClick={() => setShowHelp(value => !value)} aria-label="Installation help" style={{ border: 0, background: 'transparent', color: '#aaa498', fontSize: 18, cursor: 'pointer' }}>⋯</button>
+          <button type="button" onClick={dismiss} aria-label="Dismiss installation prompt" title="Don't show this again" style={{ border: 0, background: 'transparent', color: '#aaa498', cursor: 'pointer', padding: 4 }}><X size={16}/></button>
+        </div>
       </div>
       <button type="button" onClick={() => void install()} disabled={busy} style={{ ...buttonStyle, width: '100%', marginTop: 12, opacity: busy ? .6 : 1 }}>
         {busy ? 'OPENING INSTALL…' : promptEvent ? 'INSTALL APP' : isFirefox ? 'FIREFOX INSTALL STEPS' : 'HOW TO INSTALL'}
