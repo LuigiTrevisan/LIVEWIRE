@@ -168,3 +168,26 @@ describe('migrating old data', () => {
     expect(planNightMigration(d.events, d.artists, newId)).toEqual({ newArtists: [], insert: [], update: [], remove: [] });
   });
 });
+
+describe('zip backups', () => {
+  it('round-trips data and files', async () => {
+    const { buildArchiveZip, readArchiveZip } = await import('../src/archiveFiles');
+    const att = { id: 'a1', event_id: 'e1', key: 'k', filename: 'poster (1).jpg', content_type: 'image/jpeg', size: 4, kind: 'poster' as const };
+    const archive = { format: 'livewire-archive' as const, version: 1 as const, exported_at: 'x', artists: [], events: [], memories: [] };
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const { blob, missing } = await buildArchiveZip(archive, [att], async (_a, v) => new Blob([v === 'full' ? bytes : new Uint8Array([9])]));
+    expect(missing).toBe(0);
+    const zip = await readArchiveZip(new File([blob], 'b.zip'));
+    expect(zip.archive.attachments?.[0].id).toBe('a1');
+    expect(Array.from(zip.full(att)!)).toEqual([1, 2, 3, 4]);
+    expect(Array.from(zip.thumb(att)!)).toEqual([9]);
+  });
+
+  it('reports files it could not read and rejects non-backups', async () => {
+    const { buildArchiveZip, readArchiveZip } = await import('../src/archiveFiles');
+    const att = { id: 'a2', event_id: 'e1', key: 'k', filename: 'x.pdf', content_type: 'application/pdf', size: 1 };
+    const archive = { format: 'livewire-archive' as const, version: 1 as const, exported_at: 'x', artists: [], events: [], memories: [] };
+    expect((await buildArchiveZip(archive, [att], async () => null)).missing).toBe(1);
+    await expect(readArchiveZip(new File([new Uint8Array([1, 2, 3])], 'junk.zip'))).rejects.toThrow();
+  });
+});

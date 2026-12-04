@@ -60,11 +60,14 @@ async function authenticate(request: Request, env: Env) {
 }
 
 async function seedIfEmpty(db:D1Database){
+  // Seed once, ever. Deleting every band must not bring the demo bands back.
+  if(await db.prepare("SELECT value FROM app_meta WHERE key='seeded'").first()) return;
   const row=await db.prepare('SELECT COUNT(*) AS n FROM artists').first<{n:number}>();
-  if((row?.n??0)>0) return;
+  if((row?.n??0)>0){ await db.prepare("INSERT OR IGNORE INTO app_meta(key,value) VALUES('seeded','1')").run(); return; }
   const batch=[] as D1PreparedStatement[];
   for(const a of seedArtists) batch.push(db.prepare('INSERT OR IGNORE INTO artists (id,name,genre,status,priority) VALUES (?,?,?,?,?)').bind(a.id,a.name,a.genre,a.status,a.priority));
   for(const e of seedEvents) batch.push(db.prepare('INSERT OR IGNORE INTO events (id,artist_id,event_name,event_date,city,state,country,ticket_status) VALUES (?,?,?,?,?,?,?,?)').bind(e.id,e.artist_id,e.event_name??null,e.event_date??null,e.city??null,e.state??null,e.country??'Brazil',e.ticket_status));
+  batch.push(db.prepare("INSERT OR IGNORE INTO app_meta(key,value) VALUES('seeded','1')"));
   await db.batch(batch);
 }
 
@@ -128,7 +131,7 @@ const EVENT_COLS=['artist_id','event_name','event_date','venue','city','state','
 async function loadArchive(db:D1Database){
   const [a,e,m,f]=await Promise.all([
     db.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists').all<Row>(),
-    db.prepare('SELECT * FROM events').all<Row>(),
+    db.prepare('SELECT * FROM events ORDER BY id').all<Row>(),
     db.prepare('SELECT DISTINCT event_id FROM memories').all<Row>(),
     db.prepare('SELECT DISTINCT event_id FROM attachments').all<Row>(),
   ]);
@@ -140,12 +143,13 @@ async function loadArchive(db:D1Database){
 }
 
 /** Run a night plan as one D1 batch (atomic for up to 50 statements). */
-async function applyPlanD1(db:D1Database,media:R2Bucket,plan:NightPlan){
+async function applyPlanD1(db:D1Database,media:R2Bucket,plan:NightPlan,idempotent=false){
+  const insert=idempotent?'INSERT OR IGNORE':'INSERT';
   if(plan.remove.length) await deleteAttachmentsForEvents(db,media,plan.remove);
   const st:D1PreparedStatement[]=[];
-  for(const a of plan.newArtists) st.push(db.prepare("INSERT INTO artists(id,name,genre,status,priority,status_source) VALUES(?,?,?,?,3,'derived')").bind(a.id,a.name,a.genre,a.status??'want'));
+  for(const a of plan.newArtists) st.push(db.prepare(`${insert} INTO artists(id,name,genre,status,priority,status_source) VALUES(?,?,?,?,3,'derived')`).bind(a.id,a.name,a.genre,a.status??'want'));
   for(const e of plan.insert){
-    st.push(db.prepare('INSERT INTO events(id,artist_id,night_id,role,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)')
+    st.push(db.prepare(`${insert} INTO events(id,artist_id,night_id,role,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`)
       .bind(e.id,e.artist_id,e.night_id??null,e.role??null,e.event_name??null,e.event_date??null,e.venue??null,e.city??null,e.state??null,e.country??'Brazil',e.ticket_status,e.ticket_price??null,e.currency??null,e.ticket_url??null,e.travel_notes??null,e.rating??null,e.review??null,e.setlist_url??null));
   }
   for(const u of plan.update){
@@ -159,13 +163,28 @@ async function applyPlanD1(db:D1Database,media:R2Bucket,plan:NightPlan){
   for(let i=0;i<st.length;i+=50) await db.batch(st.slice(i,i+50));
 }
 
-/** Records saved before nights existed get a night_id, a role and a record per band on the bill. */
+/**
+ * Records saved before nights existed get a night_id, a role and a record per band on the bill.
+ * Safe to interrupt and to run twice: ids are derived from the records being migrated and every
+ * insert ignores duplicates, and a short lock keeps two requests from migrating at once.
+ */
 async function ensureNights(db:D1Database,media:R2Bucket){
   const row=await db.prepare('SELECT COUNT(*) AS n FROM events WHERE night_id IS NULL').first<{n:number}>();
   if(!row?.n) return;
-  const {artists,events}=await loadArchive(db);
-  const plan=planNightMigration(events,artists,id);
-  if(!isEmptyPlan(plan)) await applyPlanD1(db,media,plan);
+  const now=Date.now();
+  await db.prepare("DELETE FROM app_meta WHERE key='nights_lock' AND CAST(value AS INTEGER)<?").bind(now-60_000).run();
+  const lock=await db.prepare("INSERT OR IGNORE INTO app_meta(key,value) VALUES('nights_lock',?)").bind(String(now)).run();
+  if(!lock.meta.changes) return; // another request is migrating
+  try{
+    const {artists,events}=await loadArchive(db);
+    const seed=events.filter(e=>!e.night_id).map(e=>e.id).sort().join(',');
+    let h=5381; for(const ch of seed) h=((h*33)^ch.charCodeAt(0))>>>0;
+    let n=0; const stableId=()=>`mig-${h.toString(36)}-${n++}`;
+    const plan=planNightMigration(events,artists,stableId);
+    if(!isEmptyPlan(plan)) await applyPlanD1(db,media,plan,true);
+  }finally{
+    await db.prepare("DELETE FROM app_meta WHERE key='nights_lock'").run();
+  }
 }
 
 async function deleteAttachmentsForEvents(db:D1Database,media:R2Bucket,eventIds:string[]){
@@ -388,12 +407,13 @@ export default {
 
    /* ---------- export ---------- */
    if(url.pathname==='/api/export'&&request.method==='GET'){
-    const [artists,events,memories]=await Promise.all([
+    const [artists,events,memories,attachments]=await Promise.all([
      env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT * FROM events ORDER BY event_date').all().then(r=>r.results.map(withParsedLineup)),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at').all(),
+     env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,created_at FROM attachments ORDER BY created_at').all(),
     ]);
-    return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events,memories:memories.results});
+    return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events,memories:memories.results,attachments:attachments.results});
    }
 
    /* ---------- import ---------- */

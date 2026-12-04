@@ -50,6 +50,10 @@ export interface Memory {
 export interface Attachment {
   id: string;
   event_id: string;
+  /** 'poster' = a poster or banner image shown in the collection; 'file' = any other attachment. */
+  kind?: 'poster' | 'file';
+  width?: number | null;
+  height?: number | null;
   key: string;
   filename: string;
   content_type: string;
@@ -58,6 +62,8 @@ export interface Attachment {
 }
 
 export interface Bootstrap {
+  /** True when the archive came from the device's saved copy because there is no connection. */
+  offline?: boolean;
   artists: Artist[];
   events: ConcertEvent[];
   memories?: Memory[];
@@ -71,9 +77,13 @@ export interface ArchiveExport {
   artists: Artist[];
   events: ConcertEvent[];
   memories: Memory[];
+  /** Details of uploaded files. The files themselves are only in a .zip backup. */
+  attachments?: Attachment[];
 }
 
 export interface ImportResult {
+  /** Files restored from a .zip backup. */
+  files?: number;
   artists: number;
   events: number;
   memories: number;

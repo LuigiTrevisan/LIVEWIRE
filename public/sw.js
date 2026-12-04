@@ -1,15 +1,53 @@
-const CACHE='livewire-shell-v2';
-const SHELL=['/','/manifest.webmanifest'];
-self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
-self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key))))));
-self.addEventListener('fetch',event=>{
-  const url=new URL(event.request.url);
-  if(event.request.method!=='GET'||url.pathname.startsWith('/api/')||url.pathname.startsWith('/icon-')||url.pathname==='/manifest.webmanifest')return;
-  event.respondWith(fetch(event.request).then(response=>{
-    if(response.ok&&url.origin===self.location.origin){
-      const copy=response.clone();
-      caches.open(CACHE).then(cache=>cache.put(event.request,copy));
-    }
+// LIVEWIRE service worker: the app shell and your last-seen archive work offline.
+const SHELL = 'livewire-shell-v3';
+const DATA = 'livewire-data-v1';
+const MEDIA = 'livewire-media-v1';
+const KEEP = [SHELL, DATA, MEDIA];
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(['/', '/manifest.webmanifest'])).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => !KEEP.includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+
+const isJson = response => (response.headers.get('content-type') || '').includes('application/json');
+
+// The archive: network first, and the last good copy when there is no signal.
+async function bootstrap(request) {
+  try {
+    const response = await fetch(request);
+    // Only keep a real archive (an expired sign-in can answer 200 with a login page).
+    if (response.ok && isJson(response)) await (await caches.open(DATA)).put('/api/bootstrap', response.clone());
     return response;
-  }).catch(()=>caches.match(event.request).then(hit=>hit||caches.match('/'))));
+  } catch (err) {
+    const hit = await (await caches.open(DATA)).match('/api/bootstrap');
+    if (!hit) throw err;
+    const headers = new Headers(hit.headers);
+    headers.set('x-livewire-offline', '1');
+    return new Response(hit.body, { status: 200, headers });
+  }
+}
+
+// Posters and attachments never change once uploaded, so keep them after the first view.
+async function media(request) {
+  const cache = await caches.open(MEDIA);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  const response = await fetch(request);
+  if (response.status === 200) cache.put(request, response.clone());
+  return response;
+}
+
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname === '/api/bootstrap') { event.respondWith(bootstrap(request)); return; }
+  if (/^\/api\/attachments\/[^/]+\/(download|thumb)$/.test(url.pathname)) { event.respondWith(media(request)); return; }
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/icon-') || url.pathname === '/manifest.webmanifest') return;
+  event.respondWith(fetch(request).then(response => {
+    if (response.ok) { const copy = response.clone(); caches.open(SHELL).then(cache => cache.put(request, copy)); }
+    return response;
+  }).catch(() => caches.match(request).then(hit => hit || caches.match('/'))));
 });

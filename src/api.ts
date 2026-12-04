@@ -35,8 +35,12 @@ function readLocal():LocalData {
 }
 function writeLocal(data:LocalData){localStorage.setItem(KEY,JSON.stringify(data));}
 
+const OFFLINE_MESSAGE='You are offline. Changes need a connection.';
+
 async function request<T>(path:string,init?:RequestInit):Promise<T>{
-  const r=await fetch(path,{...init,headers:{'content-type':'application/json',...(init?.headers??{})}});
+  let r:Response;
+  try{ r=await fetch(path,{...init,headers:{'content-type':'application/json',...(init?.headers??{})}}); }
+  catch{ throw new Error(OFFLINE_MESSAGE); }
   if(!r.ok){
     const e=await r.json().catch(()=>({error:r.statusText}));
     throw new Error((e as {error?:string}).error??'Request failed');
@@ -64,7 +68,15 @@ export const api={
     const d=readLocal();
     return {artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments};
   }
-  return request('/api/bootstrap');
+  let r:Response;
+  try{ r=await fetch('/api/bootstrap'); }catch{ throw new Error('Could not reach the server, and there is no saved copy on this device yet.'); }
+  if(!r.ok){
+    const e=await r.json().catch(()=>({error:r.statusText}));
+    throw new Error((e as {error?:string}).error??'Request failed');
+  }
+  const data=await r.json() as Bootstrap;
+  // The service worker answers with its last saved copy when there is no signal.
+  return r.headers.get('x-livewire-offline')==='1'?{...data,offline:true}:data;
  },
 
  /* ---------- artists ---------- */
@@ -233,10 +245,28 @@ export const api={
  },
 
  /* ---------- export / import ---------- */
+ /** The bytes of an uploaded file, or null when this device does not hold them. */
+ async attachmentBlob(a:Attachment,variant:'full'|'thumb'='full'):Promise<Blob|null>{
+  if(a.key.startsWith('local-')) return null;
+  const r=await fetch(`/api/attachments/${a.id}/${variant==='thumb'?'thumb':'download'}`);
+  return r.ok?r.blob():null;
+ },
+ /** Put a file from a backup back onto its show (skips files the show already has). */
+ async restoreAttachment(meta:Attachment,file:Uint8Array,thumb?:Uint8Array):Promise<boolean>{
+  if(local()) return false;
+  const form=new FormData();
+  form.append('file',new File([file as BlobPart],meta.filename,{type:meta.content_type}));
+  form.append('kind',meta.kind??'file');
+  if(meta.width) form.append('width',String(meta.width));
+  if(meta.height) form.append('height',String(meta.height));
+  if(thumb) form.append('thumb',new File([thumb as BlobPart],'thumb.webp',{type:'image/webp'}));
+  const r=await fetch(`/api/events/${meta.event_id}/attachments`,{method:'POST',body:form});
+  return r.ok;
+ },
  async exportArchive():Promise<ArchiveExport>{
   if(local()){
     const d=readLocal();
-    return {format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:d.artists,events:d.events,memories:d.memories};
+    return {format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments};
   }
   return request('/api/export');
  },

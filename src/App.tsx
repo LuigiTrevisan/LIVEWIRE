@@ -7,6 +7,7 @@ import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { ConfirmDialog } from './components';
+import { buildArchiveZip, readArchiveZip } from './archiveFiles';
 import { countdown, fmtDate, norm, statusLabel, today } from './format';
 import { groupNights, nightTemplate, sectionShows } from './shows';
 import { featuringEvents } from './status';
@@ -202,41 +203,79 @@ function App() {
   const deleteAttachment = async (id: string) => { await run(() => api.deleteAttachment(id), 'Attachment removed.'); };
 
   /* ---------- export / import ---------- */
-  const exportArchive = async () => {
+  const download = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    a.click(); URL.revokeObjectURL(url);
+  };
+
+  const exportArchive = async (withFiles = false) => {
     try {
       const archive = await api.exportArchive();
-      const blob = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `livewire-archive-${today()}.json`;
-      a.click(); URL.revokeObjectURL(url);
-      notify('Archive exported.');
+      if (!withFiles) {
+        download(new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' }), `livewire-archive-${today()}.json`);
+        notify('Archive exported. Uploaded files are not in this file; use "Export with files" for those.');
+        return;
+      }
+      const files = data.attachments ?? [];
+      const bytes = files.reduce((n, f) => n + f.size, 0);
+      if (bytes > 600 * 1024 * 1024) throw new Error(`Your files add up to ${Math.round(bytes / 1048576)} MB, too much to zip in the browser. Export the data on its own instead.`);
+      setSaving(true);
+      const { blob, missing } = await buildArchiveZip(archive, files, (f, v) => api.attachmentBlob(f, v));
+      download(blob, `livewire-backup-${today()}.zip`);
+      notify(missing ? `Backup saved, but ${missing} file${missing === 1 ? '' : 's'} could not be read.` : `Backup saved with ${files.length} file${files.length === 1 ? '' : 's'}.`);
     } catch (e) { notify(e instanceof Error ? e.message : 'Export failed'); }
+    finally { setSaving(false); }
   };
 
   const importArchiveFile = async (file: File) => {
     try {
-      const parsed = JSON.parse(await file.text()) as ArchiveExport;
+      const isZip = /\.zip$/i.test(file.name) || file.type === 'application/zip';
+      const zip = isZip ? await readArchiveZip(file) : null;
+      const parsed = zip ? zip.archive : JSON.parse(await file.text()) as ArchiveExport;
       if (parsed.format !== 'livewire-archive' || parsed.version !== 1 || !Array.isArray(parsed.artists) || !Array.isArray(parsed.events)) {
         throw new Error('This is not a valid LIVEWIRE archive file.');
       }
       setConfirm({
         title: 'Import archive?',
-        message: 'Existing records will be kept. Matching bands will be reused and imported shows will be linked to them. JSON backups do not contain attachment files stored in R2.',
+        message: zip
+          ? 'Existing records will be kept. Matching bands will be reused, and files from the backup are added to their shows unless the show already has them.'
+          : 'Existing records will be kept. Matching bands will be reused and imported shows will be linked to them. A .json backup does not contain uploaded files; use a .zip backup for those.',
         confirmLabel: 'Import archive',
         action: async () => {
           setConfirm(null);
           setSaving(true);
           try {
             const result = await api.importArchive(parsed);
+            let restored = 0;
+            if (zip) {
+              for (const meta of parsed.attachments ?? []) {
+                const bytes = zip.full(meta);
+                if (!bytes) continue;
+                const has = (data.attachments ?? []).some(a => a.event_id === meta.event_id && a.filename === meta.filename && a.size === meta.size);
+                if (has) continue;
+                if (await api.restoreAttachment(meta, bytes, zip.thumb(meta))) restored++;
+              }
+            }
             await reload();
-            notify(`Imported ${result.artists} bands, ${result.events} shows and ${result.memories} memories. ${result.skipped} records skipped.`);
+            notify(`Imported ${result.artists} bands, ${result.events} shows and ${result.memories} memories${zip ? `, ${restored} files` : ''}. ${result.skipped} records skipped.`);
           } catch (e) { notify(e instanceof Error ? e.message : 'Import failed'); }
           finally { setSaving(false); }
         },
       });
     } catch (e) { notify(e instanceof Error ? e.message : 'Could not read archive file'); }
   };
+
+  /** Export and import buttons, shared by the sidebar and the mobile Archive menu. */
+  const archiveButtons = (afterClick: () => void = () => undefined) => <>
+    <button className="export-button" onClick={() => { afterClick(); void exportArchive(false); }}><Download size={14}/> Export data</button>
+    <button className="export-button" onClick={() => { afterClick(); void exportArchive(true); }}><Download size={14}/> Export with files</button>
+    <label className="export-button">
+      <Upload size={14}/> Import backup
+      <input type="file" accept="application/json,.json,application/zip,.zip" hidden onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; afterClick(); if (file) void importArchiveFile(file); }}/>
+    </label>
+  </>;
 
   const title = tab === 'overview' ? 'The wall' : tab === 'artists' ? 'The bands' : 'The shows';
 
@@ -249,13 +288,7 @@ function App() {
         <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={16}/>The bands<span className="nav-count">{data.artists.length}</span></button>
         <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={16}/>The shows<span className="nav-count">{data.events.length}</span></button>
       </nav>
-      <div className="sidebar-bottom">
-        <button className="export-button" onClick={() => void exportArchive()}><Download size={14}/> Export archive</button>
-        <label className="export-button">
-          <Upload size={14}/> Import archive
-          <input type="file" accept="application/json,.json" hidden onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) void importArchiveFile(file); }}/>
-        </label>
-      </div>
+      <div className="sidebar-bottom">{archiveButtons()}</div>
     </aside>
 
     <main className="main">
@@ -265,6 +298,7 @@ function App() {
           <span className="pulse" aria-hidden="true"/>Next: {nameOf(nextShow)} <b>{countdown(nextShow.event_date)}</b>
         </button>}
       </header>
+      {data.offline && <div className="offline-banner" role="status">Offline. This is your last saved copy, so changes are paused until you have a signal.<button onClick={() => void reload()}>Try again</button></div>}
       {error && <div className="error-banner" role="alert">{error}<button onClick={() => void reload()}>Retry</button></div>}
       {busy && data.artists.length === 0 ? <div className="loading">Tuning the archive…</div> : <>
         {tab === 'overview' && <Wall
@@ -292,7 +326,7 @@ function App() {
       </>}
     </main>
 
-    {mobileArchiveOpen&&<div className="mobile-archive-menu" role="group" aria-label="Archive actions"><button className="export-button" onClick={()=>{setMobileArchiveOpen(false);void exportArchive();}}><Download size={14}/> Export archive</button><label className="export-button"><Upload size={14}/> Import archive<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';setMobileArchiveOpen(false);if(file)void importArchiveFile(file);}}/></label></div>}
+    {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label="Archive actions">{archiveButtons(() => setMobileArchiveOpen(false))}</div>}
     <nav className="mobile-nav" aria-label="Mobile navigation">
       <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>Wall</span></button>
       <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={20}/><span>Bands</span></button>
@@ -304,6 +338,7 @@ function App() {
     {selectedArtist && <ArtistDetailModal
       artist={selectedArtist}
       events={featuringEvents(selectedArtist, data.events)}
+      nightMates={e => nightRows(data.events, e.night_id).filter(x => x.id !== e.id).map(nameOf)}
       onClose={() => setSelectedArtist(null)}
       onStatus={s => void run(() => api.updateArtist(selectedArtist.id, { status: s }), `${selectedArtist.name}: ${statusLabel[s].toLowerCase()}.`)}
       onAddEvent={() => { setSelectedArtist(null); openLog({ preselect: selectedArtist.id }); }}

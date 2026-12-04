@@ -7,9 +7,11 @@ import { fmtDate, statusLabel, ticketLabel, today as localToday } from './format
 
 /* ---------- Artist detail ---------- */
 
-export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
+export function ArtistDetailModal({ artist, events, nightMates, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
   artist:Artist;
   events:ConcertEvent[];
+  /** The other bands on the same night as one of this band's shows. */
+  nightMates:(e:ConcertEvent)=>string[];
   onClose:()=>void;
   onStatus:(s:ArtistStatus)=>void;
   onAddEvent:()=>void;
@@ -20,6 +22,9 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
   const attended=events.filter(e=>e.ticket_status==='attended').length;
   const today=localToday();
   const upcoming=events.filter(e=>e.ticket_status==='purchased'&&(!e.event_date||e.event_date>=today)).sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'));
+  const upcomingIds=new Set(upcoming.map(e=>e.id));
+  // One list: what's coming first (nearest first), then everything else, newest first.
+  const ordered=[...upcoming,...events.filter(e=>!upcomingIds.has(e.id)).sort((a,b)=>(b.event_date??'').localeCompare(a.event_date??''))];
   return <Modal title={artist.name} kicker="BAND FILE / PRIVATE COLLECTION" onClose={onClose}>
     <h2 className="modal-title">{artist.name}</h2>
     <div className="modal-sub">{artist.genre} · PRIORITY {artist.priority}/5</div>
@@ -41,16 +46,18 @@ export function ArtistDetailModal({ artist, events, onClose, onStatus, onAddEven
       <div className="form-label">PERSONAL NOTES</div>
       <p className="detail-notes">{artist.notes}</p>
     </>}
-    {upcoming.length>0&&<>
-      <div className="form-label">UPCOMING TICKETED SHOWS</div>
-      {upcoming.map(e=><button key={e.id} className="mini-event clickable" onClick={()=>onOpenEvent(e)}>
-        <span>{fmtDate(e.event_date)}</span><strong>{e.event_name||'Concert event'}</strong><small><Ticket size={11}/> {ticketLabel[e.ticket_status]}</small>
-      </button>)}
-    </>}
-    <div className="form-label">SHOW HISTORY / {events.length}</div>
-    {events.length?events.map(e=><button key={e.id} className="mini-event clickable" onClick={()=>onOpenEvent(e)}>
-      <span>{fmtDate(e.event_date)}</span><strong>{e.event_name||'Concert event'}</strong><small>{ticketLabel[e.ticket_status]}</small>
-    </button>):<div className="muted-note">No individual shows logged for this band.</div>}
+    <div className="form-label">SHOWS / {events.length}</div>
+    {events.length?ordered.map(e=>{
+      const mates=nightMates(e);
+      const night=[e.role?ROLE_LABEL[e.role]:null,mates.length?`with ${mates.join(', ')}`:null].filter(Boolean).join(' · ');
+      const isUpcoming=upcomingIds.has(e.id);
+      return <button key={e.id} className="mini-event clickable" onClick={()=>onOpenEvent(e)}>
+        <span>{fmtDate(e.event_date,'Date to confirm')}</span>
+        <strong>{e.event_name||e.venue||'Concert event'}</strong>
+        <small>{isUpcoming&&<Ticket size={11}/>}{isUpcoming?'Upcoming · ':''}{ticketLabel[e.ticket_status]}</small>
+        {night&&<em className="mini-night">{night}</em>}
+      </button>;
+    }):<div className="muted-note">No individual shows logged for this band.</div>}
     <button className="primary-button full" onClick={onAddEvent}><Plus size={16}/> LOG A SHOW FOR THIS BAND</button>
   </Modal>;
 }
