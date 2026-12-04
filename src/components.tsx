@@ -10,20 +10,25 @@ export function Modal({ title, kicker, onClose, children, wide }:{
 }){
   const dialogRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{
-    const onKey=(e:KeyboardEvent)=>{ if(e.key==='Escape') onClose(); };
-    window.addEventListener('keydown',onKey);
-    return ()=>window.removeEventListener('keydown',onKey);
-  },[onClose]);
-  // Keep the page behind the dialog from scrolling, and put focus inside it.
-  useEffect(()=>{
-    const prev=document.body.style.overflow;
+    const previous=document.activeElement as HTMLElement|null;
+    const prevOverflow=document.body.style.overflow;
     document.body.style.overflow='hidden';
     dialogRef.current?.focus({preventScroll:true});
-    return ()=>{ document.body.style.overflow=prev; };
-  },[]);
+    const onKey=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'){ e.preventDefault(); onClose(); return; }
+      if(e.key!=='Tab'||!dialogRef.current) return;
+      const nodes=Array.from(dialogRef.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(x=>x.getAttribute('aria-hidden')!=='true');
+      if(!nodes.length){e.preventDefault();dialogRef.current.focus();return;}
+      const first=nodes[0],last=nodes[nodes.length-1];
+      if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+      else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+    };
+    document.addEventListener('keydown',onKey,true);
+    return ()=>{document.removeEventListener('keydown',onKey,true);document.body.style.overflow=prevOverflow;previous?.focus?.({preventScroll:true});};
+  },[onClose]);
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-    <div ref={dialogRef} tabIndex={-1} className={`modal${wide?' modal-wide':''}`} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="modal-head"><span>{kicker}</span><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
+    <div ref={dialogRef} tabIndex={-1} className={`modal${wide?' modal-wide':''}`} role="dialog" aria-modal="true" aria-labelledby="modal-accessible-title">
+      <div className="modal-head"><span id="modal-accessible-title">{title} · {kicker}</span><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
       {children}
     </div>
   </div>;
@@ -34,18 +39,28 @@ export function Modal({ title, kicker, onClose, children, wide }:{
 export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm, onCancel }:{
   title:string; message:string; confirmLabel:string; danger?:boolean; onConfirm:()=>void; onCancel:()=>void;
 }){
+  const dialogRef=useRef<HTMLDivElement>(null);
+  const cancelRef=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
-    const onKey=(e:KeyboardEvent)=>{ if(e.key==='Escape'){ e.stopPropagation(); onCancel(); } };
-    window.addEventListener('keydown',onKey,true);
-    return ()=>window.removeEventListener('keydown',onKey,true);
+    const previous=document.activeElement as HTMLElement|null;
+    cancelRef.current?.focus({preventScroll:true});
+    const onKey=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();onCancel();return;}
+      if(e.key!=='Tab'||!dialogRef.current)return;
+      const nodes=Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled])'));
+      if(e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes[nodes.length-1]?.focus();}
+      else if(!e.shiftKey&&document.activeElement===nodes[nodes.length-1]){e.preventDefault();nodes[0]?.focus();}
+    };
+    document.addEventListener('keydown',onKey,true);
+    return ()=>{document.removeEventListener('keydown',onKey,true);previous?.focus?.({preventScroll:true});};
   },[onCancel]);
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onCancel();}}>
-    <div className="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label={title}>
+    <div ref={dialogRef} className="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
       <div className="confirm-icon"><AlertTriangle size={22}/></div>
-      <h2 className="confirm-title">{title}</h2>
-      <p className="confirm-message">{message}</p>
+      <h2 id="confirm-dialog-title" className="confirm-title">{title}</h2>
+      <p id="confirm-dialog-message" className="confirm-message">{message}</p>
       <div className="confirm-actions">
-        <button type="button" className="ghost-button" onClick={onCancel}>Cancel</button>
+        <button ref={cancelRef} type="button" className="ghost-button" onClick={onCancel}>Cancel</button>
         <button type="button" className={danger?'danger-button':'primary-button'} onClick={onConfirm}>{confirmLabel}</button>
       </div>
     </div>
