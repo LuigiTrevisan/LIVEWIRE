@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, CalendarDays, Disc3, Download, LayoutDashboard, Plus, Upload, X } from 'lucide-react';
+import { Archive, CalendarDays, Disc3, Download, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
 import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
