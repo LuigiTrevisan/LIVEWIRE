@@ -143,7 +143,7 @@ export default {
    /* ---------- bootstrap ---------- */
    if(url.pathname==='/api/bootstrap'&&request.method==='GET'){
     const [artists,events,memories,attachments]=await Promise.all([
-     env.DB.prepare('SELECT id,name,genre,status,priority,notes FROM artists ORDER BY name COLLATE NOCASE').all(),
+     env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT e.*,a.name AS artist_name FROM events e JOIN artists a ON a.id=e.artist_id ORDER BY CASE WHEN e.event_date IS NULL THEN 1 ELSE 0 END,e.event_date').all(),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at DESC').all(),
      env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,created_at FROM attachments ORDER BY created_at DESC').all(),
@@ -367,8 +367,8 @@ export default {
         continue;
       }
       const status=isArtistStatus(a.status)?a.status:'want';
-      await env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes) VALUES(?,?,?,?,?,?)')
-        .bind(sourceId,name,String(a.genre??'Unclassified').trim()||'Unclassified',status,clampPriority(a.priority),strOrNull(a.notes)).run();
+      await env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes,status_source) VALUES(?,?,?,?,?,?,?)')
+        .bind(sourceId,name,String(a.genre??'Unclassified').trim()||'Unclassified',status,clampPriority(a.priority),strOrNull(a.notes),a.status_source==='manual'?'manual':a.status_source==='derived'?'derived':(status==='want'?'derived':'manual')).run();
       artistMap.set(sourceId,sourceId);
       importedArtists++;
     }
