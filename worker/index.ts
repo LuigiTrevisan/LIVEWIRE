@@ -336,7 +336,7 @@ export default {
    /* ---------- export ---------- */
    if(url.pathname==='/api/export'&&request.method==='GET'){
     const [artists,events,memories]=await Promise.all([
-     env.DB.prepare('SELECT id,name,genre,status,priority,notes FROM artists ORDER BY name COLLATE NOCASE').all(),
+     env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT * FROM events ORDER BY event_date').all().then(r=>r.results.map(withParsedLineup)),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at').all(),
     ]);
