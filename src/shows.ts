@@ -62,26 +62,30 @@ export interface Night {
  */
 export function groupNights(sorted: ConcertEvent[], nameOf: (e: ConcertEvent) => string = e => e.artist_name ?? ''): Night[] {
   const nights: Night[] = [];
-  const index = new Map<string, Night>();
   for (const e of sorted) {
-    const date = e.event_date;
-    const eventKey = date && e.event_name?.trim() ? `${date}|event|${norm(e.event_name)}` : '';
-    const venueKey = date && e.venue?.trim() ? `${date}|venue|${norm(e.venue)}` : '';
-    const hit = (eventKey && index.get(eventKey)) || (venueKey && index.get(venueKey));
-    if (hit) {
-      hit.events.push(e);
-      if (eventKey) index.set(eventKey, hit);
-      if (venueKey) index.set(venueKey, hit);
-      continue;
-    }
-    const key = eventKey || venueKey || `solo|${e.id}`;
-    const night: Night = { key, events: [e] };
-    if (eventKey) index.set(eventKey, night);
-    if (venueKey) index.set(venueKey, night);
-    nights.push(night);
+    const eventName = norm(e.event_name ?? '');
+    const venue = norm(e.venue ?? '');
+    const hit = e.event_date ? nights.find(n => {
+      const sameDate = n.events[0]?.event_date === e.event_date;
+      if (!sameDate) return false;
+      // Missing details may be filled by another record, but conflicting known
+      // venues or event names must never collapse two different concerts.
+      const compatible = n.events.every(other => {
+        const otherName = norm(other.event_name ?? '');
+        const otherVenue = norm(other.venue ?? '');
+        return (!eventName || !otherName || eventName === otherName)
+          && (!venue || !otherVenue || venue === otherVenue);
+      });
+      const sharesAnchor = n.events.some(other =>
+        (eventName && eventName === norm(other.event_name ?? ''))
+        || (venue && venue === norm(other.venue ?? '')),
+      );
+      return compatible && sharesAnchor;
+    }) : undefined;
+    if (hit) { hit.events.push(e); continue; }
+    nights.push({ key: e.event_date ? `${e.event_date}|${venue}|${eventName}` : `solo|${e.id}`, events: [e] });
   }
-  // Lead with the band the tour is named after ("Faith No More South America Tour"),
-  // not whoever sorts first alphabetically. Otherwise keep the existing order.
+  // Lead with the band the tour is named after ("Faith No More South America Tour").
   for (const n of nights) {
     if (n.events.length < 2) continue;
     const headlines = (e: ConcertEvent) => {
