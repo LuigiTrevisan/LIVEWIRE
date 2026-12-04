@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { t } from './i18n';
+import { rich } from './i18nReact';
 import { Plus, Save } from 'lucide-react';
 import type { Artist, ConcertEvent, TicketStatus } from './types';
 import { BRAZILIAN_STATES, COUNTRIES, DEFAULT_COUNTRY, isBrazil } from './locations';
@@ -37,9 +39,9 @@ export interface ConcertFormValues {
 const CURRENCIES = ['BRL','USD','EUR','GBP','ARS','MXN','CLP','COP','PEN','UYU','JPY','CAD','AUD','SEK','NOK','DKK','PLN','CHF','CNY','KRW','INR','ZAR'];
 
 const STATUS_CHOICES: { value: TicketStatus; label: string }[] = [
-  { value: 'none', label: 'No ticket yet' },
-  { value: 'purchased', label: 'Ticket secured' },
-  { value: 'attended', label: 'Attended' },
+  { value: 'none', get label() { return t('No ticket yet'); } },
+  { value: 'purchased', get label() { return t('Ticket secured'); } },
+  { value: 'attended', get label() { return t('Attended'); } },
 ];
 
 function toValues(event: ConcertEvent | null, prefill: Partial<ConcertEvent> | undefined, preselectedArtistId: string | undefined, billNames: string[], initialType: ShowType): ConcertFormValues {
@@ -95,7 +97,7 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
   const isEdit = Boolean(event);
   const joining = Boolean(join);
   const typeInfo = SHOW_TYPES.find(t => t.value === v.show_type) ?? SHOW_TYPES[0];
-  const billLabel = v.show_type === 'cobill' ? 'Other headliners' : v.show_type === 'festival' ? 'Other acts' : 'Also on the bill';
+  const billLabel = v.show_type === 'cobill' ? t('Other headliners') : v.show_type === 'festival' ? t('Other acts') : t('Also on the bill');
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
   const requestClose = () => { if (dirty) setConfirmDiscard(true); else onClose(); };
 
@@ -139,50 +141,50 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!v.artist_id && !v.new_band_name) { setError('Choose a band, or type a name to add a new one.'); return; }
-    if (v.ticket_price && Number.isNaN(Number(v.ticket_price))) { setError('Ticket price must be a number.'); return; }
+    if (!v.artist_id && !v.new_band_name) { setError(t('Choose a band, or type a name to add a new one.')); return; }
+    if (v.ticket_price && Number.isNaN(Number(v.ticket_price))) { setError(t('Ticket price must be a number.')); return; }
     const rating = Number(v.rating.replace(',', '.'));
-    if (v.rating && (Number.isNaN(rating) || rating < 1 || rating > 10)) { setError('Rating must be between 1 and 10.'); return; }
-    if (v.ticket_url && !/^https?:\/\//i.test(v.ticket_url)) { setError('Ticket link must start with http:// or https://.'); return; }
-    if (v.setlist_url && !/^https?:\/\//i.test(v.setlist_url)) { setError('Setlist link must start with http:// or https://.'); return; }
+    if (v.rating && (Number.isNaN(rating) || rating < 1 || rating > 10)) { setError(t('Rating must be between 1 and 10.')); return; }
+    if (v.ticket_url && !/^https?:\/\//i.test(v.ticket_url)) { setError(t('Ticket link must start with http:// or https://.')); return; }
+    if (v.setlist_url && !/^https?:\/\//i.test(v.setlist_url)) { setError(t('Setlist link must start with http:// or https://.')); return; }
     await onSubmit(v);
   };
 
-  return <Modal title={isEdit ? 'Edit show' : 'Log a show'} kicker={isEdit ? 'EDIT SHOW' : 'NEW SHOW'} onClose={requestClose} wide>
+  return <Modal title={isEdit ? t('Edit show') : t('Log a show')} kicker={isEdit ? t('EDIT SHOW') : t('NEW SHOW')} onClose={requestClose} wide>
     <form className="modal-form" onSubmit={e => { void submit(e); }} noValidate>
-      <h2 className="modal-title">{isEdit ? 'Edit show' : 'Log a show'}</h2>
-      <p className="modal-sub">{isEdit ? 'Update this record.' : 'Only the band is required. Add the rest now or later.'}</p>
+      <h2 className="modal-title">{isEdit ? t('Edit show') : t('Log a show')}</h2>
+      <p className="modal-sub">{isEdit ? t('Update this record.') : t('Only the band is required. Add the rest now or later.')}</p>
 
       <fieldset className="form-section">
-        <legend>The show</legend>
+        <legend>{t('The show')}</legend>
         <div className="form-label">
-          <label htmlFor="show-band">Band <b aria-hidden="true">*</b></label>
-          <Combobox id="show-band" value={artistName || v.new_band_name} options={artistNames} placeholder="Search or add a band…"
-            createLabel="Add new band"
+          <label htmlFor="show-band">{t('Band')} <b aria-hidden="true">*</b></label>
+          <Combobox id="show-band" value={artistName || v.new_band_name} options={artistNames} placeholder={t('Search or add a band…')}
+            createLabel={t('Add new band')}
             onChange={name => set({ artist_id: artists.find(a => a.name === name)?.id ?? '', new_band_name: '', new_band_genre: '' })}
             onCreate={name => set({ artist_id: '', new_band_name: name })}/>
         </div>
         {v.new_band_name && <div className="new-band">
-          <p><b>New band.</b> “{v.new_band_name}” will be added to The Bands when you save.</p>
-          <label className="form-label" htmlFor="new-band-genre"><span>Genre <i>optional</i></span>
-            <input id="new-band-genre" value={v.new_band_genre} onChange={e => set({ new_band_genre: e.target.value })} placeholder="e.g. Progressive Metal"/>
+          <p><b>{t('New band.')}</b> {t('“{name}” will be added to The Bands when you save.', { name: v.new_band_name })}</p>
+          <label className="form-label" htmlFor="new-band-genre"><span>{t('Genre')} <i>{t('optional')}</i></span>
+            <input id="new-band-genre" value={v.new_band_genre} onChange={e => set({ new_band_genre: e.target.value })} placeholder={t('e.g. Progressive Metal')}/>
           </label>
         </div>}
         <div className="form-label">
-          <label htmlFor="show-date">Date</label>
+          <label htmlFor="show-date">{t('Date')}</label>
           <input id="show-date" type="date" value={v.event_date} onChange={e => onDate(e.target.value)}/>
         </div>
         <div className="form-label" role="group" aria-labelledby="status-label">
-          <span id="status-label">Ticket</span>
+          <span id="status-label">{t('Ticket')}</span>
           <div className="status-choices tight">
             {STATUS_CHOICES.map(s => <button key={s.value} type="button" aria-pressed={v.ticket_status === s.value}
               className={v.ticket_status === s.value ? 'chosen' : ''}
               onClick={() => { setStatusTouched(true); set({ ticket_status: s.value }); }}>{s.label}</button>)}
           </div>
-          {!statusTouched && v.event_date && <small className="hint">Picked from the date. Tap another option to change it.</small>}
+          {!statusTouched && v.event_date && <small className="hint">{t('Picked from the date. Tap another option to change it.')}</small>}
         </div>
         {!joining && <div className="form-label" role="group" aria-labelledby="type-label">
-          <span id="type-label">Show type</span>
+          <span id="type-label">{t('Show type')}</span>
           <div className="status-choices tight">
             {SHOW_TYPES.map(t => <button key={t.value} type="button" aria-pressed={v.show_type === t.value}
               className={v.show_type === t.value ? 'chosen' : ''} onClick={() => set({ show_type: t.value })}>{t.label}</button>)}
@@ -190,11 +192,11 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
           <small className="hint">{typeInfo.hint}</small>
         </div>}
         <div className="form-label">
-          <label htmlFor="show-event">Tour / event</label>
-          <input id="show-event" value={v.event_name} onChange={e => set({ event_name: e.target.value })} placeholder="Tour, festival or event name"/>
+          <label htmlFor="show-event">{t('Tour / event')}</label>
+          <input id="show-event" value={v.event_name} onChange={e => set({ event_name: e.target.value })} placeholder={t('Tour, festival or event name')}/>
         </div>
         {joining ? <p className="new-band join-note">
-          <span>Adding to <b>{join!.title}</b> as {ROLE_LABEL[roleFor(join!.type, false)].toLowerCase()}. Date and place come from that night.</span>
+          <span>{rich('Adding to **{title}** as {role}. Date and place come from that night.', { title: join!.title, role: ROLE_LABEL[roleFor(join!.type, false)].toLowerCase() })}</span>
         </p> : <div className="form-label">
           <label htmlFor="show-lineup">{billLabel}</label>
           <ChipInput id="show-lineup" label={billLabel} values={v.lineup} onChange={lineup => {
@@ -204,52 +206,52 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
             const keep = new Set(normalized.filter(isUntracked).map(norm));
             set({ lineup: normalized, lineup_genres: Object.fromEntries(Object.entries(v.lineup_genres).filter(([key]) => keep.has(key))) });
           }} isNew={isUntracked}
-            suggestions={artistNames.filter(n => n !== artistName)} placeholder="Add a band, press Enter"/>
+            suggestions={artistNames.filter(n => n !== artistName)} placeholder={t('Add a band, press Enter')}/>
           {v.lineup.filter(isUntracked).map((name, index) => <label className="form-label lineup-new-genre" key={norm(name)} htmlFor={"lineup-genre-" + index}>
-            <span>{name} <i>new band · genre optional</i></span>
-            <input id={"lineup-genre-" + index} value={v.lineup_genres[norm(name)] ?? ''} onChange={e => set({ lineup_genres: { ...v.lineup_genres, [norm(name)]: e.target.value } })} placeholder="e.g. Progressive Metal"/>
+            <span>{name} <i>{t('new band · genre optional')}</i></span>
+            <input id={"lineup-genre-" + index} value={v.lineup_genres[norm(name)] ?? ''} onChange={e => set({ lineup_genres: { ...v.lineup_genres, [norm(name)]: e.target.value } })} placeholder={t('e.g. Progressive Metal')}/>
           </label>)}
-          <small className="hint">Each band gets its own show, with its own status and rating. New bands are added to The Bands and start with this show’s ticket status.{isEdit ? ' A band you take off keeps its show if it has a rating, notes or memories.' : ''}</small>
+          <small className="hint">{t('Each band gets its own show, with its own status and rating. New bands are added to The Bands and start with this show’s ticket status.')}{isEdit ? ' ' + t('A band you take off keeps its show if it has a rating, notes or memories.') : ''}</small>
         </div>}
       </fieldset>
 
       <fieldset className="form-section">
-        <legend>Where</legend>
+        <legend>{t('Where')}</legend>
         <div className="form-label">
-          <label htmlFor="concert-venue">Venue</label>
-          <Combobox id="concert-venue" value={v.venue} onChange={onVenue} options={venueOptions} placeholder="Venue name" allowFree/>
+          <label htmlFor="concert-venue">{t('Venue')}</label>
+          <Combobox id="concert-venue" value={v.venue} onChange={onVenue} options={venueOptions} placeholder={t('Venue name')} allowFree/>
         </div>
         <div className="two-fields">
           <div className="form-label">
-            <label htmlFor="concert-city">City</label>
-            <Combobox id="concert-city" value={v.city} onChange={city => { setPlaceTouched(true); set({ city }); }} options={cityOptions} placeholder="City" allowFree/>
+            <label htmlFor="concert-city">{t('City')}</label>
+            <Combobox id="concert-city" value={v.city} onChange={city => { setPlaceTouched(true); set({ city }); }} options={cityOptions} placeholder={t('City')} allowFree/>
           </div>
           <div className="form-label">
-            <label htmlFor="concert-state">{brazilian ? 'State' : 'State / region'}</label>
+            <label htmlFor="concert-state">{brazilian ? t('State') : t('State / region')}</label>
             {brazilian
-              ? <Combobox id="concert-state" value={v.state} onChange={state => { setPlaceTouched(true); set({ state }); }} options={BRAZILIAN_STATES} placeholder="State" allowFree/>
-              : <input id="concert-state" value={v.state} onChange={e => { setPlaceTouched(true); set({ state: e.target.value }); }} placeholder="Region / province"/>}
+              ? <Combobox id="concert-state" value={v.state} onChange={state => { setPlaceTouched(true); set({ state }); }} options={BRAZILIAN_STATES} placeholder={t('State')} allowFree/>
+              : <input id="concert-state" value={v.state} onChange={e => { setPlaceTouched(true); set({ state: e.target.value }); }} placeholder={t('Region / province')}/>}
           </div>
         </div>
         <div className="form-label">
-          <label htmlFor="concert-country">Country</label>
-          <Combobox id="concert-country" value={v.country} onChange={country => { setPlaceTouched(true); set({ country }); }} options={COUNTRIES.map(c => c.name)} placeholder="Country" allowFree/>
+          <label htmlFor="concert-country">{t('Country')}</label>
+          <Combobox id="concert-country" value={v.country} onChange={country => { setPlaceTouched(true); set({ country }); }} options={COUNTRIES.map(c => c.name)} placeholder={t('Country')} allowFree/>
         </div>
         <div className="form-label">
-          <label htmlFor="show-travel">Trip notes</label>
-          <textarea id="show-travel" rows={2} value={v.travel_notes} onChange={e => set({ travel_notes: e.target.value })} placeholder="Transport, hotel, who’s going…"/>
+          <label htmlFor="show-travel">{t('Trip notes')}</label>
+          <textarea id="show-travel" rows={2} value={v.travel_notes} onChange={e => set({ travel_notes: e.target.value })} placeholder={t('Transport, hotel, who’s going…')}/>
         </div>
       </fieldset>
 
       {showTicket && <fieldset className="form-section">
-        <legend>Ticket</legend>
+        <legend>{t('Ticket')}</legend>
         <div className="two-fields price-fields">
           <div className="form-label">
-            <label htmlFor="show-price">Price</label>
+            <label htmlFor="show-price">{t('Price')}</label>
             <input id="show-price" type="number" inputMode="decimal" min="0" step="0.01" value={v.ticket_price} onChange={e => set({ ticket_price: e.target.value })} placeholder="0.00"/>
           </div>
           <div className="form-label">
-            <label htmlFor="show-currency">Currency</label>
+            <label htmlFor="show-currency">{t('Currency')}</label>
             <select id="show-currency" value={v.currency} onChange={e => set({ currency: e.target.value })}>
               <option value="">—</option>
               {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
@@ -257,35 +259,35 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
           </div>
         </div>
         <div className="form-label">
-          <label htmlFor="show-ticket-url">Purchase link</label>
-          <input id="show-ticket-url" type="url" inputMode="url" value={v.ticket_url} onChange={e => set({ ticket_url: e.target.value })} placeholder="https://…"/>
+          <label htmlFor="show-ticket-url">{t('Purchase link')}</label>
+          <input id="show-ticket-url" type="url" inputMode="url" value={v.ticket_url} onChange={e => set({ ticket_url: e.target.value })} placeholder={t('https://…')}/>
         </div>
       </fieldset>}
 
       {isPast && <fieldset className="form-section">
-        <legend>How it went</legend>
+        <legend>{t('How it went')}</legend>
         <div className="form-label">
-          <label htmlFor="show-rating">Rating (1–10)</label>
-          <input id="show-rating" type="number" inputMode="decimal" min="1" max="10" step="0.1" value={v.rating} onChange={e => set({ rating: e.target.value })} placeholder="e.g. 8.5"/>
+          <label htmlFor="show-rating">{t('Rating (1–10)')}</label>
+          <input id="show-rating" type="number" inputMode="decimal" min="1" max="10" step="0.1" value={v.rating} onChange={e => set({ rating: e.target.value })} placeholder={t('e.g. 8.5')}/>
         </div>
         <div className="form-label">
-          <label htmlFor="show-review">Review</label>
-          <textarea id="show-review" rows={3} value={v.review} onChange={e => set({ review: e.target.value })} placeholder="How was the show?"/>
+          <label htmlFor="show-review">{t('Review')}</label>
+          <textarea id="show-review" rows={3} value={v.review} onChange={e => set({ review: e.target.value })} placeholder={t('How was the show?')}/>
         </div>
         <div className="form-label">
-          <label htmlFor="show-setlist">Setlist link</label>
-          <input id="show-setlist" type="url" inputMode="url" value={v.setlist_url} onChange={e => set({ setlist_url: e.target.value })} placeholder="https://…"/>
+          <label htmlFor="show-setlist">{t('Setlist link')}</label>
+          <input id="show-setlist" type="url" inputMode="url" value={v.setlist_url} onChange={e => set({ setlist_url: e.target.value })} placeholder={t('https://…')}/>
         </div>
       </fieldset>}
 
       <div className="form-actions">
         {error && <p className="form-error" role="alert">{error}</p>}
         <button className="primary-button full" type="submit" disabled={busy}>
-          {busy ? 'Saving…' : isEdit ? <><Save size={16}/> Save changes</> : <><Plus size={16}/> Add to the log</>}
+          {busy ? t('Saving…') : isEdit ? <><Save size={16}/> {t('Save changes')}</> : <><Plus size={16}/> {t('Add to the log')}</>}
         </button>
       </div>
     </form>
-    {confirmDiscard && <ConfirmDialog title="Discard this show?" message="You have unsaved details. If you leave now, they’re lost."
-      confirmLabel="Discard" danger onConfirm={onClose} onCancel={() => setConfirmDiscard(false)}/>}
+    {confirmDiscard && <ConfirmDialog title={t('Discard this show?')} message={t('You have unsaved details. If you leave now, they’re lost.')}
+      confirmLabel={t('Discard')} danger onConfirm={onClose} onCancel={() => setConfirmDiscard(false)}/>}
   </Modal>;
 }

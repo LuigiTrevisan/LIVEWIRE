@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { t } from './i18n';
 import type { Zippable } from 'fflate';
 import type { ArchiveExport, Attachment } from './types';
 
@@ -39,9 +40,9 @@ export interface ZipContents {
 export async function readArchiveZip(file: File): Promise<ZipContents> {
   let files: Record<string, Uint8Array>;
   try { files = unzipSync(new Uint8Array(await file.arrayBuffer())); }
-  catch { throw new Error('Could not open this zip file.'); }
+  catch { throw new Error(t('Could not open this zip file.')); }
   const raw = files['archive.json'];
-  if (!raw) throw new Error('This zip has no archive.json. It is not a LIVEWIRE backup.');
+  if (!raw) throw new Error(t('This zip has no archive.json. It is not a LIVEWIRE backup.'));
   return {
     archive: JSON.parse(strFromU8(raw)) as ArchiveExport,
     full: a => files[filePath(a)],

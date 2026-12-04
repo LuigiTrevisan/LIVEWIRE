@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { t, tn } from './i18n';
 import { ChevronLeft, ChevronRight, ImagePlus, Images, Trash2, X, ZoomIn } from 'lucide-react';
 import type { Attachment, ConcertEvent } from './types';
 import { api } from './api';
@@ -25,11 +26,11 @@ export function buildPosterItems(attachments: Attachment[], events: ConcertEvent
   const byId = new Map(events.map(e => [e.id, e]));
   return attachments.filter(a => a.kind === 'poster').map(att => {
     const event = byId.get(att.event_id);
-    const band = event ? nameOf(event) : 'Unknown band';
+    const band = event ? nameOf(event) : t('Unknown band');
     return {
       att, event, band,
       title: event?.event_name || band,
-      sub: [fmtDate(event?.event_date, 'Date not logged'), placeOf(event)].filter(Boolean).join(' · '),
+      sub: [fmtDate(event?.event_date, t('Date not logged')), placeOf(event)].filter(Boolean).join(' · '),
       year: event?.event_date?.slice(0, 4) ?? 'Undated',
     };
   }).sort((a, b) => (b.event?.event_date ?? '').localeCompare(a.event?.event_date ?? '') || a.band.localeCompare(b.band));
@@ -115,26 +116,26 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
 
   return <section className="page">
     <div className="page-heading">
-      <div><p className="page-kicker">{items.length} {items.length === 1 ? 'poster' : 'posters'} · {shows} {shows === 1 ? 'show' : 'shows'}</p><h1>The posters</h1></div>
-      <button className="primary-button" onClick={onAdd} disabled={!hasShows}><ImagePlus size={16}/> Add poster</button>
+      <div><p className="page-kicker">{tn(items.length, '{n} poster', '{n} posters')} · {tn(shows, '{n} show', '{n} shows')}</p><h1>{t('The posters')}</h1></div>
+      <button className="primary-button" onClick={onAdd} disabled={!hasShows}><ImagePlus size={16}/> {t('Add poster')}</button>
     </div>
     {items.length === 0 ? <div className="poster-empty">
       <Images size={28}/>
-      <h2>No posters yet</h2>
+      <h2>{t('No posters yet')}</h2>
       <p>{hasShows
-        ? 'Add the poster or banner of a show and it hangs here at full quality. Originals are kept untouched.'
-        : 'Log a show first, then add its poster here.'}</p>
-      {hasShows && <button className="primary-button" onClick={onAdd}><ImagePlus size={16}/> Add your first poster</button>}
+        ? t('Add the poster or banner of a show and it hangs here at full quality. Originals are kept untouched.')
+        : t('Log a show first, then add its poster here.')}</p>
+      {hasShows && <button className="primary-button" onClick={onAdd}><ImagePlus size={16}/> {t('Add your first poster')}</button>}
     </div> : <>
-      {years.length > 1 && <FilterChips label="Filter by year" value={year} onChange={setYear} options={[
-        { value: 'all', label: 'All', count: items.length },
+      {years.length > 1 && <FilterChips label={t('Filter by year')} value={year} onChange={setYear} options={[
+        { value: 'all', label: t('All'), count: items.length },
         ...years.map(([y, n]) => ({ value: y, label: y, count: n })),
       ]}/>}
-      {items.length > 8 && <label className="search-box"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a poster by band, tour or venue…" aria-label="Search posters" type="search"/></label>}
+      {items.length > 8 && <label className="search-box"><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Find a poster by band, tour or venue…')} aria-label={t('Search posters')} type="search"/></label>}
       <div className="poster-wall" ref={wallRef}>
         {columns.map((col, c) => <ul className="poster-col" key={c}>
         {col.map(i => <li key={i.att.id}>
-          <button className="poster-card" onClick={() => onOpen(visible, i)} aria-label={`${i.title}, ${i.sub}. Open poster`}>
+          <button className="poster-card" onClick={() => onOpen(visible, i)} aria-label={t('{title}, {sub}. Open poster', { title: i.title, sub: i.sub })}>
             <PosterImage att={i.att} alt=""/>
             <span className="poster-stamp">{i.event?.event_date ? i.event.event_date.slice(0, 4) : '----'}</span>
             <span className="poster-cap"><strong>{i.title}</strong><small>{i.title !== i.band ? `${i.band} · ` : ''}{i.sub}</small></span>
@@ -142,7 +143,7 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
         </li>)}
         </ul>)}
       </div>
-      {visible.length === 0 && <p className="empty-state">No posters match.</p>}
+      {visible.length === 0 && <p className="empty-state">{t('No posters match.')}</p>}
     </>}
   </section>;
 }
@@ -152,12 +153,12 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
 export function PosterStrip({ items, onOpen, onAll }: { items: PosterItem[]; onOpen: (item: PosterItem) => void; onAll: () => void }) {
   if (!items.length) return null;
   return <section className="content-section">
-    <div className="section-title"><h2>The collection</h2><button className="plain-link" onClick={onAll}>All posters <ChevronRight size={14}/></button></div>
+    <div className="section-title"><h2>{t('The collection')}</h2><button className="plain-link" onClick={onAll}>{t('All posters')} <ChevronRight size={14}/></button></div>
     <ul className="poster-strip">
       {items.slice(0, 10).map(i => <li key={i.att.id}>
-        <button className="poster-mini" onClick={() => onOpen(i)} aria-label={`${i.title}, ${i.sub}. Open poster`}>
+        <button className="poster-mini" onClick={() => onOpen(i)} aria-label={t('{title}, {sub}. Open poster', { title: i.title, sub: i.sub })}>
           <PosterImage att={i.att} alt=""/>
-          <span className="poster-stamp">{i.event?.event_date ? fmtDate(i.event.event_date) : 'No date'}</span>
+          <span className="poster-stamp">{i.event?.event_date ? fmtDate(i.event.event_date) : t('No date')}</span>
         </button>
       </li>)}
     </ul>
@@ -216,32 +217,32 @@ export function Lightbox({ items, startId, onClose, onOpenShow, onDelete }: {
   if (!item) return null;
   const a = item.att;
   const fmt = a.content_type.replace('image/', '').toUpperCase().replace('JPEG', 'JPG');
-  return <div className={`lightbox${zoom ? ' zoomed' : ''}`} role="dialog" aria-modal="true" aria-label={`${item.title} poster`}>
+  return <div className={`lightbox${zoom ? ' zoomed' : ''}`} role="dialog" aria-modal="true" aria-label={t('{title} poster', { title: item.title })}>
     <div className="lightbox-top">
       <span className="lightbox-count">{safe + 1} / {count}</span>
-      <button ref={closeRef} type="button" className="icon-button" onClick={onClose} aria-label="Close poster"><X size={18}/></button>
+      <button ref={closeRef} type="button" className="icon-button" onClick={onClose} aria-label={t('Close poster')}><X size={18}/></button>
     </div>
     <div className="lightbox-stage"
       onPointerDown={e => { swipe.current = e.clientX; }}
       onPointerUp={e => { const s = swipe.current; swipe.current = null; if (s !== null && !zoom && Math.abs(e.clientX - s) > 60) go(e.clientX < s ? 1 : -1); }}>
-      {count > 1 && <button type="button" className="lightbox-nav prev" onClick={() => go(-1)} aria-label="Previous poster"><ChevronLeft size={26}/></button>}
+      {count > 1 && <button type="button" className="lightbox-nav prev" onClick={() => go(-1)} aria-label={t('Previous poster')}><ChevronLeft size={26}/></button>}
       <div className="lightbox-art" key={a.id}>
         {thumb && <img className="lightbox-thumb" src={thumb} alt="" aria-hidden="true"/>}
-        {full && <img className={`lightbox-full${ready ? ' ready' : ''}`} src={full} alt={`${item.title} poster`} draggable={false}
+        {full && <img className={`lightbox-full${ready ? ' ready' : ''}`} src={full} alt={t('{title} poster', { title: item.title })} draggable={false}
           onLoad={() => setLoaded(a.id)} onClick={() => setZoom(z => !z)}/>}
       </div>
-      {count > 1 && <button type="button" className="lightbox-nav next" onClick={() => go(1)} aria-label="Next poster"><ChevronRight size={26}/></button>}
+      {count > 1 && <button type="button" className="lightbox-nav next" onClick={() => go(1)} aria-label={t('Next poster')}><ChevronRight size={26}/></button>}
     </div>
     <div className="lightbox-cap">
       <div>
         <strong>{item.title}</strong>
         <span>{item.title !== item.band ? `${item.band} · ` : ''}{item.sub}</span>
-        <small>Original · {a.width && a.height ? `${a.width} × ${a.height} · ` : ''}{(a.size / 1048576).toFixed(1)} MB · {fmt}</small>
+        <small>{t('Original ·')} {a.width && a.height ? `${a.width} × ${a.height} · ` : ''}{(a.size / 1048576).toFixed(1)} {t('MB ·')} {fmt}</small>
       </div>
       <div className="lightbox-actions">
-        <button type="button" className="ghost-button" onClick={() => setZoom(z => !z)}><ZoomIn size={14}/> {zoom ? 'Fit' : 'Zoom'}</button>
-        {item.event && <button type="button" className="ghost-button" onClick={() => onOpenShow(item.event!)}>Open show</button>}
-        <button type="button" className="ghost-button danger" onClick={() => onDelete(a)}><Trash2 size={14}/> Remove</button>
+        <button type="button" className="ghost-button" onClick={() => setZoom(z => !z)}><ZoomIn size={14}/> {zoom ? t('Fit') : t('Zoom')}</button>
+        {item.event && <button type="button" className="ghost-button" onClick={() => onOpenShow(item.event!)}>{t('Open show')}</button>}
+        <button type="button" className="ghost-button danger" onClick={() => onDelete(a)}><Trash2 size={14}/> {t('Remove')}</button>
       </div>
     </div>
   </div>;
@@ -257,7 +258,7 @@ export function AddPosterModal({ events, nameOf, eventId, busy, onClose, onSubmi
   onClose: () => void;
   onSubmit: (eventId: string, file: File) => Promise<void>;
 }) {
-  const labelFor = (e: ConcertEvent) => [nameOf(e), fmtDate(e.event_date, 'No date'), e.event_name || e.venue].filter(Boolean).join(' · ');
+  const labelFor = (e: ConcertEvent) => [nameOf(e), fmtDate(e.event_date, t('No date')), e.event_name || e.venue].filter(Boolean).join(' · ');
   const options = useMemo(() => {
     const sorted = [...events].sort((a, b) => (b.event_date ?? '').localeCompare(a.event_date ?? '') || nameOf(a).localeCompare(nameOf(b)));
     const seen = new Map<string, number>();
@@ -284,34 +285,34 @@ export function AddPosterModal({ events, nameOf, eventId, busy, onClose, onSubmi
   };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chosen) { setError('Choose which show this poster is from.'); return; }
-    if (!file) { setError('Choose an image to upload.'); return; }
+    if (!chosen) { setError(t('Choose which show this poster is from.')); return; }
+    if (!file) { setError(t('Choose an image to upload.')); return; }
     setError('');
-    try { await onSubmit(chosen, file); } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed.'); }
+    try { await onSubmit(chosen, file); } catch (err) { setError(err instanceof Error ? err.message : t('Upload failed.')); }
   };
 
-  return <Modal title="Add poster" kicker="THE POSTERS" onClose={onClose}>
+  return <Modal title={t('Add poster')} kicker={t('THE POSTERS')} onClose={onClose}>
     <form className="modal-form" onSubmit={e => { void submit(e); }} noValidate>
-      <h2 className="modal-title">Add poster</h2>
-      <p className="modal-sub">JPG, PNG or WebP, up to 40 MB. The original is stored untouched.</p>
+      <h2 className="modal-title">{t('Add poster')}</h2>
+      <p className="modal-sub">{t('JPG, PNG or WebP, up to 40 MB. The original is stored untouched.')}</p>
       <fieldset className="form-section">
-        <legend>The poster</legend>
+        <legend>{t('The poster')}</legend>
         <div className="form-label">
-          <label htmlFor="poster-show">Show</label>
-          <Combobox id="poster-show" value={options.find(o => o.id === chosen)?.label ?? ''} options={options.map(o => o.label)} placeholder="Search by band, date or tour…"
+          <label htmlFor="poster-show">{t('Show')}</label>
+          <Combobox id="poster-show" value={options.find(o => o.id === chosen)?.label ?? ''} options={options.map(o => o.label)} placeholder={t('Search by band, date or tour…')}
             onChange={label => setChosen(options.find(o => o.label === label)?.id ?? '')}/>
         </div>
         <label className={`drop-zone${over ? ' over' : ''}${preview ? ' has-image' : ''}`}
           onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
           onDrop={e => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files?.[0]); }}>
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }}/>
-          {preview ? <img src={preview} alt="Selected poster preview"/> : <span className="drop-hint"><ImagePlus size={26}/><b>Choose an image</b><small>or drop it here</small></span>}
+          {preview ? <img src={preview} alt={t('Selected poster preview')}/> : <span className="drop-hint"><ImagePlus size={26}/><b>{t('Choose an image')}</b><small>{t('or drop it here')}</small></span>}
         </label>
-        {file && <small className="hint">{file.name} · {(file.size / 1048576).toFixed(1)} MB</small>}
+        {file && <small className="hint">{file.name} · {(file.size / 1048576).toFixed(1)} {t('MB')}</small>}
       </fieldset>
       <div className="form-actions">
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="primary-button full" type="submit" disabled={busy}>{busy ? 'Uploading…' : <><ImagePlus size={16}/> Add to the collection</>}</button>
+        <button className="primary-button full" type="submit" disabled={busy}>{busy ? t('Uploading…') : <><ImagePlus size={16}/> {t('Add to the collection')}</>}</button>
       </div>
     </form>
   </Modal>;

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { t, tn } from './i18n';
 import { ChevronRight, Plus, Search } from 'lucide-react';
 import type { Artist, ArtistStatus, ConcertEvent } from './types';
 import { ActionMenu, FilterChips } from './components';
@@ -59,17 +60,17 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
 
   return <section className="page">
     <div className="page-heading">
-      <div><p className="page-kicker">{artists.length} bands</p><h1>The bands</h1></div>
-      <button className="primary-button" onClick={onAdd}><Plus size={16}/> Add band</button>
+      <div><p className="page-kicker">{tn(artists.length, '{n} band', '{n} bands')}</p><h1>{t('The bands')}</h1></div>
+      <button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add band')}</button>
     </div>
-    <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder="Find a band…" aria-label="Search bands" type="search"/></label>
-    <FilterChips label="Filter bands" value={filter} onChange={onFilter} options={[
-      { value: 'all', label: 'All', count: artists.length },
-      { value: 'want', label: 'On the list', count: counts('want') },
-      { value: 'ticketed', label: 'Ticket secured', count: counts('ticketed') },
-      { value: 'attended', label: 'Seen live', count: counts('attended') },
+    <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band…')} aria-label={t('Search bands')} type="search"/></label>
+    <FilterChips label={t('Filter bands')} value={filter} onChange={onFilter} options={[
+      { value: 'all', label: t('All'), count: artists.length },
+      { value: 'want', label: t('On the list'), count: counts('want') },
+      { value: 'ticketed', label: t('Ticket secured'), count: counts('ticketed') },
+      { value: 'attended', label: t('Seen live'), count: counts('attended') },
     ]}/>
-    {showJump && <nav className="jump" aria-label="Jump to letter">
+    {showJump && <nav className="jump" aria-label={t('Jump to letter')}>
       {groups.map(([l]) => <button key={l} onClick={() => document.getElementById(`band-${l}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{l}</button>)}
     </nav>}
     {groups.map(([letter, items]) => <section key={letter} id={`band-${letter}`} className="letter-group">
@@ -79,18 +80,18 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
           const when = whenFor(a);
           return <li className="band" key={a.id}>
             <button className="band-main" onClick={() => onOpen(a)}>
-              <span className="band-name">{a.name}<small>{a.genre || 'Genre not set'}</small></span>
+              <span className="band-name">{a.name}<small>{a.genre ? t(a.genre) : t('Genre not set')}</small></span>
               <span className={`band-status ${a.status}`}>{statusLabel[a.status]}{when && <small>{when}</small>}</span>
               <ChevronRight size={16} className="chev"/>
             </button>
-            <ActionMenu label={`Actions for ${a.name}`} items={[
-              { label: 'Edit', onSelect: () => onEdit(a) },
-              { label: 'Delete', danger: true, onSelect: () => onDelete(a) },
+            <ActionMenu label={t('Actions for {name}', { name: a.name })} items={[
+              { label: t('Edit'), onSelect: () => onEdit(a) },
+              { label: t('Delete'), danger: true, onSelect: () => onDelete(a) },
             ]}/>
           </li>;
         })}
       </ul>
     </section>)}
-    {list.length === 0 && <p className="empty-state">No band matches.</p>}
+    {list.length === 0 && <p className="empty-state">{t('No band matches.')}</p>}
   </section>;
 }

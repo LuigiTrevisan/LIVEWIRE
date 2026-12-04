@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { t } from './i18n';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { AlertTriangle, ChevronDown, MoreVertical, Plus, X } from 'lucide-react';
 import { norm } from './format';
@@ -49,7 +50,7 @@ export function Modal({ title, kicker, onClose, children, wide }:{
   },[]);
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
     <div ref={dialogRef} tabIndex={-1} className={`modal${wide?' modal-wide':''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      <div className="modal-head"><span id={titleId}>{title} · {kicker}</span><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
+      <div className="modal-head"><span id={titleId}>{title} · {kicker}</span><button type="button" className="icon-button" onClick={onClose} aria-label={t('Close')}><X size={18}/></button></div>
       {children}
     </div>
   </div>;
@@ -87,7 +88,7 @@ export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm,
       <h2 id={titleId} className="confirm-title">{title}</h2>
       <p id={messageId} className="confirm-message">{message}</p>
       <div className="confirm-actions">
-        <button ref={cancelRef} type="button" className="ghost-button" onClick={onCancel}>Cancel</button>
+        <button ref={cancelRef} type="button" className="ghost-button" onClick={onCancel}>{t('Cancel')}</button>
         <button type="button" className={danger?'danger-button':'primary-button'} onClick={onConfirm}>{confirmLabel}</button>
       </div>
     </div>
@@ -185,9 +186,9 @@ export function Combobox({ value, onChange, options, placeholder, allowFree, id,
     {open&&<div className="combobox-list" role="listbox" id={listId}>
       {filtered.map((o,i)=><button key={o} id={`${listId}-${i}`} type="button" role="option" aria-selected={o===value} className={`${o===value?'chosen ':''}${i===active?'active':''}`} onMouseEnter={()=>setActive(i)} onClick={()=>select(o)}>{o}</button>)}
       {creatable&&<button id={`${listId}-${filtered.length}`} type="button" role="option" aria-selected={false} className={`combobox-create${active===filtered.length?' active':''}`} onMouseEnter={()=>setActive(filtered.length)} onClick={()=>create(creatable)}>
-        <Plus size={14}/>{createLabel??'Add'} <b>“{creatable}”</b>
+        <Plus size={14}/>{createLabel??t('Add')} <b>“{creatable}”</b>
       </button>}
-      {count===0&&<div className="combobox-empty">{allowFree?'Keep typing to use a new value.':'No match.'}</div>}
+      {count===0&&<div className="combobox-empty">{allowFree?t('Keep typing to use a new value.'):t('No match.')}</div>}
     </div>}
   </div>;
 }
@@ -208,7 +209,7 @@ export function ChipInput({ values, onChange, suggestions, placeholder, label, i
     setDraft('');
   };
   return <div className="chip-input">
-    {values.map(v=><span className={`chip${isNew?.(v)?' new':''}`} key={v}>{v}{isNew?.(v)&&<em>New</em>}<button type="button" aria-label={`Remove ${v}`} onClick={()=>onChange(values.filter(x=>x!==v))}><X size={12}/></button></span>)}
+    {values.map(v=><span className={`chip${isNew?.(v)?' new':''}`} key={v}>{v}{isNew?.(v)&&<em>{t('New')}</em>}<button type="button" aria-label={t('Remove {name}', { name: v })} onClick={()=>onChange(values.filter(x=>x!==v))}><X size={12}/></button></span>)}
     <input
       id={id}
       value={draft}

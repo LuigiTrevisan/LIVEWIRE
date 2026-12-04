@@ -1,16 +1,18 @@
 import type { ArtistStatus, TicketStatus } from './types';
 import { normName } from './status';
+import { localeTag, t, tn } from './i18n';
 
+// Getters, so the text follows the language even though these objects are built once.
 export const statusLabel: Record<ArtistStatus, string> = {
-  want: 'On the list',
-  ticketed: 'Ticket secured',
-  attended: 'Seen live',
+  get want() { return t('On the list'); },
+  get ticketed() { return t('Ticket secured'); },
+  get attended() { return t('Seen live'); },
 };
 
 export const ticketLabel: Record<TicketStatus, string> = {
-  none: 'No ticket yet',
-  purchased: 'Ticket secured',
-  attended: 'Attended',
+  get none() { return t('No ticket yet'); },
+  get purchased() { return t('Ticket secured'); },
+  get attended() { return t('Attended'); },
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -38,27 +40,27 @@ export function daysBetween(iso: string, from: string = today()): number {
 
 export function countdown(iso: string, from: string = today()): string {
   const n = daysBetween(iso, from);
-  if (n === 0) return 'Tonight';
-  if (n === 1) return 'Tomorrow';
-  if (n === -1) return 'Yesterday';
+  if (n === 0) return t('Tonight');
+  if (n === 1) return t('Tomorrow');
+  if (n === -1) return t('Yesterday');
   if (n > 0) {
-    if (n <= 45) return `in ${n} days`;
+    if (n <= 45) return tn(n, 'in {n} day', 'in {n} days');
     const months = Math.round(n / 30.4);
-    return months >= 12 ? `in ${(months / 12).toFixed(months % 12 === 0 ? 0 : 1)} yr` : `in ${months} months`;
+    return months >= 12 ? t('in {n} yr', { n: (months / 12).toFixed(months % 12 === 0 ? 0 : 1) }) : tn(months, 'in {n} month', 'in {n} months');
   }
-  return `${-n} days ago`;
+  return tn(-n, '{n} day ago', '{n} days ago');
 }
 
-export function fmtDate(v?: string | null, fallback = 'Date to confirm'): string {
-  if (!v) return fallback;
-  return new Date(`${v}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+export function fmtDate(v?: string | null, fallback?: string): string {
+  if (!v) return fallback ?? t('Date to confirm');
+  return new Date(`${v}T12:00:00`).toLocaleDateString(localeTag(), { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export function dateParts(v: string): { day: string; month: string; year: string } {
   const d = new Date(`${v}T12:00:00`);
   return {
     day: pad(d.getDate()),
-    month: d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
+    month: d.toLocaleDateString(localeTag(), { month: 'short' }).replace('.', '').toUpperCase(),
     year: String(d.getFullYear()),
   };
 }

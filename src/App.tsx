@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { t, tn } from './i18n';
+import { useLang } from './i18nReact';
+import { LanguageSwitch } from './LanguageSwitch';
 import { Archive, CalendarDays, Disc3, Download, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { EventInput } from './api';
@@ -26,6 +29,7 @@ type ConcertFormState = {
 };
 
 function App() {
+  useLang(); // re-render the whole tree when the language changes
   const [data, setData] = useState<Bootstrap>({ artists: [], events: [] });
   const [tab, setTab] = useState<Tab>('overview');
   const [bandQuery, setBandQuery] = useState('');
@@ -54,7 +58,7 @@ function App() {
       setSelectedArtist(cur => cur ? next.artists.find(a => a.id === cur.id) ?? null : null);
       setSelectedEvent(cur => cur ? next.events.find(e => e.id === cur.id) ?? null : null);
       setError('');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load archive'); }
+    } catch (e) { setError(e instanceof Error ? e.message : t('Could not load archive')); }
     finally { setBusy(false); }
   };
   useEffect(() => { void reload(); }, []);
@@ -80,12 +84,12 @@ function App() {
   const run = async (action: () => Promise<unknown>, successMessage: string) => {
     setSaving(true);
     try { await action(); await reload(); notify(successMessage); return true; }
-    catch (e) { notify(e instanceof Error ? e.message : 'Operation failed'); return false; }
+    catch (e) { notify(e instanceof Error ? e.message : t('Operation failed')); return false; }
     finally { setSaving(false); }
   };
 
   const artistById = (id: string) => data.artists.find(a => a.id === id);
-  const nameOf = (e: ConcertEvent) => artistById(e.artist_id)?.name ?? e.artist_name ?? 'Unknown band';
+  const nameOf = (e: ConcertEvent) => artistById(e.artist_id)?.name ?? e.artist_name ?? t('Unknown band');
   const memoriesFor = (eventId: string) => (data.memories ?? []).filter(m => m.event_id === eventId);
   const attachmentsFor = (eventId: string) => (data.attachments ?? []).filter(a => a.event_id === eventId);
   const posters = useMemo(() => buildPosterItems(data.attachments ?? [], data.events, nameOf), [data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -120,19 +124,19 @@ function App() {
     const editing = artistForm.artist;
     const ok = await run(
       () => editing ? api.updateArtist(editing.id, values) : api.addArtist({ name: values.name, genre: values.genre, status: values.status }),
-      editing ? 'Band updated.' : 'Band added.',
+      editing ? t('Band updated.') : t('Band added.'),
     );
     if (ok) setArtistForm({ open: false, artist: null });
   };
   const deleteArtist = (a: Artist) => {
     const n = data.events.filter(e => e.artist_id === a.id).length;
     setConfirm({
-      title: `Delete ${a.name}?`,
+      title: t('Delete {name}?', { name: a.name }),
       message: n > 0
-        ? `This band has ${n} show${n === 1 ? '' : 's'} in your archive. Deleting the band also deletes ${n === 1 ? 'it' : 'them'} permanently. This cannot be undone.`
-        : 'This band will be removed from your collection permanently. This cannot be undone.',
-      confirmLabel: 'Delete band',
-      action: async () => { setConfirm(null); const ok = await run(() => api.deleteArtist(a.id), `${a.name} deleted.`); if (ok) setSelectedArtist(null); },
+        ? tn(n, 'This band has {n} show in your archive. Deleting the band also deletes it permanently. This cannot be undone.', 'This band has {n} shows in your archive. Deleting the band also deletes them permanently. This cannot be undone.')
+        : t('This band will be removed from your collection permanently. This cannot be undone.'),
+      confirmLabel: t('Delete band'),
+      action: async () => { setConfirm(null); const ok = await run(() => api.deleteArtist(a.id), t('{name} deleted.', { name: a.name })); if (ok) setSelectedArtist(null); },
     });
   };
 
@@ -175,39 +179,39 @@ function App() {
         try { return await (editing ? api.updateEvent(editing.id, body) : api.addEvent(body)); }
         catch (err) { if (createdNow) await reload(); throw err; } // keep the new band so a retry reuses it
       },
-      editing ? 'Show updated.' : 'Show added.',
+      editing ? t('Show updated.') : t('Show added.'),
     );
     if (ok) setConcertForm({ open: false, event: null });
   };
   const deleteEvent = (e: ConcertEvent) => {
     const rest = nightRows(data.events, e.night_id).filter(x => x.id !== e.id);
     setConfirm({
-      title: 'Delete this show?',
-      message: `${nameOf(e)} (${fmtDate(e.event_date)}) will be removed permanently, along with its memories and attachments. ${rest.length ? `The ${rest.length === 1 ? 'other band' : `other ${rest.length} bands`} on this night stay logged. ` : ''}This cannot be undone.`,
-      confirmLabel: 'Delete show',
-      action: async () => { setConfirm(null); const ok = await run(() => api.deleteEvent(e.id), 'Show deleted.'); if (ok) setSelectedEvent(null); },
+      title: t('Delete this show?'),
+      message: t('{show} will be removed permanently, along with its memories and attachments.', { show: `${nameOf(e)} (${fmtDate(e.event_date)})` }) + ' ' + (rest.length ? tn(rest.length, 'The other band on this night stays logged.', 'The other {n} bands on this night stay logged.') + ' ' : '') + t('This cannot be undone.'),
+      confirmLabel: t('Delete show'),
+      action: async () => { setConfirm(null); const ok = await run(() => api.deleteEvent(e.id), t('Show deleted.')); if (ok) setSelectedEvent(null); },
     });
   };
   const deleteNight = (night: ConcertEvent[]) => {
     setConfirm({
-      title: 'Delete this whole night?',
-      message: `${night.map(nameOf).join(', ')} (${fmtDate(night[0]?.event_date)}) will be removed permanently, with their memories and attachments. Bands that only came in through this night go back to where they were. This cannot be undone.`,
-      confirmLabel: `Delete ${night.length} shows`,
-      action: async () => { setConfirm(null); const ok = await run(() => api.deleteEvent(night[0].id, true), 'Night deleted.'); if (ok) setSelectedEvent(null); },
+      title: t('Delete this whole night?'),
+      message: t('{show} will be removed permanently, with their memories and attachments. Bands that only came in through this night go back to where they were. This cannot be undone.', { show: `${night.map(nameOf).join(', ')} (${fmtDate(night[0]?.event_date)})` }),
+      confirmLabel: t('Delete {n} shows', { n: night.length }),
+      action: async () => { setConfirm(null); const ok = await run(() => api.deleteEvent(night[0].id, true), t('Night deleted.')); if (ok) setSelectedEvent(null); },
     });
   };
   const markNightAttended = async (night: ConcertEvent[]) => {
-    await run(async () => { for (const e of night) if (e.ticket_status !== 'attended') await api.updateEvent(e.id, { ticket_status: 'attended' }); }, 'Night marked as attended.');
+    await run(async () => { for (const e of night) if (e.ticket_status !== 'attended') await api.updateEvent(e.id, { ticket_status: 'attended' }); }, t('Night marked as attended.'));
   };
-  const markAttended = async (e: ConcertEvent) => { await run(() => api.updateEvent(e.id, { ticket_status: 'attended' }), `${nameOf(e)} marked as attended.`); };
+  const markAttended = async (e: ConcertEvent) => { await run(() => api.updateEvent(e.id, { ticket_status: 'attended' }), t('{name} marked as attended.', { name: nameOf(e) })); };
   const openLog = (patch: Partial<ConcertFormState> = {}) => { setMobileArchiveOpen(false); setConcertForm({ open: true, event: null, ...patch }); };
 
   /* ---------- memories + attachments ---------- */
-  const addMemory = async (note: string) => { if (!selectedEvent) throw new Error('No show selected.'); const ok = await run(() => api.addMemory(selectedEvent.id, note), 'Memory added.'); if (!ok) throw new Error('Memory was not saved.'); };
-  const editMemory = async (id: string, note: string) => { const ok = await run(() => api.updateMemory(id, note), 'Memory updated.'); if (!ok) throw new Error('Memory was not saved.'); };
-  const deleteMemory = async (id: string) => { await run(() => api.deleteMemory(id), 'Memory deleted.'); };
-  const uploadAttachment = async (file: File) => { if (!selectedEvent) throw new Error('No show selected.'); const ok = await run(() => api.addAttachment(selectedEvent.id, file), 'File attached.'); if (!ok) throw new Error('File was not attached.'); };
-  const deleteAttachment = async (id: string) => { await run(() => api.deleteAttachment(id), 'Attachment removed.'); };
+  const addMemory = async (note: string) => { if (!selectedEvent) throw new Error(t('No show selected.')); const ok = await run(() => api.addMemory(selectedEvent.id, note), t('Memory added.')); if (!ok) throw new Error(t('Memory was not saved.')); };
+  const editMemory = async (id: string, note: string) => { const ok = await run(() => api.updateMemory(id, note), t('Memory updated.')); if (!ok) throw new Error(t('Memory was not saved.')); };
+  const deleteMemory = async (id: string) => { await run(() => api.deleteMemory(id), t('Memory deleted.')); };
+  const uploadAttachment = async (file: File) => { if (!selectedEvent) throw new Error(t('No show selected.')); const ok = await run(() => api.addAttachment(selectedEvent.id, file), t('File attached.')); if (!ok) throw new Error(t('File was not attached.')); };
+  const deleteAttachment = async (id: string) => { await run(() => api.deleteAttachment(id), t('Attachment removed.')); };
   const uploadPoster = async (eventId: string, file: File) => {
     setSaving(true);
     try {
@@ -215,11 +219,11 @@ function App() {
       await api.addPoster(eventId, file, prepared);
       await reload();
       setPosterForm({ open: false });
-      notify('Poster added to the collection.');
+      notify(t('Poster added to the collection.'));
     } finally { setSaving(false); }
   };
   const askRemovePoster = (att: { id: string; filename: string }) => setConfirm({
-    title: 'Remove this poster?', message: `${att.filename} will be permanently deleted, including the full-quality original. This cannot be undone.`, confirmLabel: 'Remove poster',
+    title: t('Remove this poster?'), message: t('{name} will be permanently deleted, including the full-quality original. This cannot be undone.', { name: att.filename }), confirmLabel: t('Remove poster'),
     action: async () => { setConfirm(null); await deleteAttachment(att.id); },
   });
 
@@ -236,17 +240,17 @@ function App() {
       const archive = await api.exportArchive();
       if (!withFiles) {
         download(new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' }), `livewire-archive-${today()}.json`);
-        notify('Archive exported. Uploaded files are not in this file; use "Export with files" for those.');
+        notify(t('Archive exported. Uploaded files are not in this file; use "Export with files" for those.'));
         return;
       }
       const files = data.attachments ?? [];
       const bytes = files.reduce((n, f) => n + f.size, 0);
-      if (bytes > 600 * 1024 * 1024) throw new Error(`Your files add up to ${Math.round(bytes / 1048576)} MB, too much to zip in the browser. Export the data on its own instead.`);
+      if (bytes > 600 * 1024 * 1024) throw new Error(t('Your files add up to {mb} MB, too much to zip in the browser. Export the data on its own instead.', { mb: Math.round(bytes / 1048576) }));
       setSaving(true);
       const { blob, missing } = await buildArchiveZip(archive, files, (f, v) => api.attachmentBlob(f, v));
       download(blob, `livewire-backup-${today()}.zip`);
-      notify(missing ? `Backup saved, but ${missing} file${missing === 1 ? '' : 's'} could not be read.` : `Backup saved with ${files.length} file${files.length === 1 ? '' : 's'}.`);
-    } catch (e) { notify(e instanceof Error ? e.message : 'Export failed'); }
+      notify(missing ? tn(missing, 'Backup saved, but {n} file could not be read.', 'Backup saved, but {n} files could not be read.') : tn(files.length, 'Backup saved with {n} file.', 'Backup saved with {n} files.'));
+    } catch (e) { notify(e instanceof Error ? e.message : t('Export failed')); }
     finally { setSaving(false); }
   };
 
@@ -256,14 +260,14 @@ function App() {
       const zip = isZip ? await readArchiveZip(file) : null;
       const parsed = zip ? zip.archive : JSON.parse(await file.text()) as ArchiveExport;
       if (parsed.format !== 'livewire-archive' || parsed.version !== 1 || !Array.isArray(parsed.artists) || !Array.isArray(parsed.events)) {
-        throw new Error('This is not a valid LIVEWIRE archive file.');
+        throw new Error(t('This is not a valid LIVEWIRE archive file.'));
       }
       setConfirm({
-        title: 'Import archive?',
+        title: t('Import archive?'),
         message: zip
-          ? 'Existing records will be kept. Matching bands will be reused, and files from the backup are added to their shows unless the show already has them.'
-          : 'Existing records will be kept. Matching bands will be reused and imported shows will be linked to them. A .json backup does not contain uploaded files; use a .zip backup for those.',
-        confirmLabel: 'Import archive',
+          ? t('Existing records will be kept. Matching bands will be reused, and files from the backup are added to their shows unless the show already has them.')
+          : t('Existing records will be kept. Matching bands will be reused and imported shows will be linked to them. A .json backup does not contain uploaded files; use a .zip backup for those.'),
+        confirmLabel: t('Import archive'),
         action: async () => {
           setConfirm(null);
           setSaving(true);
@@ -280,49 +284,52 @@ function App() {
               }
             }
             await reload();
-            notify(`Imported ${result.artists} bands, ${result.events} shows and ${result.memories} memories${zip ? `, ${restored} files` : ''}. ${result.skipped} records skipped.`);
-          } catch (e) { notify(e instanceof Error ? e.message : 'Import failed'); }
+            notify(zip ? t('Imported {bands} bands, {shows} shows, {memories} memories and {files} files. {skipped} records skipped.', { bands: result.artists, shows: result.events, memories: result.memories, files: restored, skipped: result.skipped }) : t('Imported {bands} bands, {shows} shows and {memories} memories. {skipped} records skipped.', { bands: result.artists, shows: result.events, memories: result.memories, skipped: result.skipped }));
+          } catch (e) { notify(e instanceof Error ? e.message : t('Import failed')); }
           finally { setSaving(false); }
         },
       });
-    } catch (e) { notify(e instanceof Error ? e.message : 'Could not read archive file'); }
+    } catch (e) { notify(e instanceof Error ? e.message : t('Could not read archive file')); }
   };
 
   /** Export and import buttons, shared by the sidebar and the mobile Archive menu. */
   const archiveButtons = (afterClick: () => void = () => undefined) => <>
-    <button className="export-button" onClick={() => { afterClick(); void exportArchive(false); }}><Download size={14}/> Export data</button>
-    <button className="export-button" onClick={() => { afterClick(); void exportArchive(true); }}><Download size={14}/> Export with files</button>
+    <button className="export-button" onClick={() => { afterClick(); void exportArchive(false); }}><Download size={14}/> {t('Export data')}</button>
+    <button className="export-button" onClick={() => { afterClick(); void exportArchive(true); }}><Download size={14}/> {t('Export with files')}</button>
     <label className="export-button">
-      <Upload size={14}/> Import backup
+      <Upload size={14}/> {t('Import backup')}
       <input type="file" accept="application/json,.json,application/zip,.zip" hidden onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; afterClick(); if (file) void importArchiveFile(file); }}/>
     </label>
   </>;
 
-  const title = tab === 'overview' ? 'The wall' : tab === 'artists' ? 'The bands' : tab === 'posters' ? 'The posters' : 'The shows';
+  const title = tab === 'overview' ? t('The wall') : tab === 'artists' ? t('The bands') : tab === 'posters' ? t('The posters') : t('The shows');
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <a className="brand" href="#" onClick={e => { e.preventDefault(); setTab('overview'); }}><span className="brand-name">LIVE<span>WIRE</span></span></a>
-      <button className="primary-button full side-log" onClick={() => openLog()} ><Plus size={16}/> Log a show</button>
-      <nav className="side-nav" aria-label="Main navigation">
-        <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={16}/>The wall</button>
-        <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={16}/>The bands<span className="nav-count">{data.artists.length}</span></button>
-        <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={16}/>The shows<span className="nav-count">{data.events.length}</span></button>
-        <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={16}/>The posters<span className="nav-count">{posters.length}</span></button>
+      <a className="brand" href="#" onClick={e => { e.preventDefault(); setTab('overview'); }}><span className="brand-name">{t('LIVE')}<span>{t('WIRE')}</span></span></a>
+      <button className="primary-button full side-log" onClick={() => openLog()} ><Plus size={16}/> {t('Log a show')}</button>
+      <nav className="side-nav" aria-label={t('Main navigation')}>
+        <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={16}/>{t('The wall')}</button>
+        <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={16}/>{t('The bands')}<span className="nav-count">{data.artists.length}</span></button>
+        <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={16}/>{t('The shows')}<span className="nav-count">{data.events.length}</span></button>
+        <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={16}/>{t('The posters')}<span className="nav-count">{posters.length}</span></button>
       </nav>
       <div className="sidebar-bottom">{archiveButtons()}</div>
     </aside>
 
     <main className="main">
       <header className="topbar">
-        <div className="breadcrumb">LIVEWIRE<span className="sep">//</span><span className="crumb">{title.toUpperCase()}</span></div>
+        <div className="breadcrumb">{t('LIVEWIRE')}<span className="sep">//</span><span className="crumb">{title.toUpperCase()}</span></div>
+        <div className="topbar-right">
         {nextShow?.event_date && <button className="next-chip" onClick={() => { setShowFilter('upcoming'); setTab('events'); }}>
-          <span className="pulse" aria-hidden="true"/>Next: {nameOf(nextShow)} <b>{countdown(nextShow.event_date)}</b>
+          <span className="pulse" aria-hidden="true"/>{t('Next:')} {nameOf(nextShow)} <b>{countdown(nextShow.event_date)}</b>
         </button>}
+        <LanguageSwitch/>
+        </div>
       </header>
-      {data.offline && <div className="offline-banner" role="status">Offline. This is your last saved copy, so changes are paused until you have a signal.<button onClick={() => void reload()}>Try again</button></div>}
-      {error && <div className="error-banner" role="alert">{error}<button onClick={() => void reload()}>Retry</button></div>}
-      {busy && data.artists.length === 0 ? <div className="loading">Tuning the archive…</div> : <>
+      {data.offline && <div className="offline-banner" role="status">{t('Offline. This is your last saved copy, so changes are paused until you have a signal.')}<button onClick={() => void reload()}>{t('Try again')}</button></div>}
+      {error && <div className="error-banner" role="alert">{error}<button onClick={() => void reload()}>{t('Retry')}</button></div>}
+      {busy && data.artists.length === 0 ? <div className="loading">{t('Tuning the archive…')}</div> : <>
         {tab === 'overview' && <Wall
           artists={data.artists} events={data.events}
           onOpenEvent={setSelectedEvent} onOpenArtist={setSelectedArtist}
@@ -350,16 +357,16 @@ function App() {
       </>}
     </main>
 
-    {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label="Archive actions">
-      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> The posters ({posters.length})</button>
+    {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label={t('Archive actions')}>
+      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> {t('The posters')} ({posters.length})</button>
       {archiveButtons(() => setMobileArchiveOpen(false))}
     </div>}
-    <nav className="mobile-nav" aria-label="Mobile navigation">
-      <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>Wall</span></button>
-      <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={20}/><span>Bands</span></button>
-      <button className="log" onClick={() => openLog()} aria-label="Log a show"><span className="log-mark"><Plus size={22}/></span></button>
-      <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={20}/><span>Shows</span></button>
-      <button onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-label="Archive actions"><Archive size={20}/><span>Archive</span></button>
+    <nav className="mobile-nav" aria-label={t('Mobile navigation')}>
+      <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>{t('Wall')}</span></button>
+      <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={20}/><span>{t('Bands')}</span></button>
+      <button className="log" onClick={() => openLog()} aria-label={t('Log a show')}><span className="log-mark"><Plus size={22}/></span></button>
+      <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={20}/><span>{t('Shows')}</span></button>
+      <button onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-label={t('Archive actions')}><Archive size={20}/><span>{t('Archive')}</span></button>
     </nav>
 
     {selectedArtist && <ArtistDetailModal

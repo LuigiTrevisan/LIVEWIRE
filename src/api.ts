@@ -1,4 +1,5 @@
 import type { ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, ImportResult, Memory } from './types';
+import { t } from './i18n';
 import { seedArtists, seedEvents } from './seed';
 import { clampRating, clampPriority, normName, planStatusSync, renameInLineup, resolveLineup } from './status';
 import type { Snapshot } from './status';
@@ -39,15 +40,17 @@ function readLocal():LocalData {
 }
 function writeLocal(data:LocalData){localStorage.setItem(KEY,JSON.stringify(data));}
 
-const OFFLINE_MESSAGE='You are offline. Changes need a connection.';
+const offlineMessage=()=>t('You are offline. Changes need a connection.');
 
 async function request<T>(path:string,init?:RequestInit):Promise<T>{
   let r:Response;
   try{ r=await fetch(path,{...init,headers:{'content-type':'application/json',...(init?.headers??{})}}); }
-  catch{ throw new Error(OFFLINE_MESSAGE); }
+  catch{ throw new Error(offlineMessage()); }
   if(!r.ok){
     const e=await r.json().catch(()=>({error:r.statusText}));
-    throw new Error((e as {error?:string}).error??'Request failed');
+    const raw=(e as {error?:string}).error;
+    const named=raw&&/^An artist named “(.+)” already exists\.$/.exec(raw);
+    throw new Error(named?t('An artist named “{name}” already exists.',{name:named[1]}):raw?t(raw):t('Request failed'));
   }
   return r.json() as Promise<T>;
 }
@@ -73,10 +76,12 @@ export const api={
     return {artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments};
   }
   let r:Response;
-  try{ r=await fetch('/api/bootstrap'); }catch{ throw new Error('Could not reach the server, and there is no saved copy on this device yet.'); }
+  try{ r=await fetch('/api/bootstrap'); }catch{ throw new Error(t('Could not reach the server, and there is no saved copy on this device yet.')); }
   if(!r.ok){
     const e=await r.json().catch(()=>({error:r.statusText}));
-    throw new Error((e as {error?:string}).error??'Request failed');
+    const raw=(e as {error?:string}).error;
+    const named=raw&&/^An artist named “(.+)” already exists\.$/.exec(raw);
+    throw new Error(named?t('An artist named “{name}” already exists.',{name:named[1]}):raw?t(raw):t('Request failed'));
   }
   const data=await r.json() as Bootstrap;
   // The service worker answers with its last saved copy when there is no signal.
@@ -88,8 +93,8 @@ export const api={
   if(local()){
     const d=readLocal();
     const name=input.name.trim();
-    if(!name) throw new Error('Artist name is required.');
-    if(d.artists.some(a=>a.name.toLowerCase()===name.toLowerCase())) throw new Error(`An artist named “${name}” already exists.`);
+    if(!name) throw new Error(t('Artist name is required.'));
+    if(d.artists.some(a=>a.name.toLowerCase()===name.toLowerCase())) throw new Error(t('An artist named “{name}” already exists.', { name }));
     const a:Artist={...input,name,id:crypto.randomUUID(),priority:clampPriority(3),notes:null,status_source:input.status==='want'?'derived':'manual'};
     d.artists.push(a);writeLocal(d);return a;
   }
@@ -99,11 +104,11 @@ export const api={
   if(local()){
     const d=readLocal();
     const existing=d.artists.find(a=>a.id===id);
-    if(!existing) throw new Error('Artist not found.');
+    if(!existing) throw new Error(t('Artist not found.'));
     if(patch.name!==undefined){
       const name=patch.name.trim();
-      if(!name) throw new Error('Artist name cannot be empty.');
-      if(d.artists.some(a=>a.id!==id&&a.name.toLowerCase()===name.toLowerCase())) throw new Error(`An artist named “${name}” already exists.`);
+      if(!name) throw new Error(t('Artist name cannot be empty.'));
+      if(d.artists.some(a=>a.id!==id&&a.name.toLowerCase()===name.toLowerCase())) throw new Error(t('An artist named “{name}” already exists.', { name }));
       patch={...patch,name};
     }
     const updated:Artist={...existing,...patch};
@@ -119,7 +124,7 @@ export const api={
  async deleteArtist(id:string):Promise<{deleted_events:number}>{
   if(local()){
     const d=readLocal();
-    if(!d.artists.some(a=>a.id===id)) throw new Error('Artist not found.');
+    if(!d.artists.some(a=>a.id===id)) throw new Error(t('Artist not found.'));
     const deleted=d.events.filter(e=>e.artist_id===id).length;
     const removedEventIds=new Set(d.events.filter(e=>e.artist_id===id).map(e=>e.id));
     const before=snapshotOf(d);
@@ -137,7 +142,7 @@ export const api={
  async addEvent(input:EventInput&{artist_id:string}):Promise<ConcertEvent>{
   if(local()){
     const d=readLocal();
-    if(!d.artists.some(a=>a.id===input.artist_id)) throw new Error('Artist not found.');
+    if(!d.artists.some(a=>a.id===input.artist_id)) throw new Error(t('Artist not found.'));
     const before=snapshotOf(d);
     const {lineup,lineup_genres,show_type,night_id,...fields}=input;
     const {plan,eventId}=planNightSave({artists:d.artists,events:d.events,keep:keepSet(d),targetId:null,joinNightId:night_id??null,fields,bill:lineup??[],genres:lineup_genres,type:show_type??'support',newId:()=>crypto.randomUUID()});
@@ -153,8 +158,8 @@ export const api={
   if(local()){
     const d=readLocal();
     const existing=d.events.find(e=>e.id===id);
-    if(!existing) throw new Error('Concert not found.');
-    if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error('Artist not found.');
+    if(!existing) throw new Error(t('Concert not found.'));
+    if(patch.artist_id!==undefined&&!d.artists.some(a=>a.id===patch.artist_id)) throw new Error(t('Artist not found.'));
     const before=snapshotOf(d);
     const {lineup,lineup_genres,show_type,night_id:_night,...fields}=patch;
     void _night;
@@ -175,7 +180,7 @@ export const api={
  async deleteEvent(id:string,wholeNight=false):Promise<void>{
   if(local()){
     const d=readLocal();
-    if(!d.events.some(e=>e.id===id)) throw new Error('Concert not found.');
+    if(!d.events.some(e=>e.id===id)) throw new Error(t('Concert not found.'));
     const before=snapshotOf(d);
     const gone=new Set(wholeNight?nightIdsOf(d.events,id):[id]);
     d.events=d.events.filter(e=>!gone.has(e.id));
@@ -192,9 +197,9 @@ export const api={
  async addMemory(eventId:string,note:string):Promise<Memory>{
   if(local()){
     const d=readLocal();
-    if(!d.events.some(e=>e.id===eventId)) throw new Error('Concert not found.');
+    if(!d.events.some(e=>e.id===eventId)) throw new Error(t('Concert not found.'));
     const trimmed=note.trim();
-    if(!trimmed) throw new Error('Memory note is required.');
+    if(!trimmed) throw new Error(t('Memory note is required.'));
     const m:Memory={id:crypto.randomUUID(),event_id:eventId,note:trimmed,created_at:new Date().toISOString()};
     d.memories.unshift(m);writeLocal(d);return m;
   }
@@ -203,9 +208,9 @@ export const api={
  async updateMemory(id:string,note:string):Promise<void>{
   if(local()){
     const d=readLocal();
-    if(!d.memories.some(m=>m.id===id)) throw new Error('Memory not found.');
+    if(!d.memories.some(m=>m.id===id)) throw new Error(t('Memory not found.'));
     const trimmed=note.trim();
-    if(!trimmed) throw new Error('Memory note is required.');
+    if(!trimmed) throw new Error(t('Memory note is required.'));
     d.memories=d.memories.map(m=>m.id===id?{...m,note:trimmed}:m);
     writeLocal(d);return;
   }
@@ -214,7 +219,7 @@ export const api={
  async deleteMemory(id:string):Promise<void>{
   if(local()){
     const d=readLocal();
-    if(!d.memories.some(m=>m.id===id)) throw new Error('Memory not found.');
+    if(!d.memories.some(m=>m.id===id)) throw new Error(t('Memory not found.'));
     d.memories=d.memories.filter(m=>m.id!==id);
     writeLocal(d);return;
   }
@@ -225,22 +230,22 @@ export const api={
  async addAttachment(eventId:string,file:File):Promise<Attachment>{
   if(local()){
     const d=readLocal();
-    if(!d.events.some(e=>e.id===eventId)) throw new Error('Concert not found.');
-    if(file.size>12*1024*1024) throw new Error('Maximum file size is 12 MB.');
-    if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)) throw new Error('Only JPG, PNG, WebP or PDF files are supported.');
+    if(!d.events.some(e=>e.id===eventId)) throw new Error(t('Concert not found.'));
+    if(file.size>12*1024*1024) throw new Error(t('Maximum file size is 12 MB.'));
+    if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)) throw new Error(t('Only JPG, PNG, WebP or PDF files are supported.'));
     const a:Attachment={id:crypto.randomUUID(),event_id:eventId,key:`local-${crypto.randomUUID()}`,filename:file.name,content_type:file.type,size:file.size,created_at:new Date().toISOString()};
     d.attachments.unshift(a);writeLocal(d);return a;
   }
   const form=new FormData();form.append('file',file);
   const r=await fetch(`/api/events/${eventId}/attachments`,{method:'POST',body:form});
-  if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error((e as {error?:string}).error??'Upload failed');}
+  if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error((e as {error?:string}).error??t('Upload failed'));}
   return r.json() as Promise<Attachment>;
  },
  /** A poster or banner for the collection: the original is kept as-is, with a small preview for the grid. */
  async addPoster(eventId:string,file:File,prepared:PreparedImage):Promise<Attachment>{
   if(local()){
     const d=readLocal();
-    if(!d.events.some(e=>e.id===eventId)) throw new Error('Concert not found.');
+    if(!d.events.some(e=>e.id===eventId)) throw new Error(t('Concert not found.'));
     const a:Attachment={id:crypto.randomUUID(),event_id:eventId,kind:'poster',width:prepared.width,height:prepared.height,key:`local-${crypto.randomUUID()}`,filename:file.name,content_type:file.type,size:file.size,created_at:new Date().toISOString()};
     await putBlob(`${a.id}:full`,file);
     await putBlob(`${a.id}:thumb`,prepared.thumb);
@@ -251,14 +256,14 @@ export const api={
   form.append('width',String(prepared.width));form.append('height',String(prepared.height));
   form.append('thumb',new File([prepared.thumb],'thumb.webp',{type:prepared.thumb.type||'image/webp'}));
   let r:Response;
-  try{ r=await fetch(`/api/events/${eventId}/attachments`,{method:'POST',body:form}); }catch{ throw new Error(OFFLINE_MESSAGE); }
-  if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error((e as {error?:string}).error??'Upload failed');}
+  try{ r=await fetch(`/api/events/${eventId}/attachments`,{method:'POST',body:form}); }catch{ throw new Error(offlineMessage()); }
+  if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error((e as {error?:string}).error??t('Upload failed'));}
   return r.json() as Promise<Attachment>;
  },
  async deleteAttachment(id:string):Promise<void>{
   if(local()){
     const d=readLocal();
-    if(!d.attachments.some(a=>a.id===id)) throw new Error('Attachment not found.');
+    if(!d.attachments.some(a=>a.id===id)) throw new Error(t('Attachment not found.'));
     dropLocalBlobs(d.attachments.filter(a=>a.id===id));
     d.attachments=d.attachments.filter(a=>a.id!==id);
     writeLocal(d);return;
@@ -304,8 +309,8 @@ export const api={
   return request('/api/export');
  },
  async importArchive(data:ArchiveExport):Promise<ImportResult>{
-  if(data.format!=='livewire-archive'||data.version!==1) throw new Error('Not a LIVEWIRE archive file.');
-  if(!Array.isArray(data.artists)||!Array.isArray(data.events)) throw new Error('Archive file is missing artists or concerts.');
+  if(data.format!=='livewire-archive'||data.version!==1) throw new Error(t('Not a LIVEWIRE archive file.'));
+  if(!Array.isArray(data.artists)||!Array.isArray(data.events)) throw new Error(t('Archive file is missing artists or concerts.'));
   if(local()){
     const d=readLocal();
     const artistMap=new Map<string,string>();

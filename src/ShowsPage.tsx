@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { t, tn } from './i18n';
 import { Check, ChevronRight, Plus, Search } from 'lucide-react';
 import type { Artist, ConcertEvent } from './types';
 import { ActionMenu, FilterChips } from './components';
@@ -13,7 +14,7 @@ export type EventFilter = 'all' | 'upcoming' | 'past' | 'attended' | 'none';
 const where = place;
 
 function DateBlock({ date }: { date?: string | null }) {
-  if (!date) return <span className="date-block tbd"><b>TBD</b><small>date</small></span>;
+  if (!date) return <span className="date-block tbd"><b>{t('TBD')}</b><small>{t('date')}</small></span>;
   const p = dateParts(date);
   return <span className="date-block"><b>{p.day}</b><small>{p.month}</small><small>{p.year}</small></span>;
 }
@@ -33,7 +34,7 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
   onMarkNightAttended: (night: ConcertEvent[]) => void;
 }) {
   const now = today();
-  const nameOf = (e: ConcertEvent) => artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name ?? 'Unknown band';
+  const nameOf = (e: ConcertEvent) => artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name ?? t('Unknown band');
 
   const visible = useMemo(() => {
     const q = norm(query);
@@ -67,24 +68,24 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
   }, [events, now]);
 
   const menu = (e: ConcertEvent, multi = false): ActionMenuItem[] => [
-    ...(e.ticket_status !== 'attended' ? [{ label: 'Mark attended', onSelect: () => onMarkAttended(e) }] : []),
-    { label: 'Edit', onSelect: () => onEdit(e) },
-    ...(e.night_id ? [{ label: 'Add another band to this night', onSelect: () => onAddToNight(e) }] : []),
-    { label: multi ? 'Delete this band’s show' : 'Delete', danger: true, onSelect: () => onDelete(e) },
+    ...(e.ticket_status !== 'attended' ? [{ label: t('Mark attended'), onSelect: () => onMarkAttended(e) }] : []),
+    { label: t('Edit'), onSelect: () => onEdit(e) },
+    ...(e.night_id ? [{ label: t('Add another band to this night'), onSelect: () => onAddToNight(e) }] : []),
+    { label: multi ? t('Delete this band’s show') : t('Delete'), danger: true, onSelect: () => onDelete(e) },
   ];
 
   const statusLine = (e: ConcertEvent) => {
-    if (e.ticket_status === 'attended') return <span className="status attended">Attended{e.rating != null ? <i> · {e.rating}/10</i> : null}</span>;
-    if (needsAttendanceCheck(e, now)) return <span className="status">Ticket · date passed</span>;
-    if (e.ticket_status === 'purchased') return <span className="status ticketed">Ticket secured{e.event_date && e.event_date >= now ? <i> · {countdown(e.event_date, now)}</i> : null}</span>;
+    if (e.ticket_status === 'attended') return <span className="status attended">{t('Attended')}{e.rating != null ? <i> · {e.rating}/10</i> : null}</span>;
+    if (needsAttendanceCheck(e, now)) return <span className="status">{t('Ticket · date passed')}</span>;
+    if (e.ticket_status === 'purchased') return <span className="status ticketed">{t('Ticket secured')}{e.event_date && e.event_date >= now ? <i> · {countdown(e.event_date, now)}</i> : null}</span>;
     return <span className="status">{ticketLabel.none}</span>;
   };
 
-  const withLine = (names: string[]) => names.length > 0 && <span className="show-with">With {names.join(', ')}</span>;
+  const withLine = (names: string[]) => names.length > 0 && <span className="show-with">{t('With')} {names.join(', ')}</span>;
 
   const prompt = (e: ConcertEvent) => needsAttendanceCheck(e, now) && <div className="show-prompt">
-    <span>This date has passed. Did you go?</span>
-    <button className="ghost-button" onClick={() => onMarkAttended(e)}><Check size={14}/> Mark attended</button>
+    <span>{t('This date has passed. Did you go?')}</span>
+    <button className="ghost-button" onClick={() => onMarkAttended(e)}><Check size={14}/> {t('Mark attended')}</button>
   </div>;
 
   const renderNight = (n: Night) => {
@@ -96,12 +97,12 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
           <span className="show-info">
             <strong>{nameOf(e)}</strong>
             {withLine(billWith([e], nameOf))}
-            <span className="show-where">{[e.event_name, where(e)].filter(Boolean).join(' · ') || 'Details not recorded'}</span>
+            <span className="show-where">{[e.event_name, where(e)].filter(Boolean).join(' · ') || t('Details not recorded')}</span>
             {statusLine(e)}
           </span>
           <ChevronRight size={16} className="chev"/>
         </button>
-        <ActionMenu label={`Actions for ${nameOf(e)}`} items={menu(e)}/>
+        <ActionMenu label={t('Actions for {name}', { name: nameOf(e) })} items={menu(e)}/>
         {prompt(e)}
       </li>;
     }
@@ -113,11 +114,11 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
         <span className="show-info">
           <strong className="night-title">{head.event_name || head.venue}</strong>
           <span className="show-where">{place({ venue: head.event_name ? head.venue : null, city: head.city, state: head.state })}</span>
-          <span className="night-type">{SHOW_TYPES.find(t => t.value === showTypeOf(n.events))?.label} · {n.events.length} bands</span>
+          <span className="night-type">{SHOW_TYPES.find(x => x.value === showTypeOf(n.events))?.label} · {tn(n.events.length, '{n} band', '{n} bands')}</span>
         </span>
-        <ActionMenu label={`Actions for the night at ${head.event_name || head.venue || 'this venue'}`} items={[
-          ...(n.events.some(x => x.ticket_status !== 'attended') ? [{ label: 'Mark whole night attended', onSelect: () => onMarkNightAttended(n.events) }] : []),
-          { label: 'Delete whole night', danger: true, onSelect: () => onDeleteNight(n.events) },
+        <ActionMenu label={t('Actions for the night at {where}', { where: head.event_name || head.venue || t('this venue') })} items={[
+          ...(n.events.some(x => x.ticket_status !== 'attended') ? [{ label: t('Mark whole night attended'), onSelect: () => onMarkNightAttended(n.events) }] : []),
+          { label: t('Delete whole night'), danger: true, onSelect: () => onDeleteNight(n.events) },
         ]}/>
       </div>
       <ul className="night-acts">
@@ -126,7 +127,7 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
             <span className="show-info"><strong>{nameOf(e)}</strong>{e.role && <span className="role-tag">{ROLE_LABEL[e.role]}</span>}{withLine(billWith([e], nameOf).filter(name => !actKeys.has(norm(name))))}{statusLine(e)}</span>
             <ChevronRight size={16} className="chev"/>
           </button>
-          <ActionMenu label={`Actions for ${nameOf(e)}`} items={menu(e, true)}/>
+          <ActionMenu label={t('Actions for {name}', { name: nameOf(e) })} items={menu(e, true)}/>
           {prompt(e)}
         </li>)}
       </ul>
@@ -140,20 +141,20 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
 
   return <section className="page">
     <div className="page-heading">
-      <div><p className="page-kicker">{events.length} {events.length === 1 ? 'show' : 'shows'} logged</p><h1>The shows</h1></div>
-      <button className="primary-button" onClick={onLog}><Plus size={16}/> Log a show</button>
+      <div><p className="page-kicker">{tn(events.length, '{n} show logged', '{n} shows logged')}</p><h1>{t('The shows')}</h1></div>
+      <button className="primary-button" onClick={onLog}><Plus size={16}/> {t('Log a show')}</button>
     </div>
-    <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder="Search band, tour, venue, city…" aria-label="Search shows" type="search"/></label>
-    <FilterChips label="Filter shows" value={filter} onChange={onFilter} options={[
-      { value: 'all', label: 'All', count: counts.all },
-      { value: 'upcoming', label: 'Upcoming', count: counts.upcoming },
-      { value: 'past', label: 'Past', count: counts.past },
-      { value: 'attended', label: 'Attended', count: counts.attended },
-      { value: 'none', label: 'No ticket', count: counts.none },
+    <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Search band, tour, venue, city…')} aria-label={t('Search shows')} type="search"/></label>
+    <FilterChips label={t('Filter shows')} value={filter} onChange={onFilter} options={[
+      { value: 'all', label: t('All'), count: counts.all },
+      { value: 'upcoming', label: t('Upcoming'), count: counts.upcoming },
+      { value: 'past', label: t('Past'), count: counts.past },
+      { value: 'attended', label: t('Attended'), count: counts.attended },
+      { value: 'none', label: t('No ticket'), count: counts.none },
     ]}/>
     {block('Upcoming', sections.upcoming)}
-    {block('Date to confirm', sections.tbd)}
+    {block(t('Date to confirm'), sections.tbd)}
     {block('History', sections.past)}
-    {visible.length === 0 && <p className="empty-state">{events.length === 0 ? 'No shows in the log yet.' : 'No shows match.'}</p>}
+    {visible.length === 0 && <p className="empty-state">{events.length === 0 ? t('No shows in the log yet.') : t('No shows match.')}</p>}
   </section>;
 }

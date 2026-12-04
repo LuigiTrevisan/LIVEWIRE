@@ -535,3 +535,23 @@ a.attachment-name:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   .poster-card, .poster-mini, .poster-frame, .poster-frame img, .lightbox, .lightbox-full { transition: none; animation: none; }
 }
+
+/* ---------- Language switch ---------- */
+.topbar-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.lang-switch { position: relative; flex: none; }
+.lang-button { min-height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px 0 9px; border: 1px solid var(--edge); background: var(--panel); color: var(--bone-dim); cursor: pointer; transition: border-color .15s, color .15s; }
+.lang-button:hover, .lang-button[aria-expanded='true'] { border-color: var(--bone); color: var(--bone); }
+.lang-code { font: 600 11px/1 var(--mono); letter-spacing: .1em; }
+.flag { display: block; flex: none; filter: drop-shadow(0 1px 2px #0008); }
+.lang-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 12; min-width: 190px; padding: 6px; border: 1px solid var(--edge); background: var(--panel-raised); box-shadow: 0 16px 36px -12px #000; display: grid; gap: 2px; animation: poster-in .12s ease both; }
+.lang-menu button { min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border: 0; background: transparent; color: var(--bone); text-align: left; font: 500 14px/1 'Space Grotesk', sans-serif; cursor: pointer; }
+.lang-menu button span { flex: 1; }
+.lang-menu button:hover, .lang-menu button:focus-visible { background: #ffffff10; }
+.lang-menu button.on { color: var(--acid); }
+.lang-menu .flag { transition: transform .15s; }
+.lang-menu button:hover .flag { transform: rotate(-3deg) scale(1.06); }
+@media (max-width: 760px) {
+  .topbar-right { gap: 8px; }
+  .lang-button { padding: 0 8px; }
+  .lang-code { display: none; }
+}

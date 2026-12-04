@@ -1,6 +1,7 @@
 import type { Artist, ArtistStatus, ConcertEvent, Role } from './types';
 import { clampRating, normName, resolveLineup, statusForTicket } from './status';
 import { groupLegacyNights } from './shows';
+import { t } from './i18n';
 
 /**
  * A "night" is a set of show records that share a night_id. Every band keeps its own
@@ -11,13 +12,13 @@ import { groupLegacyNights } from './shows';
 export type ShowType = 'support' | 'cobill' | 'festival';
 
 export const SHOW_TYPES: { value: ShowType; label: string; hint: string }[] = [
-  { value: 'support', label: 'Headliner + support', hint: 'One headliner, with openers.' },
-  { value: 'cobill', label: 'Co-bill', hint: 'Several equal headliners on one ticket.' },
-  { value: 'festival', label: 'Festival', hint: 'Many acts. Log the ones you saw, like separate shows.' },
+  { value: 'support', get label() { return t('Headliner + support'); }, get hint() { return t('One headliner, with openers.'); } },
+  { value: 'cobill', get label() { return t('Co-bill'); }, get hint() { return t('Several equal headliners on one ticket.'); } },
+  { value: 'festival', get label() { return t('Festival'); }, get hint() { return t('Many acts. Log the ones you saw, like separate shows.'); } },
 ];
 
 export const ROLE_LABEL: Record<Role, string> = {
-  headliner: 'Headliner', cohead: 'Co-headliner', opener: 'Opener', act: 'Festival act',
+  get headliner() { return t('Headliner'); }, get cohead() { return t('Co-headliner'); }, get opener() { return t('Opener'); }, get act() { return t('Festival act'); },
 };
 export const ROLE_ORDER: Record<Role, number> = { headliner: 0, cohead: 1, opener: 2, act: 3 };
 
@@ -113,7 +114,7 @@ export function planNightSave(i: NightSaveInput): { plan: NightPlan; eventId: st
   };
 
   const existing = i.targetId ? i.events.find(e => e.id === i.targetId) : undefined;
-  if (i.targetId && !existing) throw new Error('Concert not found.');
+  if (i.targetId && !existing) throw new Error(t('Concert not found.'));
   const nightId = existing ? (existing.night_id ?? i.newId()) : (i.joinNightId ?? i.newId());
   const others = existing ? nightRows(i.events, existing.night_id).filter(e => e.id !== existing.id) : nightRows(i.events, i.joinNightId);
   const mainArtist = i.fields.artist_id ?? existing?.artist_id ?? '';
