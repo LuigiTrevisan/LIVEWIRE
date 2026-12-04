@@ -380,7 +380,7 @@ function App() {
       onOpenSibling={setSelectedEvent}
       memories={memoriesFor(selectedEvent.id)}
       attachments={attachmentsFor(selectedEvent.id)}
-      posters={posters.filter(p => p.att.event_id === selectedEvent.id)}
+      posters={(() => { const ids = new Set([selectedEvent.id, ...nightRows(data.events, selectedEvent.night_id).map(x => x.id)]); return posters.filter(p => ids.has(p.att.event_id)); })()}
       onOpenPoster={(list, i) => setLightbox({ items: list, startId: i.att.id })}
       onAddPoster={() => setPosterForm({ open: true, eventId: selectedEvent.id })}
       onClose={() => setSelectedEvent(null)}
