@@ -14,7 +14,7 @@ export interface ConcertFormValues {
   lineup: string[];
   /** Optional genres for new bands added through the lineup field, keyed by normalized band name. */
   lineup_genres: Record<string, string>;
-  event_name:
+  event_name: string;
   event_date: string;
   venue: string;
   country: string;
