@@ -81,6 +81,16 @@ describe('groupNights', () => {
   it('keeps different venues on the same date apart', () => {
     expect(groupNights([ev('a', { ...tour }), ev('b', { ...tour, venue: 'Other' })])).toHaveLength(2);
   });
+  it('groups records when one has incomplete event or venue details', () => {
+    expect(groupNights([
+      ev('a', { event_date: '2027-10-29', venue: 'Nubank Parque', event_name: 'Faith No More South America Tour' }),
+      ev('b', { event_date: '2027-10-29', venue: 'Nubank Parque', event_name: null }),
+    ])).toHaveLength(1);
+    expect(groupNights([
+      ev('a', { event_date: '2027-10-29', venue: 'Nubank Parque', event_name: 'Faith No More South America Tour' }),
+      ev('b', { event_date: '2027-10-29', venue: null, event_name: 'Faith No More South America Tour' }),
+    ])).toHaveLength(1);
+  });
 });
 
 describe('statusForDate', () => {
