@@ -12,7 +12,9 @@ export interface ConcertFormValues {
   new_band_name: string;
   new_band_genre: string;
   lineup: string[];
-  event_name: string;
+  /** Optional genres for new bands added through the lineup field, keyed by normalized band name. */
+  lineup_genres: Record<string, string>;
+  event_name:
   event_date: string;
   venue: string;
   country: string;
@@ -43,6 +45,7 @@ function toValues(event: ConcertEvent | null, prefill?: Partial<ConcertEvent>, p
     new_band_name: '',
     new_band_genre: '',
     lineup: event && Array.isArray(event.lineup) ? event.lineup : [],
+    lineup_genres: {},
     event_name: src?.event_name ?? '',
     event_date: src?.event_date ?? '',
     venue: src?.venue ?? '',
@@ -171,9 +174,17 @@ export function ConcertFormModal({ event, prefill, artists, events, preselectedA
         </div>
         <div className="form-label">
           <label htmlFor="show-lineup">Also on the bill</label>
-          <ChipInput label="Also on the bill" values={v.lineup} onChange={lineup => set({ lineup: lineup.map(n => artists.find(a => norm(a.name) === norm(n))?.name ?? n) })} isNew={isUntracked}
+          <ChipInput label="Also on the bill" values={v.lineup} onChange={lineup => {
+            const normalized = lineup.map(n => artists.find(a => norm(a.name) === norm(n))?.name ?? n);
+            const keep = new Set(normalized.filter(isUntracked).map(norm));
+            set({ lineup: normalized, lineup_genres: Object.fromEntries(Object.entries(v.lineup_genres).filter(([key]) => keep.has(key))) });
+          }} isNew={isUntracked}
             suggestions={artistNames.filter(n => n !== artistName)} placeholder="Add a band, press Enter"/>
-          <small className="hint">Every band here is added to The Bands (if it isn’t there yet) and gets this show’s ticket status. Delete the show and they go back.</small>
+          {v.lineup.filter(isUntracked).map((name, index) => <label className="form-label lineup-new-genre" key={norm(name)} htmlFor={"lineup-genre-" + index}>
+            <span>{name} <i>new band · genre optional</i></span>
+            <input id={"lineup-genre-" + index} value={v.lineup_genres[norm(name)] ?? ''} onChange={e => set({ lineup_genres: { ...v.lineup_genres, [norm(name)]: e.target.value } })} placeholder="e.g. Progressive Metal"/>
+          </label>)}
+          <small className="hint">New bands are added to The Bands with their genre and get this show’s ticket status. Delete the show and they go back.</small>
         </div>
       </fieldset>
 
