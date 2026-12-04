@@ -9,13 +9,15 @@ export function Modal({ title, kicker, onClose, children, wide }:{
   title:string; kicker:string; onClose:()=>void; children:ReactNode; wide?:boolean;
 }){
   const dialogRef=useRef<HTMLDivElement>(null);
+  const onCloseRef=useRef(onClose);
+  onCloseRef.current=onClose;
   useEffect(()=>{
     const previous=document.activeElement as HTMLElement|null;
     const prevOverflow=document.body.style.overflow;
     document.body.style.overflow='hidden';
     dialogRef.current?.focus({preventScroll:true});
     const onKey=(e:KeyboardEvent)=>{
-      if(e.key==='Escape'){ e.preventDefault(); onClose(); return; }
+      if(e.key==='Escape'){ e.preventDefault(); onCloseRef.current(); return; }
       if(e.key!=='Tab'||!dialogRef.current) return;
       const nodes=Array.from(dialogRef.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(x=>x.getAttribute('aria-hidden')!=='true');
       if(!nodes.length){e.preventDefault();dialogRef.current.focus();return;}
@@ -25,7 +27,7 @@ export function Modal({ title, kicker, onClose, children, wide }:{
     };
     document.addEventListener('keydown',onKey,true);
     return ()=>{document.removeEventListener('keydown',onKey,true);document.body.style.overflow=prevOverflow;previous?.focus?.({preventScroll:true});};
-  },[onClose]);
+  },[]);
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
     <div ref={dialogRef} tabIndex={-1} className={`modal${wide?' modal-wide':''}`} role="dialog" aria-modal="true" aria-labelledby="modal-accessible-title">
       <div className="modal-head"><span id="modal-accessible-title">{title} · {kicker}</span><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
