@@ -19,6 +19,8 @@ A private, mobile-first concert bucket list and show archive. React + Vite + Typ
 - **Shows are sorted by phase**: Upcoming (nearest first), Date to confirm, History (newest first). Logic lives in `src/shows.ts` and is unit-tested.
 - **One bill, one night**: shows sharing a date plus tour/venue are grouped on screen, and the headliner (the band named in the tour) leads. Each band keeps its own ticket, rating and notes. Use "Add another band to this night" in a show's menu to log the next act without retyping.
 - **Log form**: starts empty; ticket status follows the date until you pick one; venue autofills city/state/country from your history; rating/review/setlist only appear for past shows; the submit button is sticky.
+- **Bands follow the bill.** Every band in a show's "Also on the bill" is added to The Bands if missing (as *On the list*) and takes the show's ticket status: *Ticket secured* when you have a ticket, *Seen live* when attended. Editing the show back to "No ticket" or deleting it releases them to their original status. A status you set by hand, or one higher than any show explains (e.g. *Seen live* with no show record), is never downgraded. The rules are one pure function (`planStatusSync` in `src/status.ts`), shared by the Worker and the localStorage API and covered by `tests/lineup.test.ts`.
+- **Add a band from the log form**: type a name in the Band field and choose "Add new band". It is created, with an optional genre, when the show is saved.
 - Dates use the *local* calendar day (`today()` in `src/format.ts`). `toISOString()` is UTC and flipped to "tomorrow" at 21:00 in Brazil.
 - Smallest text is 11px; touch targets are at least 40px.
 

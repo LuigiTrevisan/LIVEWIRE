@@ -106,3 +106,18 @@ export function statusForDate(date: string, now = localToday()): TicketStatus {
   if (!date) return 'none';
   return date >= now ? 'purchased' : 'attended';
 }
+
+/**
+ * Everyone on the bill besides the lead act, by name: other logged acts of the
+ * same night first, then lineup names. Never summarised as "+ N".
+ */
+export function billWith(night: ConcertEvent[], nameOf: (e: ConcertEvent) => string): string[] {
+  const [lead, ...rest] = night;
+  if (!lead) return [];
+  const seen = new Set([norm(nameOf(lead))]);
+  const out: string[] = [];
+  const add = (n: string) => { const k = norm(n); if (n.trim() && !seen.has(k)) { seen.add(k); out.push(n.trim()); } };
+  rest.forEach(e => add(nameOf(e)));
+  night.forEach(e => (e.lineup ?? []).forEach(add));
+  return out;
+}

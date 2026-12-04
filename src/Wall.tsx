@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { ChevronRight, Ticket } from 'lucide-react';
 import type { Artist, ConcertEvent } from './types';
 import { countdown, daysBetween, fmtDate, today } from './format';
-import { groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
+import { billWith, groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
 
 const where = (e: ConcertEvent) => [e.venue, e.city].filter(Boolean).join(' · ');
 
@@ -76,7 +76,7 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
           <span className="next-when"><strong>{countdown(lead.event_date!, now)}</strong><small>{fmtDate(lead.event_date)}</small></span>
           <span className="next-what">
             <strong>{nameOf(lead)}</strong>
-            {nextNight.events.length > 1 && <em>+ {nextNight.events.slice(1).map(nameOf).join(', ')}</em>}
+            {billWith(nextNight.events, nameOf).length > 0 && <em>With {billWith(nextNight.events, nameOf).join(', ')}</em>}
             <span>{[lead.event_name, where(lead)].filter(Boolean).join(' · ') || 'Venue not recorded'}</span>
           </span>
           <ChevronRight size={20}/>
@@ -94,7 +94,7 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
             <span className="ticket-body">
               <small>{e.event_date ? `${fmtDate(e.event_date)}` : 'Date to confirm'}</small>
               <strong>{nameOf(e)}</strong>
-              {n.events.length > 1 && <em>+ {n.events.slice(1).map(nameOf).join(', ')}</em>}
+              {billWith(n.events, nameOf).length > 0 && <em>With {billWith(n.events, nameOf).join(', ')}</em>}
               <span>{where(e) || e.event_name || 'Venue not recorded'}</span>
             </span>
             <span className="ticket-stub"><Ticket size={14}/>{e.event_date ? countdown(e.event_date, now) : 'No date yet'}<ChevronRight size={14}/></span>

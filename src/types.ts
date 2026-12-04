@@ -8,6 +8,8 @@ export interface Artist {
   status: ArtistStatus;
   priority: number;
   notes?: string | null;
+  /** 'manual' = set by hand (never silently downgraded); 'derived' = followed from shows. */
+  status_source?: 'manual' | 'derived';
 }
 
 export interface ConcertEvent {

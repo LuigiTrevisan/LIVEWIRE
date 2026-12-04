@@ -4,6 +4,7 @@ import type { Artist, ArtistStatus, ConcertEvent } from './types';
 import { ActionMenu, FilterChips } from './components';
 import { fmtDate, norm, statusLabel, today } from './format';
 import { phaseOf } from './shows';
+import { featuringEvents } from './status';
 
 export type BandFilter = 'all' | ArtistStatus;
 
@@ -39,7 +40,7 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
 
   // The date that matters most for each band: when you'll see them, or when you last did.
   const whenFor = (a: Artist): string | null => {
-    const mine = events.filter(e => e.artist_id === a.id);
+    const mine = featuringEvents(a, events);
     if (a.status === 'ticketed') {
       const next = mine.filter(e => e.ticket_status === 'purchased' && phaseOf(e, now) === 'upcoming').sort((x, y) => x.event_date!.localeCompare(y.event_date!))[0];
       return next ? fmtDate(next.event_date) : null;

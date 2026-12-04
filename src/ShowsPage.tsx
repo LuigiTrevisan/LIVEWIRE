@@ -4,7 +4,7 @@ import type { Artist, ConcertEvent } from './types';
 import { ActionMenu, FilterChips } from './components';
 import type { ActionMenuItem } from './components';
 import { countdown, dateParts, norm, place, ticketLabel, today } from './format';
-import { groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
+import { billWith, groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
 import type { Night } from './shows';
 
 export type EventFilter = 'all' | 'upcoming' | 'past' | 'attended' | 'none';
@@ -77,6 +77,8 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
     return <span className="status">{ticketLabel.none}</span>;
   };
 
+  const withLine = (names: string[]) => names.length > 0 && <span className="show-with">With {names.join(', ')}</span>;
+
   const prompt = (e: ConcertEvent) => needsAttendanceCheck(e, now) && <div className="show-prompt">
     <span>This date has passed. Did you go?</span>
     <button className="ghost-button" onClick={() => onMarkAttended(e)}><Check size={14}/> Mark attended</button>
@@ -89,7 +91,8 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
         <button className="show-main" onClick={() => onOpen(e)}>
           <DateBlock date={e.event_date}/>
           <span className="show-info">
-            <strong>{nameOf(e)}{e.lineup?.length ? <em> + {e.lineup.length}</em> : null}</strong>
+            <strong>{nameOf(e)}</strong>
+            {withLine(billWith([e], nameOf))}
             <span className="show-where">{[e.event_name, where(e)].filter(Boolean).join(' · ') || 'Details not recorded'}</span>
             {statusLine(e)}
           </span>
@@ -100,6 +103,7 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
       </li>;
     }
     const head = n.events[0];
+    const actKeys = new Set(n.events.map(x => norm(nameOf(x))));
     return <li className="show night" key={n.key}>
       <div className="night-head">
         <DateBlock date={head.event_date}/>
@@ -111,7 +115,7 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
       <ul className="night-acts">
         {n.events.map(e => <li key={e.id}>
           <button className="show-main" onClick={() => onOpen(e)}>
-            <span className="show-info"><strong>{nameOf(e)}</strong>{statusLine(e)}</span>
+            <span className="show-info"><strong>{nameOf(e)}</strong>{withLine(billWith([e], nameOf).filter(name => !actKeys.has(norm(name))))}{statusLine(e)}</span>
             <ChevronRight size={16} className="chev"/>
           </button>
           <ActionMenu label={`Actions for ${nameOf(e)}`} items={menu(e)}/>
