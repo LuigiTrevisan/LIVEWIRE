@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, tn } from './i18n';
 import { useLang } from './i18nReact';
 import { LanguageSwitch } from './LanguageSwitch';
-import { Album as AlbumIcon, Archive, CalendarDays, Disc3, Download, BarChart3, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
+import { Archive, CalendarDays, Disc3, Download, BarChart3, Guitar, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { EventInput } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
@@ -341,10 +341,10 @@ function App() {
       <button className="primary-button full side-log" onClick={() => openLog()} ><Plus size={16}/> {t('Log a show')}</button>
       <nav className="side-nav" aria-label={t('Main navigation')}>
         <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={16}/>{t('The wall')}</button>
-        <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={16}/>{t('The bands')}<span className="nav-count">{data.artists.length}</span></button>
+        <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Guitar size={16}/>{t('The bands')}<span className="nav-count">{data.artists.length}</span></button>
         <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={16}/>{t('The shows')}<span className="nav-count">{data.events.length}</span></button>
         <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={16}/>{t('The posters')}<span className="nav-count">{posters.length}</span></button>
-        <button className={tab === 'music' ? 'active' : ''} aria-current={tab === 'music' ? 'page' : undefined} onClick={() => setTab('music')}><AlbumIcon size={16}/>{t('The music')}<span className="nav-count">{albums.filter(a => a.status === 'owned').length}</span></button>
+        <button className={tab === 'music' ? 'active' : ''} aria-current={tab === 'music' ? 'page' : undefined} onClick={() => setTab('music')}><Disc3 size={16}/>{t('The music')}<span className="nav-count">{albums.filter(a => a.status === 'owned').length}</span></button>
         <button className={tab === 'stats' ? 'active' : ''} aria-current={tab === 'stats' ? 'page' : undefined} onClick={() => setTab('stats')}><BarChart3 size={16}/>{t('The stats')}</button>
       </nav>
       <div className="sidebar-bottom">{archiveButtons()}</div>
@@ -396,13 +396,13 @@ function App() {
 
     {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label={t('Archive actions')}>
       <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> {t('The posters')} ({posters.length})</button>
-      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('music'); }}><AlbumIcon size={14}/> {t('The music')} ({albums.filter(a => a.status === 'owned').length})</button>
+      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('music'); }}><Disc3 size={14}/> {t('The music')} ({albums.filter(a => a.status === 'owned').length})</button>
       <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('stats'); }}><BarChart3 size={14}/> {t('The stats')}</button>
       {archiveButtons(() => setMobileArchiveOpen(false))}
     </div>}
     <nav className="mobile-nav" aria-label={t('Mobile navigation')}>
       <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>{t('Wall')}</span></button>
-      <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={20}/><span>{t('Bands')}</span></button>
+      <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Guitar size={20}/><span>{t('Bands')}</span></button>
       <button className="log" onClick={() => openLog()} aria-label={t('Log a show')}><span className="log-mark"><Plus size={22}/></span></button>
       <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={20}/><span>{t('Shows')}</span></button>
       <button onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-label={t('Archive actions')}><Archive size={20}/><span>{t('Archive')}</span></button>
