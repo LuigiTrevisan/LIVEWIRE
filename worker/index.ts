@@ -208,7 +208,7 @@ async function listAlbums(db:D1Database):Promise<Album[]>{
     return r.results??[];
   }catch(err){console.warn('[albums] not available yet:',err instanceof Error?err.message:err);return [];}
 }
-const ALBUM_COLUMNS=['artist','title','year','status','mbid','barcode','label','edition','price','currency','bought_on','link','notes'] as const;
+const ALBUM_COLUMNS=['artist','title','year','status','mbid','barcode','cover_data','label','edition','price','currency','bought_on','link','notes'] as const;
 const dupAlbum=async(db:D1Database,artist:string,title:string,ignoreId?:string)=>{
   const rows=await db.prepare('SELECT id,artist,title FROM albums').all<{id:string;artist:string;title:string}>();
   return (rows.results??[]).find(r=>r.id!==ignoreId&&normName(r.artist)===normName(artist)&&normName(r.title)===normName(title));
@@ -463,11 +463,12 @@ export default {
     if(!q) return json({error:'Unknown music lookup.'},400);
     // MusicBrainz asks for a real User-Agent and about one request a second, so answers are cached for a day.
     const cache=(globalThis as unknown as {caches?:{default:Cache}}).caches?.default;
-    const cacheKey=new Request(`https://livewire.cache/music?${url.searchParams.toString()}`);
+    const keyParams=new URLSearchParams([...url.searchParams.entries()].map(([k,v])=>[k,v.trim().toLowerCase()] as [string,string]).sort());
+    const cacheKey=new Request(`https://livewire.cache/music?${keyParams.toString()}`);
     const hit=cache?await cache.match(cacheKey):undefined;
     if(hit) return new Response(hit.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, max-age=3600'}});
     try{
-      const result=await musicLookup(q,fetch,{'user-agent':MB_USER_AGENT});
+      const result=await musicLookup(q,(u,init)=>fetch(u,{...init,cf:{cacheTtl:86400,cacheEverything:true}} as RequestInit),{'user-agent':MB_USER_AGENT});
       const res=json(result); const body=await res.clone().text();
       if(cache) await cache.put(cacheKey,new Response(body,{headers:{'content-type':'application/json','cache-control':'public, max-age=86400'}}));
       return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, max-age=3600','x-content-type-options':'nosniff'}});

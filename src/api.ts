@@ -136,7 +136,13 @@ export const api={
   if(q.kind==='search'&&q.artist) p.set('artist',q.artist);
   if(q.kind==='albums') p.set('artist',q.artistMbid);
   if(q.kind==='barcode') p.set('code',q.code);
-  return request(`/api/music?${p}`);
+  // The Worker already retries; if MusicBrainz is still busy, one more patient try from here.
+  try { return await request(`/api/music?${p}`); }
+  catch(e){
+    if(!(e instanceof Error)||e.message!==t('Music lookup is busy. Try again in a moment.')) throw e;
+    await new Promise(r=>setTimeout(r,2000));
+    return request(`/api/music?${p}`);
+  }
  },
 
  /* ---------- artists ---------- */

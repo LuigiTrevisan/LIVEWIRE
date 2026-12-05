@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { albumsOfBand, bandOfAlbum, coverUrl, findDuplicate, musicLookup, musicTotals, musicUrl, parseArtists, parseReleaseGroups, parseReleases, sortAlbums } from '../src/music';
+import { albumCover, albumsOfBand, bandOfAlbum, COVER_MAX_CHARS, coverUrl, planAlbum, findDuplicate, musicLookup, musicTotals, musicUrl, parseArtists, parseReleaseGroups, parseReleases, sortAlbums } from '../src/music';
 import type { Album, Artist } from '../src/types';
 
 const album = (o: Partial<Album>): Album => ({ id: o.id ?? 'x', artist: 'Sepultura', title: 'Roots', status: 'owned', ...o });
@@ -62,7 +62,7 @@ describe('MusicBrainz parsing', () => {
     const ok = (async () => new Response(JSON.stringify({ artists: [{ id: 'a1', name: 'Fresno' }] }))) as typeof fetch;
     expect(await musicLookup({ kind: 'artists', q: 'fresno' }, ok)).toEqual({ artists: [{ mbid: 'a1', name: 'Fresno' }] });
     const busy = (async () => new Response('', { status: 503 })) as typeof fetch;
-    await expect(musicLookup({ kind: 'artists', q: 'fresno' }, busy)).rejects.toThrow(/busy/);
+    await expect(musicLookup({ kind: 'artists', q: 'fresno' }, busy, {}, { sleep: async () => undefined })).rejects.toThrow(/busy/);
     const never = (async () => { throw new Error('should not be called'); }) as typeof fetch;
     expect(await musicLookup({ kind: 'artists', q: 'f' }, never)).toEqual({ artists: [] });
   });
@@ -72,5 +72,40 @@ describe('lookup failures', () => {
   it('turns a network error into the plain message', async () => {
     const down = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
     await expect(musicLookup({ kind: 'artists', q: 'fresno' }, down)).rejects.toThrow('Music lookup is not available right now.');
+  });
+});
+
+describe('busy MusicBrainz', () => {
+  const body = JSON.stringify({ artists: [{ id: 'a1', name: 'Fresno' }] });
+  it('waits and tries again when MusicBrainz answers 503, then succeeds', async () => {
+    let calls = 0; const waits: number[] = [];
+    const flaky = (async () => (++calls < 3 ? new Response('', { status: 503, headers: { 'retry-after': '1' } }) : new Response(body))) as typeof fetch;
+    const r = await musicLookup({ kind: 'artists', q: 'fresno' }, flaky, {}, { sleep: async ms => { waits.push(ms); } });
+    expect(r).toEqual({ artists: [{ mbid: 'a1', name: 'Fresno' }] });
+    expect(calls).toBe(3);
+    expect(waits).toEqual([1000, 1000]);
+  });
+  it('gives up with the plain busy message after the last retry', async () => {
+    let calls = 0;
+    const busy = (async () => { calls++; return new Response('', { status: 503 }); }) as typeof fetch;
+    await expect(musicLookup({ kind: 'artists', q: 'fresno' }, busy, {}, { sleep: async () => undefined })).rejects.toThrow(/busy/);
+    expect(calls).toBe(3);
+  });
+});
+
+describe('album covers', () => {
+  it('prefers your own cover, then the Cover Art Archive', () => {
+    expect(albumCover({ mbid: 'abc', cover_data: 'data:image/jpeg;base64,AAAA' })).toBe('data:image/jpeg;base64,AAAA');
+    expect(albumCover({ mbid: 'abc' })).toBe(coverUrl('abc'));
+    expect(albumCover({})).toBeNull();
+  });
+  it('accepts a small image data URL and refuses anything else', () => {
+    const ok = planAlbum({ artist: 'A', title: 'B', cover_data: 'data:image/jpeg;base64,/9j/4AAQ' });
+    expect(ok.ok && ok.fields.cover_data).toBe('data:image/jpeg;base64,/9j/4AAQ');
+    expect(planAlbum({ artist: 'A', title: 'B', cover_data: 'javascript:alert(1)' }).ok).toBe(false);
+    expect(planAlbum({ artist: 'A', title: 'B', cover_data: 'data:text/html;base64,AAAA' }).ok).toBe(false);
+    expect(planAlbum({ artist: 'A', title: 'B', cover_data: `data:image/jpeg;base64,${'A'.repeat(COVER_MAX_CHARS)}` }).ok).toBe(false);
+    const keep = planAlbum({ title: 'New' }, { id: '1', artist: 'A', title: 'Old', status: 'owned', cover_data: 'data:image/png;base64,AAAA' });
+    expect(keep.ok && keep.fields.cover_data).toBe('data:image/png;base64,AAAA');
   });
 });

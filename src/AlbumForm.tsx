@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Save, Search } from 'lucide-react';
+import { Camera, ImagePlus, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { t } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
 import { Modal } from './components';
 import { api } from './api';
 import { norm } from './format';
 import { coverUrl, type MbAlbum, type MbArtist } from './music';
+import { coverFromFile } from './images';
+import { BarcodeScanner } from './BarcodeScanner';
+import { Cover } from './MusicPage';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { useDebounced } from './useDebounced';
 
@@ -42,9 +45,15 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
   const [error, setError] = useState('');
   const [focus, setFocus] = useState<'artist' | 'title' | null>(null);
   const [lookupNote, setLookupNote] = useState('');
+  const [coverData, setCoverData] = useState(album?.cover_data ?? '');
+  const [coverHits, setCoverHits] = useState<MbAlbum[] | null>(null);
+  const [coverNote, setCoverNote] = useState('');
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   // What was typed by hand (as opposed to picked from a list) triggers a lookup.
-  const typedArtist = useRef(false);
+  const typedArtist = useRef(isEdit || Boolean(defaults?.artist));
   const typedTitle = useRef(false);
   const [mbArtists, setMbArtists] = useState<MbArtist[]>([]);
   const [catalog, setCatalog] = useState<MbAlbum[]>([]);
@@ -58,7 +67,13 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
   useEffect(() => {
     if (!typedArtist.current || qArtist.length < 2) { setMbArtists([]); return; }
     let live = true;
-    api.music({ kind: 'artists', q: qArtist }).then(r => { if (live && 'artists' in r) { setMbArtists(r.artists); setLookupNote(''); } })
+    api.music({ kind: 'artists', q: qArtist }).then(r => {
+      if (!live || !('artists' in r)) return;
+      setMbArtists(r.artists); setLookupNote('');
+      // A band you already picked (or typed in full) is matched to MusicBrainz quietly, so its albums are offered too.
+      const exact = r.artists.find(a => norm(a.name) === norm(qArtist));
+      if (exact) { setArtistMbid(cur => cur || exact.mbid); setBandGenre(cur => cur || exact.genre || ''); }
+    })
       .catch(e => { if (live) { setMbArtists([]); setLookupNote(e instanceof Error ? e.message : t('Music lookup is not available right now.')); } });
     return () => { live = false; };
   }, [qArtist]);
@@ -89,7 +104,7 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
   }, [catalog, found, title, artistMbid]);
 
   const pickArtist = (a: MbArtist) => { typedArtist.current = false; setArtist(a.name); setArtistMbid(a.mbid); setBandGenre(a.genre ?? ''); setMbArtists([]); setFocus(null); setAddBand(false); };
-  const pickOwn = (a: Artist) => { typedArtist.current = false; setArtist(a.name); setArtistMbid(''); setBandGenre(''); setMbArtists([]); setFocus(null); };
+  const pickOwn = (a: Artist) => { typedArtist.current = true; setArtist(a.name); setArtistMbid(''); setBandGenre(''); setMbArtists([]); setFocus(null); };
   const pickAlbum = (a: MbAlbum) => { typedTitle.current = false; setTitle(a.title); setMbid(a.mbid); if (a.year) setYear(String(a.year)); if (a.label && !label) setLabel(a.label); if (a.barcode && !barcode) setBarcode(a.barcode); setFound([]); setFocus(null); };
   const pickBarcode = (a: MbAlbum) => {
     typedArtist.current = false; typedTitle.current = false;
@@ -97,17 +112,35 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
     pickAlbum(a); setBarcodeHits([]);
   };
 
-  const lookupBarcode = async () => {
+  const lookupBarcode = async (code = barcode) => {
     setError(''); setLookupNote(''); setBarcodeHits([]);
     setLooking(true);
     try {
-      const r = await api.music({ kind: 'barcode', code: barcode });
+      const r = await api.music({ kind: 'barcode', code });
       const hits = 'albums' in r ? r.albums : [];
       if (!hits.length) setLookupNote(t('No album found for that barcode. Fill it in by hand.'));
       else if (hits.length === 1) pickBarcode(hits[0]);
       else setBarcodeHits(hits);
     } catch (e) { setLookupNote(e instanceof Error ? e.message : t('Music lookup is not available right now.')); }
     finally { setLooking(false); }
+  };
+
+  const findCovers = async () => {
+    setCoverNote(''); setCoverHits(null); setCoverBusy(true);
+    try {
+      const r = await api.music({ kind: 'search', q: title.trim(), artist: artist.trim() || undefined });
+      const hits = 'albums' in r ? r.albums : [];
+      setCoverHits(hits);
+      if (!hits.length) setCoverNote(t('No album found. Upload a photo of the cover instead.'));
+    } catch (e) { setCoverNote(e instanceof Error ? e.message : t('Music lookup is not available right now.')); }
+    finally { setCoverBusy(false); }
+  };
+  const pickCover = (a: MbAlbum) => { setMbid(a.mbid); setCoverData(''); if (a.year && !year) setYear(String(a.year)); setCoverHits(null); setCoverNote(''); };
+  const uploadCover = async (file: File | undefined) => {
+    if (!file) return;
+    setCoverNote('');
+    try { setCoverData(await coverFromFile(file)); setCoverHits(null); }
+    catch (e) { setCoverNote(e instanceof Error ? e.message : t('Operation failed')); }
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -118,7 +151,7 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
     try {
       await onSubmit({
         status, artist: artist.trim(), title: title.trim(), mbid: mbid || null, year: year.trim() ? Number(year) : null,
-        edition, label, barcode, price: price.trim() ? price : null, currency, bought_on: boughtOn || null, link, notes,
+        edition, label, barcode, cover_data: coverData || null, price: price.trim() ? price : null, currency, bought_on: boughtOn || null, link, notes,
         addBand: !tracked && addBand, bandGenre,
       });
     } catch (err) { setError(err instanceof Error ? err.message : t('Operation failed')); }
@@ -157,14 +190,31 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
         </div>
       </div>
 
-      {mbid && <div className="album-pick"><img src={coverUrl(mbid)} alt="" onError={e => { e.currentTarget.style.visibility = 'hidden'; }}/><span>{t('Matched on MusicBrainz')}</span></div>}
       {!tracked && artist.trim() && !isEdit && <label className="check-row"><input type="checkbox" checked={addBand} onChange={e => setAddBand(e.target.checked)}/> <span>{t('Also add {band} to the bands I want to see live', { band: artist.trim() })}</span></label>}
       {tracked && artist.trim() && <p className="muted-note small">{t('{band} is already in your bands.', { band: tracked.name })}</p>}
+
+      <fieldset className="form-section">
+        <legend>{t('Cover')}</legend>
+        <div className="cover-row">
+          <Cover album={{ mbid, cover_data: coverData, title }} size={72}/>
+          <div className="cover-actions">
+            <button type="button" className="ghost-button" onClick={() => void findCovers()} disabled={coverBusy || title.trim().length < 2}><Search size={14}/> {coverBusy ? t('Looking…') : t('Find cover')}</button>
+            <button type="button" className="ghost-button" onClick={() => fileInput.current?.click()}><ImagePlus size={14}/> {t('Upload photo')}</button>
+            {(coverData || mbid) && <button type="button" className="ghost-button" onClick={() => { setCoverData(''); setMbid(''); }}><Trash2 size={14}/> {t('Remove cover')}</button>}
+          </div>
+          <input ref={fileInput} type="file" accept="image/*" hidden onChange={e => { void uploadCover(e.target.files?.[0]); e.target.value = ''; }}/>
+        </div>
+        {coverHits && coverHits.length > 0 && <ul className="cover-hits">{coverHits.map(a => <li key={a.mbid}><button type="button" onClick={() => pickCover(a)} aria-label={[a.artist, a.title, a.year].filter(Boolean).join(' — ')}>
+          <Cover album={{ mbid: a.mbid, title: a.title }} size="fill"/><strong>{a.title}</strong><small>{[a.artist, a.year].filter(Boolean).join(' · ') || ' '}</small></button></li>)}</ul>}
+        {coverNote && <p className="muted-note small" role="status">{coverNote}</p>}
+        {mbid && !coverData && <p className="muted-note small">{t('Matched on MusicBrainz')}</p>}
+      </fieldset>
 
       <fieldset className="form-section">
         <legend>{t('Find by barcode')}</legend>
         <div className="barcode-row">
           <input value={barcode} onChange={e => setBarcode(e.target.value)} inputMode="numeric" placeholder={t('Numbers under the barcode')} aria-label={t('Barcode')}/>
+          <button type="button" className="ghost-button" onClick={() => setScanning(true)}><Camera size={14}/> {t('Scan')}</button>
           <button type="button" className="ghost-button" onClick={() => void lookupBarcode()} disabled={looking || barcode.replace(/\D/g, '').length < 8}><Search size={14}/> {looking ? t('Looking…') : t('Look up')}</button>
         </div>
         {barcodeHits.length > 0 && <ul className="suggest inline" role="listbox">{barcodeHits.map(a => <li key={a.mbid}><button type="button" role="option" aria-selected="false" onClick={() => pickBarcode(a)}><strong>{[a.artist, a.title].filter(Boolean).join(' — ')}</strong><small>{[a.year, a.label].filter(Boolean).join(' · ') || ' '}</small></button></li>)}</ul>}
@@ -192,6 +242,7 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
         {busy ? t('Saving…') : isEdit ? <><Save size={16}/> {t('SAVE CHANGES')}</> : <><Plus size={16}/> {t('ADD ALBUM')}</>}
       </button>
     </form>
+    {scanning && <BarcodeScanner onClose={() => setScanning(false)} onDetect={code => { setScanning(false); setBarcode(code); void lookupBarcode(code); }}/>}
   </Modal>;
 }
 

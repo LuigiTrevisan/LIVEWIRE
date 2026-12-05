@@ -5,7 +5,7 @@ import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
 import { ActionMenu, FilterChips } from './components';
 import { norm, statusLabel } from './format';
-import { bandOfAlbum, coverUrl, musicTotals, sortAlbums } from './music';
+import { albumCover, bandOfAlbum, musicTotals, sortAlbums } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
 
@@ -13,10 +13,11 @@ export const money = (n: number, currency = 'BRL') => {
   try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, maximumFractionDigits: 2 }).format(n); } catch { return `${currency} ${Math.round(n)}`; }
 };
 
-export function Cover({ album, size = 56 }: { album: Pick<Album, 'mbid' | 'title'>; size?: number }) {
-  const [broken, setBroken] = useState(false);
-  return <span className="cover" style={{ width: size, height: size }} aria-hidden="true">
-    {album.mbid && !broken ? <img src={coverUrl(album.mbid)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)}/> : <Disc3 size={Math.round(size * 0.42)}/>}
+export function Cover({ album, size = 56 }: { album: Pick<Album, 'mbid' | 'title' | 'cover_data'>; size?: number | 'fill' }) {
+  const src = albumCover(album);
+  const [broken, setBroken] = useState<string | null>(null);
+  return <span className="cover" style={size === 'fill' ? { width: '100%', aspectRatio: '1' } : { width: size, height: size }} aria-hidden="true">
+    {src && broken !== src ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)}/> : <Disc3 size={size === 'fill' ? 28 : Math.round(size * 0.42)}/>}
   </span>;
 }
 

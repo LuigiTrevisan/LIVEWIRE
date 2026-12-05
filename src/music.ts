@@ -41,7 +41,11 @@ export interface MbArtist { mbid: string; name: string; country?: string; hint?:
 export interface MbAlbum { mbid: string; title: string; year?: number; kind?: string; artist?: string; label?: string; barcode?: string }
 
 const MB = 'https://musicbrainz.org/ws/2';
-export const MB_USER_AGENT = 'LIVEWIRE/1.0 ( personal concert and CD log )';
+/** MusicBrainz throttles anonymous clients harder, so the contact address matters. */
+export const MB_USER_AGENT = 'LIVEWIRE/1.0 ( https://livewire.trevisan.dev )';
+
+/** What to show as an album's cover: your own picture first, then the Cover Art Archive. */
+export const albumCover = (a: Pick<Album, 'mbid' | 'cover_data'>): string | null => a.cover_data || (a.mbid ? coverUrl(a.mbid) : null);
 
 /** Cover art, straight from the Cover Art Archive. Missing covers just fail to load and the UI shows a placeholder. */
 export const coverUrl = (mbid: string, size: 250 | 500 = 250) => `https://coverartarchive.org/release-group/${encodeURIComponent(mbid)}/front-${size}`;
@@ -113,13 +117,24 @@ export function musicUrl(q: MusicQuery): string | null {
 export type MusicResult = { artists: MbArtist[] } | { albums: MbAlbum[] };
 
 /** Runs one lookup. `doFetch` is the browser's fetch (demo mode) or the Worker's (with a User-Agent, as MusicBrainz asks). */
-export async function musicLookup(q: MusicQuery, doFetch: typeof fetch = fetch, headers: Record<string, string> = {}): Promise<MusicResult> {
+export interface LookupOptions { retries?: number; sleep?: (ms: number) => Promise<void> }
+const nap = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+export async function musicLookup(q: MusicQuery, doFetch: typeof fetch = fetch, headers: Record<string, string> = {}, opts: LookupOptions = {}): Promise<MusicResult> {
   const url = musicUrl(q);
   const empty: MusicResult = q.kind === 'artists' ? { artists: [] } : { albums: [] };
   if (!url) return empty;
-  let r: Response;
-  try { r = await doFetch(url, { headers: { accept: 'application/json', ...headers } }); }
-  catch { throw new Error('Music lookup is not available right now.'); }
+  const sleep = opts.sleep ?? nap;
+  let r: Response | undefined;
+  // MusicBrainz answers 503 when too many requests arrive at once (shared addresses hit this a lot). Waiting a moment usually fixes it.
+  for (let attempt = 0; attempt <= (opts.retries ?? 2); attempt++) {
+    try { r = await doFetch(url, { headers: { accept: 'application/json', ...headers } }); }
+    catch { throw new Error('Music lookup is not available right now.'); }
+    if (r.status !== 503 && r.status !== 429) break;
+    const wait = Number(r.headers.get('retry-after'));
+    await sleep(Number.isFinite(wait) && wait > 0 ? Math.min(wait * 1000, 2500) : 1200 + attempt * 600);
+  }
+  if (!r) throw new Error('Music lookup is not available right now.');
   if (r.status === 503 || r.status === 429) throw new Error('Music lookup is busy. Try again in a moment.');
   if (!r.ok) throw new Error('Music lookup is not available right now.');
   const json = await r.json();
@@ -133,6 +148,9 @@ export async function musicLookup(q: MusicQuery, doFetch: typeof fetch = fetch, 
 const text = (v: unknown, max = 300): string | null => { const s = typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim(); return s ? s.slice(0, max) : null; };
 const isHttp = (s: string) => /^https?:\/\/\S+$/i.test(s);
 const isIsoDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+
+/** A cover you add yourself is stored with the album as a small picture (about 15 KB). */
+export const COVER_MAX_CHARS = 90_000;
 
 export type AlbumFields = Omit<Album, 'id' | 'created_at'>;
 export type AlbumPlan = { ok: true; fields: AlbumFields } | { ok: false; error: string };
@@ -166,8 +184,11 @@ export function planAlbum(input: Record<string, unknown>, base?: Album): AlbumPl
   const mbid = text(pick('mbid'), 64);
   if (mbid && !/^[0-9a-f-]{36}$/i.test(mbid)) return { ok: false, error: 'Invalid album reference.' };
   const barcode = text(pick('barcode'), 20)?.replace(/\D/g, '') || null;
+  const cover = pick('cover_data');
+  const cover_data = typeof cover === 'string' && cover ? cover : null;
+  if (cover_data && (!/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(cover_data) || cover_data.length > COVER_MAX_CHARS)) return { ok: false, error: 'This cover image is not valid.' };
   return { ok: true, fields: {
-    artist, title, year, status, mbid, barcode,
+    artist, title, year, status, mbid, barcode, cover_data,
     label: text(pick('label')), edition: text(pick('edition')),
     price, currency: price === null ? null : text(pick('currency'), 8) ?? 'BRL',
     bought_on: status === 'owned' ? bought : null,
