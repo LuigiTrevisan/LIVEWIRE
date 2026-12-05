@@ -1,0 +1,149 @@
+import { useMemo, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
+import type { Artist, ConcertEvent, Role } from './types';
+import { FilterChips } from './components';
+import { countdown, fmtDate } from './format';
+import { localeTag, t, tn } from './i18n';
+import { ROLE_LABEL } from './nights';
+import { computeStats, statYears, type Bar } from './stats';
+
+const monthName = (i: number) => new Intl.DateTimeFormat(localeTag(), { month: 'short' }).format(new Date(2001, i, 1)).replace('.', '');
+const weekdayName = (i: number) => new Intl.DateTimeFormat(localeTag(), { weekday: 'short' }).format(new Date(2001, 0, 7 + i)).replace('.', ''); // 2001-01-07 was a Sunday
+const weekdayLong = (i: number) => new Intl.DateTimeFormat(localeTag(), { weekday: 'long' }).format(new Date(2001, 0, 7 + i));
+
+function money(total: number, currency: string): string {
+  try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, maximumFractionDigits: total % 1 ? 2 : 0 }).format(total); }
+  catch { return `${currency} ${total.toFixed(2)}`; }
+}
+
+/** A leader only means something when it beats at least one other bar that has a value. */
+const leaders = (bars: { value: number }[], peak: number) => peak > 0 && bars.filter(b => b.value === peak).length < bars.filter(b => b.value > 0).length;
+
+/** Vertical bars; the tallest one is picked out in acid. Values are always printed, so colour is never the only cue. */
+function Columns({ bars, label, unit }: { bars: { key: string; label: string; value: number }[]; label: string; unit?: (b: Bar) => string }) {
+  const max = Math.max(1, ...bars.map(b => b.value));
+  const peak = Math.max(...bars.map(b => b.value));
+  const lead = leaders(bars, peak);
+  return <div className="columns" role="img" aria-label={`${label}: ${bars.map(b => `${b.label} ${b.value}`).join(', ')}`}>
+    {bars.map((b, i) => <div className={`column${lead && b.value === peak ? ' peak' : ''}${b.value === 0 ? ' empty' : ''}`} key={b.key} title={unit?.(b) ?? String(b.value)}>
+      <span className="column-val">{b.value || ''}</span>
+      <span className="column-bar"><i style={{ height: `${Math.max(b.value ? 4 : 0, (b.value / max) * 100)}%`, animationDelay: `${i * 25}ms` }}/></span>
+      <span className="column-label">{b.label}</span>
+    </div>)}
+  </div>;
+}
+
+function Rows({ bars, suffix = '×' }: { bars: Bar[]; suffix?: string }) {
+  const max = Math.max(1, ...bars.map(b => b.value));
+  const lead = leaders(bars, max);
+  return <ol className="rowbars">
+    {bars.map((b, i) => <li key={b.key} className={lead && b.value === max ? 'lead' : ''}>
+      <span className="rb-label" title={b.label}>{b.label}</span>
+      <span className="rb-track"><i style={{ width: `${(b.value / max) * 100}%`, animationDelay: `${i * 60}ms` }}/></span>
+      <span className="rb-val">{b.value}{suffix}</span>
+    </li>)}
+  </ol>;
+}
+
+function Panel({ title, wide, children }: { title: string; wide?: boolean; children: React.ReactNode }) {
+  return <section className={`stat-panel${wide ? ' wide' : ''}`}><h2>{title}</h2>{children}</section>;
+}
+
+export function StatsPage({ events, artists, nameOf, onOpenEvent }: {
+  events: ConcertEvent[];
+  artists: Artist[];
+  nameOf: (e: ConcertEvent) => string;
+  onOpenEvent: (e: ConcertEvent) => void;
+}) {
+  const years = useMemo(() => statYears(events), [events]);
+  const [pick, setPick] = useState('all');
+  const scope = pick === 'all' || years.includes(pick) ? pick : 'all';
+  const s = useMemo(() => computeStats(events, artists, scope), [events, artists, scope]);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const busiest = s.weekdays.some(n => n > 0) ? s.weekdays.indexOf(Math.max(...s.weekdays)) : -1;
+  const roleTotal = Object.values(s.roles).reduce((a, b) => a + b, 0);
+  const roleOrder: Role[] = ['headliner', 'cohead', 'opener', 'act'];
+
+  const tiles: [string, number][] = [[t('Nights out'), s.nights], [t('Bands seen'), s.bands], [t('Venues'), s.venues], [t('Cities'), s.cities]];
+
+  return <section className="page stats-page">
+    <div className="page-heading">
+      <div>
+        <p className="page-kicker">{s.first ? t('Since {date}', { date: fmtDate(s.first) }) : t('Nothing logged yet')}{s.upcoming > 0 && ` · ${tn(s.upcoming, '{n} night ahead', '{n} nights ahead')}`}</p>
+        <h1>{t('The stats')}</h1>
+      </div>
+    </div>
+
+    {years.length > 0 && <FilterChips label={t('Filter by year')} value={scope} onChange={setPick} options={[
+      { value: 'all', label: t('All time') },
+      ...years.map(y => ({ value: y, label: y })),
+    ]}/>}
+
+    {s.nights === 0 ? <div className="poster-empty">
+      <h2>{t('No nights to count yet')}</h2>
+      <p>{scope === 'all' ? t('Mark a show as attended and your numbers start here.') : t('No shows marked as attended in {year}.', { year: scope })}</p>
+    </div> : <>
+      <dl className="stat-tiles">
+        {tiles.map(([label, value], i) => <div key={label} style={{ animationDelay: `${i * 70}ms` }}><dd>{pad(value)}</dd><dt>{label}</dt></div>)}
+      </dl>
+      {s.last && <p className="stat-note">
+        {t('Last show: {date}', { date: fmtDate(s.last) })}
+        {s.daysSinceLast !== null && s.daysSinceLast > 0 && ` · ${countdown(s.last)}`}
+        {s.countries > 1 && ` · ${tn(s.countries, '{n} country', '{n} countries')}`}
+      </p>}
+
+      <div className="stats-grid">
+        {s.timeline.bars.length > 0 && <Panel wide title={s.timeline.kind === 'year' ? t('Nights per year') : t('Nights per month')}>
+          <Columns label={s.timeline.kind === 'year' ? t('Nights per year') : t('Nights per month')}
+            bars={s.timeline.kind === 'year' ? s.timeline.bars : s.timeline.bars.map(b => ({ ...b, label: monthName(Number(b.key) - 1) }))}
+            unit={b => tn(b.value, '{n} night', '{n} nights')}/>
+        </Panel>}
+
+        {s.topBands.length > 0 && <Panel title={t('Most seen bands')}><Rows bars={s.topBands}/></Panel>}
+        {s.topVenues.length > 0 && <Panel title={t('Favourite venues')}><Rows bars={s.topVenues}/></Panel>}
+        {s.topCities.length > 1 && <Panel title={t('Cities')}><Rows bars={s.topCities}/></Panel>}
+        {s.genres.length > 0 && <Panel title={t('Sounds you chase')}><Rows bars={s.genres} suffix=""/></Panel>}
+
+        {s.ratings.count > 0 && <Panel title={t('How you rate')}>
+          <div className="rating-head">
+            <strong>{s.ratings.average?.toLocaleString(localeTag(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</strong>
+            <span>/10 · {tn(s.ratings.count, '{n} show rated', '{n} shows rated')}</span>
+          </div>
+          <Columns label={t('Ratings')} bars={s.ratings.histogram.map((v, i) => ({ key: String(i + 1), label: String(i + 1), value: v }))}
+            unit={b => tn(b.value, '{n} show', '{n} shows')}/>
+          <ol className="best-list">
+            {s.ratings.best.slice(0, 3).map(({ event, rating }) => <li key={event.id}>
+              <button type="button" onClick={() => onOpenEvent(event)}>
+                <b>{rating.toLocaleString(localeTag(), { maximumFractionDigits: 1 })}</b>
+                <span>{nameOf(event)}<small>{[fmtDate(event.event_date, ''), event.venue].filter(Boolean).join(' · ')}</small></span>
+                <ChevronRight size={14} aria-hidden="true"/>
+              </button>
+            </li>)}
+          </ol>
+        </Panel>}
+
+        {roleTotal > 0 && <Panel title={t('On the bill')}>
+          <div className="role-bar" role="img" aria-label={roleOrder.filter(r => s.roles[r]).map(r => `${ROLE_LABEL[r]} ${s.roles[r]}`).join(', ')}>
+            {roleOrder.filter(r => s.roles[r] > 0).map(r => <i key={r} className={`role-${r}`} style={{ flexGrow: s.roles[r] }}/>)}
+          </div>
+          <ul className="role-legend">
+            {roleOrder.filter(r => s.roles[r] > 0).map(r => <li key={r}><i className={`role-${r}`}/>{ROLE_LABEL[r]}<b>{s.roles[r]}</b></li>)}
+          </ul>
+          {s.roles.opener > 0 && <p className="stat-note">{tn(s.roles.opener, 'You caught {n} band as an opener.', 'You caught {n} bands as openers.')}</p>}
+        </Panel>}
+
+        {busiest >= 0 && <Panel title={t('Which night')}>
+          <Columns label={t('Nights by weekday')} bars={s.weekdays.map((v, i) => ({ key: String(i), label: weekdayName(i), value: v }))}
+            unit={b => tn(b.value, '{n} night', '{n} nights')}/>
+          <p className="stat-note">{t('Most of your nights fall on {day}.', { day: weekdayLong(busiest) })}</p>
+        </Panel>}
+
+        {s.spend.length > 0 && <Panel title={t('Tickets')}>
+          <ul className="spend-list">
+            {s.spend.map(x => <li key={x.currency}><strong>{money(x.total, x.currency)}</strong><span>{tn(x.tickets, '{n} ticket', '{n} tickets')}</span></li>)}
+          </ul>
+        </Panel>}
+      </div>
+    </>}
+  </section>;
+}

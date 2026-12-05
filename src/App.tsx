@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, tn } from './i18n';
 import { useLang } from './i18nReact';
 import { LanguageSwitch } from './LanguageSwitch';
-import { Archive, CalendarDays, Disc3, Download, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
+import { Archive, CalendarDays, Disc3, Download, BarChart3, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { EventInput } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
@@ -12,6 +12,7 @@ import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { ConfirmDialog } from './components';
 import { AddPosterModal, Lightbox, PostersPage, buildPosterItems, type PosterItem } from './Posters';
 import { prepareImage } from './images';
+import { StatsPage } from './StatsPage';
 import { buildArchiveZip, readArchiveZip } from './archiveFiles';
 import { countdown, fmtDate, norm, statusLabel, today } from './format';
 import { groupNights, nightTemplate, sectionShows } from './shows';
@@ -22,7 +23,7 @@ import { Wall } from './Wall';
 import { ShowsPage, type EventFilter } from './ShowsPage';
 import { BandsPage, type BandFilter } from './BandsPage';
 
-type Tab = 'overview' | 'artists' | 'events' | 'posters';
+type Tab = 'overview' | 'artists' | 'events' | 'posters' | 'stats';
 type ConcertFormState = {
   open: boolean; event: ConcertEvent | null; preselect?: string; prefill?: Partial<ConcertEvent>;
   billNames?: string[]; initialType?: ShowType; join?: { id: string; title: string; type: ShowType };
@@ -302,7 +303,7 @@ function App() {
     </label>
   </>;
 
-  const title = tab === 'overview' ? t('The wall') : tab === 'artists' ? t('The bands') : tab === 'posters' ? t('The posters') : t('The shows');
+  const title = tab === 'overview' ? t('The wall') : tab === 'artists' ? t('The bands') : tab === 'posters' ? t('The posters') : tab === 'stats' ? t('The stats') : t('The shows');
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -313,6 +314,7 @@ function App() {
         <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={16}/>{t('The bands')}<span className="nav-count">{data.artists.length}</span></button>
         <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={16}/>{t('The shows')}<span className="nav-count">{data.events.length}</span></button>
         <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={16}/>{t('The posters')}<span className="nav-count">{posters.length}</span></button>
+        <button className={tab === 'stats' ? 'active' : ''} aria-current={tab === 'stats' ? 'page' : undefined} onClick={() => setTab('stats')}><BarChart3 size={16}/>{t('The stats')}</button>
       </nav>
       <div className="sidebar-bottom">{archiveButtons()}</div>
     </aside>
@@ -338,6 +340,7 @@ function App() {
           onGoShows={f => { setShowQuery(''); setShowFilter(f); setTab('events'); }}
           posters={posters} onOpenPoster={(list, i) => setLightbox({ items: list, startId: i.att.id })} onGoPosters={() => setTab('posters')}
         />}
+        {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} nameOf={nameOf} onOpenEvent={setSelectedEvent}/>}
         {tab === 'posters' && <PostersPage items={posters} hasShows={data.events.length > 0} onOpen={(list, i) => setLightbox({ items: list, startId: i.att.id })} onAdd={() => setPosterForm({ open: true })}/>}
         {tab === 'artists' && <BandsPage
           artists={data.artists} events={data.events}
@@ -359,6 +362,7 @@ function App() {
 
     {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label={t('Archive actions')}>
       <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> {t('The posters')} ({posters.length})</button>
+      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('stats'); }}><BarChart3 size={14}/> {t('The stats')}</button>
       {archiveButtons(() => setMobileArchiveOpen(false))}
     </div>}
     <nav className="mobile-nav" aria-label={t('Mobile navigation')}>
