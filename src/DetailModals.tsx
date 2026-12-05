@@ -5,6 +5,7 @@ import { Check, ExternalLink, ImagePlus, Paperclip, Pencil, Plus, Star, Ticket, 
 import type { Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role } from './types';
 import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
+import { FileViewer } from './FileViewer';
 import { fmtDate, statusLabel, ticketLabel, today as localToday } from './format';
 
 /* ---------- Artist detail ---------- */
@@ -97,6 +98,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
   const location=[event.venue,event.city,event.state,event.country].filter(Boolean).join(', ');
   const isLocalFile=(a:Attachment)=>a.key.startsWith('local-');
   const files=attachments.filter(a=>a.kind!=='poster');
+  const [viewFile,setViewFile]=useState<string|null>(null);
 
   const addMemory=async()=>{
     if(!newMemory.trim()||memoryBusy) return;
@@ -192,11 +194,12 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
       <Paperclip size={13}/>
       {isLocalFile(a)
         ?<span className="attachment-name">{a.filename} <small>{t('(local demo — file not stored)')}</small></span>
-        :<a href={`/api/attachments/${a.id}/download`} target="_blank" rel="noreferrer" className="attachment-name">{a.filename}</a>}
+        :<button type="button" className="attachment-name" onClick={()=>setViewFile(a.id)} aria-label={t('Open file {name}',{name:a.filename})}>{a.filename}</button>}
       <small>{Math.round(a.size/1024)} {t('KB')}</small>
       <button className="icon-button small" aria-label={t('Remove {name}', { name: a.filename })} onClick={()=>setAttachmentToDelete(a)}><Trash2 size={13}/></button>
     </div>):<div className="muted-note">{t('No files attached yet.')}</div>}
 
+    {viewFile&&<FileViewer files={files.filter(a=>!isLocalFile(a))} startId={viewFile} onClose={()=>setViewFile(null)}/>}
     {attachmentToDelete&&<ConfirmDialog title={t('Remove this file?')} message={t('{name} will be permanently deleted from this show. This cannot be undone.', { name: attachmentToDelete.filename })} confirmLabel={t('Remove file')} danger onCancel={()=>setAttachmentToDelete(null)} onConfirm={()=>{const id=attachmentToDelete.id;setAttachmentToDelete(null);void onDeleteAttachment(id);}}/>}
     {memoryToDelete&&<ConfirmDialog title={t('Delete this memory?')} message={t('This note will be permanently removed from this concert. This cannot be undone.')} confirmLabel={t('Delete memory')} danger onCancel={()=>setMemoryToDelete(null)} onConfirm={()=>{const id=memoryToDelete;setMemoryToDelete(null);void onDeleteMemory(id);}}/>}
   </Modal>;
