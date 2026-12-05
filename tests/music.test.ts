@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createThrottledFetch, albumCover, albumsOfBand, bandOfAlbum, COVER_MAX_CHARS, coverUrl, planAlbum, findDuplicate, musicLookup, musicTotals, musicUrl, parseArtists, parseReleaseGroups, parseReleases, sortAlbums } from '../src/music';
+import { createThrottledFetch, sortByRating, albumCover, albumsOfBand, bandOfAlbum, COVER_MAX_CHARS, coverUrl, planAlbum, findDuplicate, musicLookup, musicTotals, musicUrl, parseArtists, parseReleaseGroups, parseReleases, sortAlbums } from '../src/music';
 import type { Album, Artist } from '../src/types';
 
 const album = (o: Partial<Album>): Album => ({ id: o.id ?? 'x', artist: 'Sepultura', title: 'Roots', status: 'owned', ...o });
@@ -138,5 +138,23 @@ describe('throttled MusicBrainz fetch', () => {
     const f = createThrottledFetch(base, { gap: 0, sleep: async () => undefined });
     expect((await f('https://x/a')).status).toBe(503);
     expect((await f('https://x/a')).status).toBe(200);
+  });
+});
+
+describe('album ratings', () => {
+  it('accepts 1 to 10 with a decimal comma, rounds to one decimal, and ignores it on the to-buy list', () => {
+    const ok = planAlbum({ artist: 'A', title: 'B', rating: '8,46' });
+    expect(ok.ok && ok.fields.rating).toBe(8.5);
+    for (const bad of ['0', '11', 'abc']) expect(planAlbum({ artist: 'A', title: 'B', rating: bad }).ok).toBe(false);
+    const buy = planAlbum({ artist: 'A', title: 'B', status: 'buy', rating: '9' });
+    expect(buy.ok && buy.fields.rating).toBeNull();
+    const cleared = planAlbum({ rating: '' }, { id: '1', artist: 'A', title: 'B', status: 'owned', rating: 7 });
+    expect(cleared.ok && cleared.fields.rating).toBeNull();
+  });
+  it('averages the rated owned albums and lists the best first, unrated last', () => {
+    const list = [album({ id: 'a', title: 'A', rating: 6 }), album({ id: 'b', artist: 'Z', title: 'B', rating: 9 }), album({ id: 'c', title: 'C' }), album({ id: 'd', status: 'listen', title: 'D', rating: 10 })];
+    expect(musicTotals(list)).toMatchObject({ rated: 2, average: 7.5 });
+    expect(sortByRating(list).map(a => a.id)).toEqual(['d', 'b', 'a', 'c']);
+    expect(musicTotals([album({})]).average).toBeNull();
   });
 });

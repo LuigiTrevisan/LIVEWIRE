@@ -5,7 +5,7 @@ import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
 import { ActionMenu, FilterChips } from './components';
 import { norm, statusLabel } from './format';
-import { albumCover, bandOfAlbum, musicTotals, sortAlbums } from './music';
+import { albumCover, bandOfAlbum, musicTotals, sortAlbums, sortByRating } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
 
@@ -34,16 +34,20 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   onAddBand: (name: string) => void;
   onOpenBand: (a: Artist) => void;
 }) {
+  const [byRating, setByRating] = useState(false);
   const totals = useMemo(() => musicTotals(albums), [albums]);
   const shown = useMemo(() => {
     const q = norm(query);
-    return sortAlbums(albums.filter(a => a.status === list && (!q || norm(a.artist).includes(q) || norm(a.title).includes(q))));
-  }, [albums, list, query]);
+    const rows = albums.filter(a => a.status === list && (!q || norm(a.artist).includes(q) || norm(a.title).includes(q)));
+    return byRating && list !== 'buy' ? sortByRating(rows) : sortAlbums(rows);
+  }, [albums, list, query, byRating]);
+  const flat = byRating && list !== 'buy';
   const groups = useMemo(() => {
+    if (flat) return shown.length ? [shown] : [];
     const m = new Map<string, Album[]>();
     for (const a of shown) { const k = normName(a.artist); m.set(k, [...(m.get(k) ?? []), a]); }
     return [...m.values()];
-  }, [shown]);
+  }, [shown, flat]);
 
   const spent = Object.entries(totals.spent).map(([c, n]) => money(n, c)).join(' + ');
   const target = (() => {
@@ -63,26 +67,31 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
       { value: 'buy', label: ALBUM_STATUS_LABEL.buy, count: totals.buy },
       { value: 'listen', label: ALBUM_STATUS_LABEL.listen, count: totals.listen },
     ]}/>
-    {list === 'owned' && spent && <p className="music-note">{t('Spent on CDs: {amount}', { amount: spent })}</p>}
+    {list !== 'buy' && albums.some(a => a.status === list) && <div className="sort-row" role="group" aria-label={t('Sort albums')}>
+      <button type="button" className={!byRating ? 'chosen' : ''} aria-pressed={!byRating} onClick={() => setByRating(false)}>{t('By band')}</button>
+      <button type="button" className={byRating ? 'chosen' : ''} aria-pressed={byRating} onClick={() => setByRating(true)}>{t('Best rated')}</button>
+    </div>}
+    {list === 'owned' && (spent || totals.average !== null) && <p className="music-note">{[spent && t('Spent on CDs: {amount}', { amount: spent }), totals.average !== null && t('Average rating: {avg} · {n} rated', { avg: totals.average, n: totals.rated })].filter(Boolean).join(' · ')}</p>}
     {list === 'buy' && target && <p className="music-note">{t('Shopping list: {amount}', { amount: target })}</p>}
 
     {groups.map(items => {
-      const band = bandOfAlbum(items[0], artists);
-      return <section key={normName(items[0].artist)} className="album-group">
-        <div className="album-group-head">
+      const band = flat ? undefined : bandOfAlbum(items[0], artists);
+      return <section key={flat ? 'flat' : normName(items[0].artist)} className="album-group">
+        {!flat && <div className="album-group-head">
           <h2 className="group-head">{items[0].artist}</h2>
           {band
             ? <button type="button" className={`band-chip ${band.status}`} onClick={() => onOpenBand(band)}>{statusLabel[band.status]}</button>
             : <button type="button" className="band-chip add" onClick={() => onAddBand(items[0].artist)}><UserPlus size={12}/> {t('Add to bands I want to see')}</button>}
-        </div>
+        </div>}
         <ul className="album-list">
           {items.map(a => <li className="album" key={a.id}>
             <Cover album={a}/>
             <button type="button" className="album-main" onClick={() => onEdit(a)} aria-label={t('Edit {name}', { name: a.title })}>
               <span className="album-title">{a.title}</span>
-              <small>{[a.year, a.edition, a.label].filter(Boolean).join(' · ') || ' '}</small>
+              <small>{[flat ? a.artist : null, a.year, a.edition, a.label].filter(Boolean).join(' · ') || ' '}</small>
               {(a.price ?? 0) > 0 && <small className="album-price">{money(a.price!, a.currency || 'BRL')}</small>}
             </button>
+            {a.rating != null && <span className="album-rating" aria-label={t('Rated {n} out of 10', { n: a.rating })}>{a.rating}<small>/10</small></span>}
             <ActionMenu label={t('Actions for {name}', { name: a.title })} items={[
               ...(a.status !== 'owned' ? [{ label: t('Move to collection'), onSelect: () => onMove(a, 'owned') }] : []),
               ...(a.status === 'listen' ? [{ label: t('Move to to-buy'), onSelect: () => onMove(a, 'buy') }] : []),

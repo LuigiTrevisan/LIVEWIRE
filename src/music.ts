@@ -27,15 +27,22 @@ export const sortAlbums = (list: Album[]): Album[] =>
 export const findDuplicate = (albums: Album[], artist: string, title: string, ignoreId?: string): Album | undefined =>
   albums.find(a => a.id !== ignoreId && normName(a.artist) === normName(artist) && normName(a.title) === normName(title));
 
-export interface MusicTotals { owned: number; buy: number; listen: number; bands: number; spent: Record<string, number> }
+export interface MusicTotals { owned: number; buy: number; listen: number; bands: number; spent: Record<string, number>; rated: number; average: number | null }
 export const musicTotals = (albums: Album[]): MusicTotals => {
-  const t: MusicTotals = { owned: 0, buy: 0, listen: 0, bands: new Set(albums.filter(a => a.status === 'owned').map(a => normName(a.artist))).size, spent: {} };
+  const t: MusicTotals = { owned: 0, buy: 0, listen: 0, bands: new Set(albums.filter(a => a.status === 'owned').map(a => normName(a.artist))).size, spent: {}, rated: 0, average: null };
+  let sum = 0;
   for (const a of albums) {
     t[a.status]++;
+    if (a.status === 'owned' && typeof a.rating === 'number') { t.rated++; sum += a.rating; }
     if (a.status === 'owned' && a.price && a.price > 0) { const c = a.currency || 'BRL'; t.spent[c] = (t.spent[c] ?? 0) + a.price; }
   }
+  if (t.rated) t.average = Math.round((sum / t.rated) * 10) / 10;
   return t;
 };
+
+/** Best rated first; unrated ones last, in the usual order. */
+export const sortByRating = (list: Album[]): Album[] =>
+  sortAlbums(list).sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
 
 /* ---------- MusicBrainz and Cover Art Archive (both free, no account) ---------- */
 
@@ -215,6 +222,13 @@ export function planAlbum(input: Record<string, unknown>, base?: Album): AlbumPl
     if (!Number.isFinite(price)) return { ok: false, error: 'Price must be a number.' };
     if (price < 0) return { ok: false, error: 'Price cannot be negative.' };
   }
+  const ratingRaw = pick('rating');
+  let rating: number | null = null;
+  if (status !== 'buy' && ratingRaw !== null && ratingRaw !== undefined && ratingRaw !== '') {
+    rating = Number(String(ratingRaw).replace(',', '.'));
+    if (!Number.isFinite(rating) || rating < 1 || rating > 10) return { ok: false, error: 'Rating must be between 1 and 10.' };
+    rating = Math.round(rating * 10) / 10;
+  }
   const link = text(pick('link'), 500);
   if (link && !isHttp(link)) return { ok: false, error: 'Link must start with http:// or https://.' };
   const bought = text(pick('bought_on'));
@@ -226,7 +240,7 @@ export function planAlbum(input: Record<string, unknown>, base?: Album): AlbumPl
   const cover_data = typeof cover === 'string' && cover ? cover : null;
   if (cover_data && (!/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(cover_data) || cover_data.length > COVER_MAX_CHARS)) return { ok: false, error: 'This cover image is not valid.' };
   return { ok: true, fields: {
-    artist, title, year, status, mbid, barcode, cover_data,
+    artist, title, year, status, mbid, barcode, cover_data, rating,
     label: text(pick('label')), edition: text(pick('edition')),
     price, currency: price === null ? null : text(pick('currency'), 8) ?? 'BRL',
     bought_on: status === 'owned' ? bought : null,

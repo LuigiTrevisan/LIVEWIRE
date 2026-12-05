@@ -75,6 +75,8 @@ export interface Album {
   barcode?: string | null;
   /** A cover you added yourself (small data URL); wins over the MusicBrainz one. */
   cover_data?: string | null;
+  /** 1 to 10, like the shows. Not used on the to-buy list. */
+  rating?: number | null;
   label?: string | null;
   /** e.g. "2019 remaster", "digipak". */
   edition?: string | null;

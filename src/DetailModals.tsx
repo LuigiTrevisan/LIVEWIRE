@@ -67,7 +67,7 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onOpenMu
       </button>;
     }):<div className="muted-note">{t('No individual shows logged for this band.')}</div>}
     <div className="form-label">{t('ALBUMS /')} {albums.length}</div>
-    {albums.length>0&&<ul className="mini-albums">{[...albums].sort((a,b)=>(a.year??9999)-(b.year??9999)).map(a=><li key={a.id}><Cover album={a} size={36}/><span>{a.title}{a.year?<small> {a.year}</small>:null}</span><em className={`album-tag ${a.status}`}>{ALBUM_STATUS_LABEL[a.status]}</em></li>)}</ul>}
+    {albums.length>0&&<ul className="mini-albums">{[...albums].sort((a,b)=>(a.year??9999)-(b.year??9999)).map(a=><li key={a.id}><Cover album={a} size={36}/><span>{a.title}{a.year?<small> {a.year}</small>:null}</span>{a.rating!=null&&<span className="album-rating">{a.rating}<small>/10</small></span>}<em className={`album-tag ${a.status}`}>{ALBUM_STATUS_LABEL[a.status]}</em></li>)}</ul>}
     <div className="detail-actions">
       <button className="ghost-button" onClick={onAddAlbum}><Plus size={14}/> {t('Add album')}</button>
       {albums.length>0&&<button className="ghost-button" onClick={onOpenMusic}>{t('Open in the music library')}</button>}

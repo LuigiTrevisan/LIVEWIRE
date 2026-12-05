@@ -208,7 +208,7 @@ async function listAlbums(db:D1Database):Promise<Album[]>{
     return r.results??[];
   }catch(err){console.warn('[albums] not available yet:',err instanceof Error?err.message:err);return [];}
 }
-const ALBUM_COLUMNS=['artist','title','year','status','mbid','barcode','cover_data','label','edition','price','currency','bought_on','link','notes'] as const;
+const ALBUM_COLUMNS=['artist','title','year','status','mbid','barcode','cover_data','rating','label','edition','price','currency','bought_on','link','notes'] as const;
 const dupAlbum=async(db:D1Database,artist:string,title:string,ignoreId?:string)=>{
   const rows=await db.prepare('SELECT id,artist,title FROM albums').all<{id:string;artist:string;title:string}>();
   return (rows.results??[]).find(r=>r.id!==ignoreId&&normName(r.artist)===normName(artist)&&normName(r.title)===normName(title));
