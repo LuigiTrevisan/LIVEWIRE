@@ -7,7 +7,7 @@ import { applyPlan, isEmptyPlan, nightIdsOf, nightRows, planNightMigration, plan
 import type { ShowType } from './nights';
 import { deleteBlob, getBlob, putBlob } from './blobstore';
 import type { PreparedImage } from './images';
-import { findDuplicate, mbFetch, musicLookup, planAlbum } from './music';
+import { findDuplicate, mbFetch, musicLookup, planAlbum, planBulkAlbums } from './music';
 import type { MbAlbum, MbArtist, MusicQuery } from './music';
 
 const KEY='livewire-demo-v1';
@@ -104,6 +104,18 @@ export const api={
     d.albums.push(a);writeLocal(d);return a;
   }
   return request('/api/albums',{method:'POST',body:JSON.stringify(input)});
+ },
+ /** Adds many albums at once. Ones already in the library are skipped, not errors. */
+ async addAlbums(items:Partial<Album>[]):Promise<{added:number;skipped:number}>{
+  if(local()){
+    const d=readLocal();
+    const plan=planBulkAlbums(items,d.albums);
+    if(!plan.ok) throw new Error(t(plan.error));
+    const now=new Date().toISOString();
+    for(const f of plan.fields) d.albums.push({id:crypto.randomUUID(),...f,created_at:now});
+    writeLocal(d);return {added:plan.fields.length,skipped:plan.skipped};
+  }
+  return request('/api/albums/bulk',{method:'POST',body:JSON.stringify({albums:items})});
  },
  async updateAlbum(id:string,patch:Partial<Album>):Promise<Album>{
   if(local()){

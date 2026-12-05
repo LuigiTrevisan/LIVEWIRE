@@ -8,7 +8,7 @@ import type { Snapshot } from '../src/status';
 import { isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigration, planNightSave, showTypeOf } from '../src/nights';
 import type { NightPlan, ShowType } from '../src/nights';
 import type { Album, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
-import { MB_USER_AGENT, musicLookup, planAlbum, type MusicQuery } from '../src/music';
+import { MB_USER_AGENT, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 
 interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
@@ -482,6 +482,15 @@ export default {
     const album={id:id(),...f};
     await env.DB.prepare(`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')}) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')})`).bind(album.id,...ALBUM_COLUMNS.map(c=>f[c])).run();
     return json(album,201);
+   }
+   if(url.pathname==='/api/albums/bulk'&&request.method==='POST'){
+    const body=await request.json().catch(()=>({})) as {albums?:unknown};
+    const existing=await env.DB.prepare('SELECT artist,title FROM albums').all<{artist:string;title:string}>();
+    const plan=planBulkAlbums(body.albums,existing.results??[]);
+    if(!plan.ok) return json({error:plan.error},400);
+    const insert=env.DB.prepare(`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')}) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')})`);
+    for(let i=0;i<plan.fields.length;i+=50) await env.DB.batch(plan.fields.slice(i,i+50).map(f=>insert.bind(id(),...ALBUM_COLUMNS.map(c=>f[c]))));
+    return json({added:plan.fields.length,skipped:plan.skipped},201);
    }
    const albumMatch=url.pathname.match(/^\/api\/albums\/([^/]+)$/);
    if(albumMatch&&request.method==='PATCH'){

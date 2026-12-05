@@ -247,3 +247,24 @@ export function planAlbum(input: Record<string, unknown>, base?: Album): AlbumPl
     link, notes: text(pick('notes'), 2000),
   } };
 }
+
+export const MAX_BULK_ALBUMS = 200;
+export type BulkPlan = { ok: true; fields: AlbumFields[]; skipped: number } | { ok: false; error: string };
+
+/** Checks a batch of albums. Already-owned and repeated ones are skipped (counted), invalid ones too; the rest come back clean. */
+export function planBulkAlbums(inputs: unknown, existing: { artist: string; title: string }[]): BulkPlan {
+  if (!Array.isArray(inputs) || inputs.length === 0) return { ok: false, error: 'Nothing to add.' };
+  if (inputs.length > MAX_BULK_ALBUMS) return { ok: false, error: 'Too many albums at once.' };
+  const seen = new Set(existing.map(a => `${normName(a.artist)}\u0000${normName(a.title)}`));
+  const fields: AlbumFields[] = [];
+  let skipped = 0;
+  for (const raw of inputs) {
+    const plan = planAlbum((raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>);
+    if (!plan.ok) { skipped++; continue; }
+    const key = `${normName(plan.fields.artist)}\u0000${normName(plan.fields.title)}`;
+    if (seen.has(key)) { skipped++; continue; }
+    seen.add(key);
+    fields.push(plan.fields);
+  }
+  return { ok: true, fields, skipped };
+}

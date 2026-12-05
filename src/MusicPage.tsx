@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Disc3, Plus, Search, UserPlus } from 'lucide-react';
+import { ClipboardList, Disc3, ListMusic, Plus, Search, UserPlus } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
@@ -21,13 +21,15 @@ export function Cover({ album, size = 56 }: { album: Pick<Album, 'mbid' | 'title
   </span>;
 }
 
-export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onEdit, onDelete, onMove, onAddBand, onOpenBand }: {
+export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onEdit, onDelete, onMove, onAddBand, onOpenBand }: {
   albums: Album[];
   artists: Artist[];
   list: AlbumStatus;
   onList: (s: AlbumStatus) => void;
   query: string; onQuery: (v: string) => void;
   onAdd: () => void;
+  onDiscography: () => void;
+  onPaste: () => void;
   onEdit: (a: Album) => void;
   onDelete: (a: Album) => void;
   onMove: (a: Album, to: AlbumStatus) => void;
@@ -60,6 +62,10 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
     <div className="page-heading">
       <div><p className="page-kicker">{tn(totals.owned, '{n} CD', '{n} CDs')}{totals.bands > 0 && ` · ${tn(totals.bands, '{n} band', '{n} bands')}`}</p><h1>{t('The music')}</h1></div>
       <button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add album')}</button>
+    </div>
+    <div className="music-tools">
+      <button type="button" className="ghost-button" onClick={onDiscography}><ListMusic size={14}/> {t('Pick from a discography')}</button>
+      <button type="button" className="ghost-button" onClick={onPaste}><ClipboardList size={14}/> {t('Paste a list')}</button>
     </div>
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band or album…')} aria-label={t('Search albums')} type="search"/></label>
     <FilterChips label={t('Filter albums')} value={list} onChange={onList} options={[

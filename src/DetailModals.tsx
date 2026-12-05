@@ -1,22 +1,24 @@
 import { PosterImage, type PosterItem } from './Posters';
 import { t } from './i18n';
 import { useState } from 'react';
-import { Check, ExternalLink, ImagePlus, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
+import { Check, ExternalLink, Headphones, ImagePlus, ListMusic, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
 import type { Album, Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role } from './types';
 import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
 import { FileViewer } from './FileViewer';
 import { Cover } from './MusicPage';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
+import { normName } from './status';
 import { fmtDate, statusLabel, ticketLabel, today as localToday } from './format';
 
 /* ---------- Artist detail ---------- */
 
-export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onOpenMusic, nightMates, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
+export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onAddDiscography, onOpenMusic, nightMates, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
   artist:Artist;
   events:ConcertEvent[];
   albums:Album[];
   onAddAlbum:()=>void;
+  onAddDiscography:()=>void;
   onOpenMusic:()=>void;
   /** The other bands on the same night as one of this band's shows. */
   nightMates:(e:ConcertEvent)=>string[];
@@ -70,6 +72,7 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onOpenMu
     {albums.length>0&&<ul className="mini-albums">{[...albums].sort((a,b)=>(a.year??9999)-(b.year??9999)).map(a=><li key={a.id}><Cover album={a} size={36}/><span>{a.title}{a.year?<small> {a.year}</small>:null}</span>{a.rating!=null&&<span className="album-rating">{a.rating}<small>/10</small></span>}<em className={`album-tag ${a.status}`}>{ALBUM_STATUS_LABEL[a.status]}</em></li>)}</ul>}
     <div className="detail-actions">
       <button className="ghost-button" onClick={onAddAlbum}><Plus size={14}/> {t('Add album')}</button>
+      <button className="ghost-button" onClick={onAddDiscography}><ListMusic size={14}/> {t('Pick from a discography')}</button>
       {albums.length>0&&<button className="ghost-button" onClick={onOpenMusic}>{t('Open in the music library')}</button>}
     </div>
     <button className="primary-button full" onClick={onAddEvent}><Plus size={16}/> {t('LOG A SHOW FOR THIS BAND')}</button>
@@ -78,11 +81,13 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onOpenMu
 
 /* ---------- Concert detail ---------- */
 
-export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
+export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
   event:ConcertEvent;
   artist?:Artist;
   sameNight:{event:ConcertEvent;name:string;role?:Role|null}[];
   onOpenSibling:(e:ConcertEvent)=>void;
+  /** Opens the discography picker for every band of the night, ready to fill the to-hear list. */
+  onPrepare:(bands:string[])=>void;
   memories:Memory[];
   attachments:Attachment[];
   posters:PosterItem[];
@@ -110,6 +115,8 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
   const isLocalFile=(a:Attachment)=>a.key.startsWith('local-');
   const files=attachments.filter(a=>a.kind!=='poster');
   const [viewFile,setViewFile]=useState<string|null>(null);
+  const nightBands=[...new Map([artist?.name??event.artist_name,...sameNight.map(s=>s.name),...(Array.isArray(event.lineup)?event.lineup:[])]
+    .filter((n):n is string=>Boolean(n&&n.trim())).map(n=>[normName(n),n.trim()] as const)).values()];
 
   const addMemory=async()=>{
     if(!newMemory.trim()||memoryBusy) return;
@@ -137,6 +144,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onOpenSibling, me
       {sameNight.map(s=><button type="button" key={s.event.id} className="chip link" onClick={()=>onOpenSibling(s.event)}>{s.name}{s.role&&<small> · {ROLE_LABEL[s.role]}</small>}</button>)}
     </div>}
     <div className="detail-actions">
+      {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={()=>onPrepare(nightBands)}><Headphones size={14}/> {t('Prepare for the show')}</button>}
       {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={onMarkAttended}><Check size={14}/> {t('Mark attended')}</button>}
       <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> {t('Edit')}</button>
       <button className="ghost-button danger" onClick={onDelete}><Trash2 size={14}/> {t('Delete')}</button>
