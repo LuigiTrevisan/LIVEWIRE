@@ -6,9 +6,9 @@ export const seedArtists: Artist[] = entries.map(([name,genre,status])=>({id:slu
 function slug(s:string){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
 const idByName = new Map(seedArtists.map(a=>[a.name,a.id]));
 export const seedEvents: ConcertEvent[] = [
-{ id:'event-apc-2026', artist_id:idByName.get('A Perfect Circle')!, event_name:'A Perfect Circle — details to confirm', ticket_status:'purchased' },
-{ id:'event-acid-king', artist_id:idByName.get('Acid King')!, event_name:'Acid King — details to confirm', ticket_status:'purchased' },
-{ id:'event-fresno', artist_id:idByName.get('Fresno')!, event_name:'Fresno — details to confirm', ticket_status:'purchased' },
-{ id:'event-maneva', artist_id:idByName.get('Maneva')!, event_name:'Maneva — details to confirm', ticket_status:'purchased' },
-{ id:'event-aic-2027', artist_id:idByName.get('Alice In Chains')!, event_name:'Alice In Chains — details to confirm', ticket_status:'purchased' }
+{ id:'event-apc-2026', artist_id:idByName.get('A Perfect Circle')!, ticket_status:'purchased' },
+{ id:'event-acid-king', artist_id:idByName.get('Acid King')!, ticket_status:'purchased' },
+{ id:'event-fresno', artist_id:idByName.get('Fresno')!, ticket_status:'purchased' },
+{ id:'event-maneva', artist_id:idByName.get('Maneva')!, ticket_status:'purchased' },
+{ id:'event-aic-2027', artist_id:idByName.get('Alice In Chains')!, ticket_status:'purchased' }
 ];

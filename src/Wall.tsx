@@ -75,9 +75,9 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
     <div className="hero-slab">
       <h1 aria-label={t('Livewire')}>{t('LIVE')}<br/><em>{t('WIRE')}</em></h1>
       <div className="hero-stats" role="group" aria-label={t('Your collection')}>
-        <button onClick={() => onGoBands('attended')}><strong>{String(counts.attended).padStart(2, '0')}</strong><span>{t('Seen live')}</span></button>
+        <button onClick={() => onGoBands('attended')}><strong>{String(counts.attended).padStart(2, '0')}</strong><span>{t('Bands seen')}</span></button>
         <button onClick={() => onGoBands('ticketed')}><strong>{String(counts.ticketed).padStart(2, '0')}</strong><span>{t('Tickets in hand')}</span></button>
-        <button onClick={() => onGoBands('want')}><strong>{String(counts.want).padStart(2, '0')}</strong><span>{t('Still to catch')}</span></button>
+        <button onClick={() => onGoBands('want')}><strong>{String(counts.want).padStart(2, '0')}</strong><span>{t('Bands to catch')}</span></button>
       </div>
     </div>
 

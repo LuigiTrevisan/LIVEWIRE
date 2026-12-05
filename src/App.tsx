@@ -211,7 +211,7 @@ function App() {
   const editMemory = async (id: string, note: string) => { const ok = await run(() => api.updateMemory(id, note), t('Memory updated.')); if (!ok) throw new Error(t('Memory was not saved.')); };
   const deleteMemory = async (id: string) => { await run(() => api.deleteMemory(id), t('Memory deleted.')); };
   const uploadAttachment = async (file: File) => { if (!selectedEvent) throw new Error(t('No show selected.')); const ok = await run(() => api.addAttachment(selectedEvent.id, file), t('File attached.')); if (!ok) throw new Error(t('File was not attached.')); };
-  const deleteAttachment = async (id: string) => { await run(() => api.deleteAttachment(id), t('Attachment removed.')); };
+  const deleteAttachment = async (id: string, message = t('Attachment removed.')) => { await run(() => api.deleteAttachment(id), message); };
   const uploadPoster = async (eventId: string, file: File) => {
     setSaving(true);
     try {
@@ -224,7 +224,7 @@ function App() {
   };
   const askRemovePoster = (att: { id: string; filename: string }) => setConfirm({
     title: t('Remove this poster?'), message: t('{name} will be permanently deleted, including the full-quality original. This cannot be undone.', { name: att.filename }), confirmLabel: t('Remove poster'),
-    action: async () => { setConfirm(null); await deleteAttachment(att.id); },
+    action: async () => { setConfirm(null); await deleteAttachment(att.id, t('Poster removed.')); },
   });
 
   /* ---------- export / import ---------- */
@@ -321,7 +321,7 @@ function App() {
       <header className="topbar">
         <div className="breadcrumb">{t('LIVEWIRE')}<span className="sep">//</span><span className="crumb">{title.toUpperCase()}</span></div>
         <div className="topbar-right">
-        {nextShow?.event_date && <button className="next-chip" onClick={() => { setShowFilter('upcoming'); setTab('events'); }}>
+        {tab !== 'overview' && nextShow?.event_date && <button className="next-chip" onClick={() => { setShowFilter('upcoming'); setTab('events'); }}>
           <span className="pulse" aria-hidden="true"/>{t('Next:')} {nameOf(nextShow)} <b>{countdown(nextShow.event_date)}</b>
         </button>}
         <LanguageSwitch/>
