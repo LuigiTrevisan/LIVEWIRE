@@ -1,0 +1,100 @@
+import { useMemo, useState } from 'react';
+import { Disc3, Plus, Search, UserPlus } from 'lucide-react';
+import { t, tn } from './i18n';
+import { localeTag } from './i18n';
+import type { Album, AlbumStatus, Artist } from './types';
+import { ActionMenu, FilterChips } from './components';
+import { norm, statusLabel } from './format';
+import { bandOfAlbum, coverUrl, musicTotals, sortAlbums } from './music';
+import { ALBUM_STATUS_LABEL } from './MusicLabels';
+import { normName } from './status';
+
+export const money = (n: number, currency = 'BRL') => {
+  try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, maximumFractionDigits: 2 }).format(n); } catch { return `${currency} ${Math.round(n)}`; }
+};
+
+export function Cover({ album, size = 56 }: { album: Pick<Album, 'mbid' | 'title'>; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  return <span className="cover" style={{ width: size, height: size }} aria-hidden="true">
+    {album.mbid && !broken ? <img src={coverUrl(album.mbid)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)}/> : <Disc3 size={Math.round(size * 0.42)}/>}
+  </span>;
+}
+
+export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onEdit, onDelete, onMove, onAddBand, onOpenBand }: {
+  albums: Album[];
+  artists: Artist[];
+  list: AlbumStatus;
+  onList: (s: AlbumStatus) => void;
+  query: string; onQuery: (v: string) => void;
+  onAdd: () => void;
+  onEdit: (a: Album) => void;
+  onDelete: (a: Album) => void;
+  onMove: (a: Album, to: AlbumStatus) => void;
+  onAddBand: (name: string) => void;
+  onOpenBand: (a: Artist) => void;
+}) {
+  const totals = useMemo(() => musicTotals(albums), [albums]);
+  const shown = useMemo(() => {
+    const q = norm(query);
+    return sortAlbums(albums.filter(a => a.status === list && (!q || norm(a.artist).includes(q) || norm(a.title).includes(q))));
+  }, [albums, list, query]);
+  const groups = useMemo(() => {
+    const m = new Map<string, Album[]>();
+    for (const a of shown) { const k = normName(a.artist); m.set(k, [...(m.get(k) ?? []), a]); }
+    return [...m.values()];
+  }, [shown]);
+
+  const spent = Object.entries(totals.spent).map(([c, n]) => money(n, c)).join(' + ');
+  const target = (() => {
+    const by: Record<string, number> = {};
+    for (const a of albums) if (a.status === 'buy' && a.price) by[a.currency || 'BRL'] = (by[a.currency || 'BRL'] ?? 0) + a.price;
+    return Object.entries(by).map(([c, n]) => money(n, c)).join(' + ');
+  })();
+
+  return <section className="page">
+    <div className="page-heading">
+      <div><p className="page-kicker">{tn(totals.owned, '{n} CD', '{n} CDs')}{totals.bands > 0 && ` · ${tn(totals.bands, '{n} band', '{n} bands')}`}</p><h1>{t('The music')}</h1></div>
+      <button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add album')}</button>
+    </div>
+    <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band or album…')} aria-label={t('Search albums')} type="search"/></label>
+    <FilterChips label={t('Filter albums')} value={list} onChange={onList} options={[
+      { value: 'owned', label: ALBUM_STATUS_LABEL.owned, count: totals.owned },
+      { value: 'buy', label: ALBUM_STATUS_LABEL.buy, count: totals.buy },
+      { value: 'listen', label: ALBUM_STATUS_LABEL.listen, count: totals.listen },
+    ]}/>
+    {list === 'owned' && spent && <p className="music-note">{t('Spent on CDs: {amount}', { amount: spent })}</p>}
+    {list === 'buy' && target && <p className="music-note">{t('Shopping list: {amount}', { amount: target })}</p>}
+
+    {groups.map(items => {
+      const band = bandOfAlbum(items[0], artists);
+      return <section key={normName(items[0].artist)} className="album-group">
+        <div className="album-group-head">
+          <h2 className="group-head">{items[0].artist}</h2>
+          {band
+            ? <button type="button" className={`band-chip ${band.status}`} onClick={() => onOpenBand(band)}>{statusLabel[band.status]}</button>
+            : <button type="button" className="band-chip add" onClick={() => onAddBand(items[0].artist)}><UserPlus size={12}/> {t('Add to bands I want to see')}</button>}
+        </div>
+        <ul className="album-list">
+          {items.map(a => <li className="album" key={a.id}>
+            <Cover album={a}/>
+            <button type="button" className="album-main" onClick={() => onEdit(a)} aria-label={t('Edit {name}', { name: a.title })}>
+              <span className="album-title">{a.title}</span>
+              <small>{[a.year, a.edition, a.label].filter(Boolean).join(' · ') || ' '}</small>
+              {(a.price ?? 0) > 0 && <small className="album-price">{money(a.price!, a.currency || 'BRL')}</small>}
+            </button>
+            <ActionMenu label={t('Actions for {name}', { name: a.title })} items={[
+              ...(a.status !== 'owned' ? [{ label: t('Move to collection'), onSelect: () => onMove(a, 'owned') }] : []),
+              ...(a.status === 'listen' ? [{ label: t('Move to to-buy'), onSelect: () => onMove(a, 'buy') }] : []),
+              ...(a.status === 'buy' ? [{ label: t('Move to to-hear'), onSelect: () => onMove(a, 'listen') }] : []),
+              { label: t('Edit'), onSelect: () => onEdit(a) },
+              { label: t('Delete'), danger: true, onSelect: () => onDelete(a) },
+            ]}/>
+          </li>)}
+        </ul>
+      </section>;
+    })}
+    {shown.length === 0 && (albums.length === 0
+      ? <div className="empty-state-card"><h2>{t('Your music starts here')}</h2><p>{t('Add the CDs you own, the ones you want to buy and the albums you want to hear.')}</p><button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add your first album')}</button></div>
+      : <p className="empty-state">{query ? t('No albums match.') : list === 'owned' ? t('No CDs in the collection yet.') : list === 'buy' ? t('Nothing on the to-buy list.') : t('Nothing in the to-hear queue.')}</p>)}
+  </section>;
+}

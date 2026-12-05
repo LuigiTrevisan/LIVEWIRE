@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, tn } from './i18n';
 import { useLang } from './i18nReact';
 import { LanguageSwitch } from './LanguageSwitch';
-import { Archive, CalendarDays, Disc3, Download, BarChart3, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
+import { Album as AlbumIcon, Archive, CalendarDays, Disc3, Download, BarChart3, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { EventInput } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
@@ -10,6 +10,10 @@ import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { ConfirmDialog } from './components';
+import { AlbumFormModal, type AlbumFormValues } from './AlbumForm';
+import { MusicPage } from './MusicPage';
+import { albumsOfBand } from './music';
+import type { Album, AlbumStatus } from './types';
 import { AddPosterModal, Lightbox, PostersPage, buildPosterItems, type PosterItem } from './Posters';
 import { prepareImage } from './images';
 import { StatsPage } from './StatsPage';
@@ -23,7 +27,7 @@ import { Wall } from './Wall';
 import { ShowsPage, type EventFilter } from './ShowsPage';
 import { BandsPage, type BandFilter } from './BandsPage';
 
-type Tab = 'overview' | 'artists' | 'events' | 'posters' | 'stats';
+type Tab = 'overview' | 'artists' | 'events' | 'posters' | 'stats' | 'music';
 type ConcertFormState = {
   open: boolean; event: ConcertEvent | null; preselect?: string; prefill?: Partial<ConcertEvent>;
   billNames?: string[]; initialType?: ShowType; join?: { id: string; title: string; type: ShowType };
@@ -49,6 +53,9 @@ function App() {
   const toastTimer = useRef<number | null>(null);
   const [mobileArchiveOpen, setMobileArchiveOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ items: PosterItem[]; startId: string } | null>(null);
+  const [albumList, setAlbumList] = useState<AlbumStatus>('owned');
+  const [albumQuery, setAlbumQuery] = useState('');
+  const [albumForm, setAlbumForm] = useState<{ open: boolean; album: Album | null; artist?: string; status?: AlbumStatus }>({ open: false, album: null });
   const [posterForm, setPosterForm] = useState<{ open: boolean; eventId?: string }>({ open: false });
 
   const reload = async () => {
@@ -140,6 +147,29 @@ function App() {
       action: async () => { setConfirm(null); const ok = await run(() => api.deleteArtist(a.id), t('{name} deleted.', { name: a.name })); if (ok) setSelectedArtist(null); },
     });
   };
+
+  /* ---------- music ---------- */
+  const albums = data.albums ?? [];
+  const submitAlbumForm = async (values: AlbumFormValues) => {
+    const { addBand, bandGenre, ...typed } = values;
+    const fields = typed as Partial<Album>;
+    const editing = albumForm.album;
+    setSaving(true);
+    try {
+      if (editing) await api.updateAlbum(editing.id, fields); else await api.addAlbum(fields);
+      if (addBand && fields.artist) await api.addArtist({ name: fields.artist, genre: bandGenre?.trim() || 'Unclassified', status: 'want' }).catch(() => undefined);
+      await reload();
+      setAlbumList(fields.status ?? 'owned');
+      setAlbumForm({ open: false, album: null });
+      notify(editing ? t('Album updated.') : addBand ? t('Album added, and the band too.') : t('Album added.'));
+    } finally { setSaving(false); }
+  };
+  const moveAlbum = (a: Album, to: AlbumStatus) => void run(() => api.updateAlbum(a.id, { status: to, bought_on: to === 'owned' ? today() : null }), to === 'owned' ? t('{name} is in your collection.', { name: a.title }) : t('Moved.'));
+  const askDeleteAlbum = (a: Album) => setConfirm({
+    title: t('Delete {name}?', { name: a.title }), message: t('This album will be removed from your library. This cannot be undone.'), confirmLabel: t('Delete album'),
+    action: async () => { setConfirm(null); setAlbumForm({ open: false, album: null }); await run(() => api.deleteAlbum(a.id), t('Album deleted.')); },
+  });
+  const addBandFromAlbum = (name: string) => void run(() => api.addArtist({ name, genre: 'Unclassified', status: 'want' }), t('{name} added to your bands.', { name }));
 
   /* ---------- show actions ---------- */
   const submitConcertForm = async (values: ConcertFormValues) => {
@@ -303,7 +333,7 @@ function App() {
     </label>
   </>;
 
-  const title = tab === 'overview' ? t('The wall') : tab === 'artists' ? t('The bands') : tab === 'posters' ? t('The posters') : tab === 'stats' ? t('The stats') : t('The shows');
+  const title = tab === 'overview' ? t('The wall') : tab === 'artists' ? t('The bands') : tab === 'posters' ? t('The posters') : tab === 'stats' ? t('The stats') : tab === 'music' ? t('The music') : t('The shows');
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -314,6 +344,7 @@ function App() {
         <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Disc3 size={16}/>{t('The bands')}<span className="nav-count">{data.artists.length}</span></button>
         <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={16}/>{t('The shows')}<span className="nav-count">{data.events.length}</span></button>
         <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={16}/>{t('The posters')}<span className="nav-count">{posters.length}</span></button>
+        <button className={tab === 'music' ? 'active' : ''} aria-current={tab === 'music' ? 'page' : undefined} onClick={() => setTab('music')}><AlbumIcon size={16}/>{t('The music')}<span className="nav-count">{albums.filter(a => a.status === 'owned').length}</span></button>
         <button className={tab === 'stats' ? 'active' : ''} aria-current={tab === 'stats' ? 'page' : undefined} onClick={() => setTab('stats')}><BarChart3 size={16}/>{t('The stats')}</button>
       </nav>
       <div className="sidebar-bottom">{archiveButtons()}</div>
@@ -340,6 +371,9 @@ function App() {
           onGoShows={f => { setShowQuery(''); setShowFilter(f); setTab('events'); }}
           posters={posters} onOpenPoster={(list, i) => setLightbox({ items: list, startId: i.att.id })} onGoPosters={() => setTab('posters')}
         />}
+        {tab === 'music' && <MusicPage albums={albums} artists={data.artists} list={albumList} onList={setAlbumList} query={albumQuery} onQuery={setAlbumQuery}
+          onAdd={() => setAlbumForm({ open: true, album: null, status: albumList })} onEdit={a => setAlbumForm({ open: true, album: a })} onDelete={askDeleteAlbum}
+          onMove={moveAlbum} onAddBand={addBandFromAlbum} onOpenBand={setSelectedArtist}/>}
         {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} nameOf={nameOf} onOpenEvent={setSelectedEvent}/>}
         {tab === 'posters' && <PostersPage items={posters} hasShows={data.events.length > 0} onOpen={(list, i) => setLightbox({ items: list, startId: i.att.id })} onAdd={() => setPosterForm({ open: true })}/>}
         {tab === 'artists' && <BandsPage
@@ -362,6 +396,7 @@ function App() {
 
     {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label={t('Archive actions')}>
       <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> {t('The posters')} ({posters.length})</button>
+      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('music'); }}><AlbumIcon size={14}/> {t('The music')} ({albums.filter(a => a.status === 'owned').length})</button>
       <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('stats'); }}><BarChart3 size={14}/> {t('The stats')}</button>
       {archiveButtons(() => setMobileArchiveOpen(false))}
     </div>}
@@ -376,6 +411,9 @@ function App() {
     {selectedArtist && <ArtistDetailModal
       artist={selectedArtist}
       events={featuringEvents(selectedArtist, data.events)}
+      albums={albumsOfBand(albums, selectedArtist)}
+      onAddAlbum={() => { const name = selectedArtist.name; setSelectedArtist(null); setAlbumForm({ open: true, album: null, artist: name, status: 'owned' }); }}
+      onOpenMusic={() => { setSelectedArtist(null); setAlbumQuery(selectedArtist.name); setTab('music'); }}
       nightMates={e => nightRows(data.events, e.night_id).filter(x => x.id !== e.id).map(nameOf)}
       onClose={() => setSelectedArtist(null)}
       onStatus={s => void run(() => api.updateArtist(selectedArtist.id, { status: s }), `${selectedArtist.name}: ${statusLabel[s].toLowerCase()}.`)}
@@ -404,6 +442,7 @@ function App() {
       onUploadAttachment={uploadAttachment}
       onDeleteAttachment={deleteAttachment}
     />}
+    {albumForm.open && <AlbumFormModal album={albumForm.album} defaults={{ status: albumForm.status, artist: albumForm.artist }} artists={data.artists} busy={saving} onClose={() => setAlbumForm({ open: false, album: null })} onSubmit={submitAlbumForm}/>}
     {artistForm.open && <ArtistFormModal artist={artistForm.artist} onClose={() => setArtistForm({ open: false, artist: null })} onSubmit={submitArtistForm} busy={saving}/>}
     {concertForm.open && <ConcertFormModal event={concertForm.event} prefill={concertForm.prefill} billNames={concertForm.billNames} initialType={concertForm.initialType} join={concertForm.join} artists={data.artists} events={data.events} preselectedArtistId={concertForm.preselect} onClose={() => setConcertForm({ open: false, event: null })} onSubmit={submitConcertForm} busy={saving}/>}
     {posterForm.open && <AddPosterModal events={data.events} nameOf={nameOf} eventId={posterForm.eventId} busy={saving} onClose={() => setPosterForm({ open: false })} onSubmit={uploadPoster}/>}

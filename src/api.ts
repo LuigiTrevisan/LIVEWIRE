@@ -1,4 +1,4 @@
-import type { ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, ImportResult, Memory } from './types';
+import type { Album, ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, ImportResult, Memory } from './types';
 import { t } from './i18n';
 import { seedArtists, seedEvents } from './seed';
 import { clampRating, clampPriority, normName, planStatusSync, renameInLineup, resolveLineup } from './status';
@@ -7,11 +7,13 @@ import { applyPlan, isEmptyPlan, nightIdsOf, nightRows, planNightMigration, plan
 import type { ShowType } from './nights';
 import { deleteBlob, getBlob, putBlob } from './blobstore';
 import type { PreparedImage } from './images';
+import { findDuplicate, musicLookup, planAlbum } from './music';
+import type { MbAlbum, MbArtist, MusicQuery } from './music';
 
 const KEY='livewire-demo-v1';
 const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(location.hostname);
 
-interface LocalData extends Bootstrap { memories:Memory[]; attachments:Attachment[]; }
+interface LocalData extends Bootstrap { memories:Memory[]; attachments:Attachment[]; albums:Album[]; }
 
 /** Form payload for a show: show fields plus the bill (band names) and how the night is billed. */
 export type EventInput=Partial<ConcertEvent>&{lineup_genres?:Record<string,string>;show_type?:ShowType};
@@ -33,10 +35,10 @@ function readLocal():LocalData {
     const v=localStorage.getItem(KEY);
     if(v){
       const parsed=JSON.parse(v) as Partial<LocalData>;
-      return migrateNights({artists:parsed.artists??seedArtists,events:parsed.events??seedEvents,memories:parsed.memories??[],attachments:parsed.attachments??[]});
+      return migrateNights({artists:parsed.artists??seedArtists,events:parsed.events??seedEvents,memories:parsed.memories??[],attachments:parsed.attachments??[],albums:parsed.albums??[]});
     }
   }catch{}
-  return migrateNights({artists:structuredClone(seedArtists),events:structuredClone(seedEvents),memories:[],attachments:[]});
+  return migrateNights({artists:structuredClone(seedArtists),events:structuredClone(seedEvents),memories:[],attachments:[],albums:[]});
 }
 function writeLocal(data:LocalData){localStorage.setItem(KEY,JSON.stringify(data));}
 
@@ -50,7 +52,8 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
     const e=await r.json().catch(()=>({error:r.statusText}));
     const raw=(e as {error?:string}).error;
     const named=raw&&/^An artist named “(.+)” already exists\.$/.exec(raw);
-    throw new Error(named?t('An artist named “{name}” already exists.',{name:named[1]}):raw?t(raw):t('Request failed'));
+    const dupAlbumMsg=raw&&/^“(.+)” by (.+) is already in your library\.$/.exec(raw);
+    throw new Error(named?t('An artist named “{name}” already exists.',{name:named[1]}):dupAlbumMsg?t('“{title}” by {artist} is already in your library.',{title:dupAlbumMsg[1],artist:dupAlbumMsg[2]}):raw?t(raw):t('Request failed'));
   }
   return r.json() as Promise<T>;
 }
@@ -69,11 +72,13 @@ function prepareLineup(d:LocalData,names:unknown,mainArtistId:string,genres?:Rec
   return lineup.length?lineup:null;
 }
 
+const albumDup=(a:{artist:string;title:string})=>t('“{title}” by {artist} is already in your library.',{title:a.title,artist:a.artist});
+
 export const api={
  async bootstrap():Promise<Bootstrap>{
   if(local()){
     const d=readLocal();
-    return {artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments};
+    return {artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments,albums:d.albums};
   }
   let r:Response;
   try{ r=await fetch('/api/bootstrap'); }catch{ throw new Error(t('Could not reach the server, and there is no saved copy on this device yet.')); }
@@ -86,6 +91,52 @@ export const api={
   const data=await r.json() as Bootstrap;
   // The service worker answers with its last saved copy when there is no signal.
   return r.headers.get('x-livewire-offline')==='1'?{...data,offline:true}:data;
+ },
+
+ /* ---------- music library ---------- */
+ async addAlbum(input:Partial<Album>):Promise<Album>{
+  if(local()){
+    const plan=planAlbum(input as Record<string,unknown>);
+    if(!plan.ok) throw new Error(t(plan.error));
+    const d=readLocal();
+    if(findDuplicate(d.albums,plan.fields.artist,plan.fields.title)) throw new Error(albumDup(plan.fields));
+    const a:Album={id:crypto.randomUUID(),...plan.fields,created_at:new Date().toISOString()};
+    d.albums.push(a);writeLocal(d);return a;
+  }
+  return request('/api/albums',{method:'POST',body:JSON.stringify(input)});
+ },
+ async updateAlbum(id:string,patch:Partial<Album>):Promise<Album>{
+  if(local()){
+    const d=readLocal();
+    const existing=d.albums.find(a=>a.id===id);
+    if(!existing) throw new Error(t('Album not found.'));
+    const plan=planAlbum(patch as Record<string,unknown>,existing);
+    if(!plan.ok) throw new Error(t(plan.error));
+    if(findDuplicate(d.albums,plan.fields.artist,plan.fields.title,id)) throw new Error(albumDup(plan.fields));
+    const updated:Album={...existing,...plan.fields};
+    d.albums=d.albums.map(a=>a.id===id?updated:a);writeLocal(d);return updated;
+  }
+  return request(`/api/albums/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
+ },
+ async deleteAlbum(id:string):Promise<void>{
+  if(local()){
+    const d=readLocal();
+    if(!d.albums.some(a=>a.id===id)) throw new Error(t('Album not found.'));
+    d.albums=d.albums.filter(a=>a.id!==id);writeLocal(d);return;
+  }
+  await request(`/api/albums/${id}`,{method:'DELETE'});
+ },
+ /** Looks things up on MusicBrainz: through the Worker when deployed, straight from the browser in demo mode. */
+ async music(q:MusicQuery):Promise<{artists:MbArtist[]}|{albums:MbAlbum[]}>{
+  if(local()){
+    try{ return await musicLookup(q); }catch(e){ throw new Error(e instanceof Error?t(e.message):t('Music lookup is not available right now.')); }
+  }
+  const p=new URLSearchParams({kind:q.kind});
+  if(q.kind==='artists'||q.kind==='search') p.set('q',q.q);
+  if(q.kind==='search'&&q.artist) p.set('artist',q.artist);
+  if(q.kind==='albums') p.set('artist',q.artistMbid);
+  if(q.kind==='barcode') p.set('code',q.code);
+  return request(`/api/music?${p}`);
  },
 
  /* ---------- artists ---------- */
@@ -115,6 +166,7 @@ export const api={
     if(patch.status!==undefined&&patch.status!==existing.status) updated.status_source='manual';
     d.artists=d.artists.map(a=>a.id===id?updated:a);
     if(updated.name!==existing.name){
+      d.albums=d.albums.map(al=>normName(al.artist)===normName(existing.name)?{...al,artist:updated.name}:al);
       d.events=d.events.map(e=>{const next=renameInLineup(e.lineup,existing.name,updated.name);return next?{...e,lineup:next}:e;});
     }
     writeLocal(d);return updated;
@@ -304,7 +356,7 @@ export const api={
  async exportArchive():Promise<ArchiveExport>{
   if(local()){
     const d=readLocal();
-    return {format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments};
+    return {format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments,albums:d.albums};
   }
   return request('/api/export');
  },
@@ -340,9 +392,16 @@ export const api={
       d.memories.push({...m,event_id:eventId});
       importedMemories++;
     }
+    let importedAlbums=0;
+    for(const raw of data.albums??[]){
+      const plan=planAlbum(raw as unknown as Record<string,unknown>);
+      if(!plan.ok||!raw.id||d.albums.some(x=>x.id===raw.id)||findDuplicate(d.albums,plan.fields.artist,plan.fields.title)){skipped++;continue;}
+      d.albums.push({id:raw.id,...plan.fields,created_at:raw.created_at});
+      importedAlbums++;
+    }
     syncStatuses(d,before);
     writeLocal(d);
-    return {artists:importedArtists,events:importedEvents,memories:importedMemories,skipped};
+    return {artists:importedArtists,events:importedEvents,memories:importedMemories,albums:importedAlbums,skipped};
   }
   return request('/api/import',{method:'POST',body:JSON.stringify(data)});
  },

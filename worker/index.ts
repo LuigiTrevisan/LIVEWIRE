@@ -7,7 +7,8 @@ import {
 import type { Snapshot } from '../src/status';
 import { isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigration, planNightSave, showTypeOf } from '../src/nights';
 import type { NightPlan, ShowType } from '../src/nights';
-import type { Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
+import type { Album, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
+import { MB_USER_AGENT, musicLookup, planAlbum, type MusicQuery } from '../src/music';
 
 interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
@@ -200,6 +201,19 @@ async function deleteAttachmentsForEvents(db:D1Database,media:R2Bucket,eventIds:
   }
 }
 
+/** Until migration 0010 is applied the library is simply empty, so the rest of the app keeps working. */
+async function listAlbums(db:D1Database):Promise<Album[]>{
+  try{
+    const r=await db.prepare('SELECT * FROM albums ORDER BY artist COLLATE NOCASE,year,title COLLATE NOCASE').all<Album>();
+    return r.results??[];
+  }catch(err){console.warn('[albums] not available yet:',err instanceof Error?err.message:err);return [];}
+}
+const ALBUM_COLUMNS=['artist','title','year','status','mbid','barcode','label','edition','price','currency','bought_on','link','notes'] as const;
+const dupAlbum=async(db:D1Database,artist:string,title:string,ignoreId?:string)=>{
+  const rows=await db.prepare('SELECT id,artist,title FROM albums').all<{id:string;artist:string;title:string}>();
+  return (rows.results??[]).find(r=>r.id!==ignoreId&&normName(r.artist)===normName(artist)&&normName(r.title)===normName(title));
+};
+
 export default {
  async fetch(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
@@ -212,13 +226,14 @@ export default {
 
    /* ---------- bootstrap ---------- */
    if(url.pathname==='/api/bootstrap'&&request.method==='GET'){
-    const [artists,events,memories,attachments]=await Promise.all([
+    const [artists,events,memories,attachments,albums]=await Promise.all([
      env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT e.*,a.name AS artist_name FROM events e JOIN artists a ON a.id=e.artist_id ORDER BY CASE WHEN e.event_date IS NULL THEN 1 ELSE 0 END,e.event_date').all(),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at DESC').all(),
      env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,kind,width,height,created_at FROM attachments ORDER BY created_at DESC').all(),
+     listAlbums(env.DB),
     ]);
-    return json({artists:artists.results.map(withParsedLineup),events:events.results.map(withParsedLineup),memories:memories.results,attachments:attachments.results});
+    return json({artists:artists.results.map(withParsedLineup),events:events.results.map(withParsedLineup),memories:memories.results,attachments:attachments.results,albums});
    }
 
    /* ---------- artists ---------- */
@@ -256,6 +271,13 @@ export default {
         const next=renameInLineup(parseLineup(r.lineup),existing.name,renamed.name);
         if(next) await env.DB.prepare('UPDATE events SET lineup=? WHERE id=?').bind(JSON.stringify(next),r.id).run();
       }
+    }
+    if(renamed&&renamed.name!==existing.name){
+      // Albums name their band as text, so they follow a rename.
+      try{
+        const rows=await env.DB.prepare('SELECT id,artist FROM albums').all<{id:string;artist:string}>();
+        for(const r of rows.results??[]) if(normName(r.artist)===normName(existing.name)) await env.DB.prepare('UPDATE albums SET artist=? WHERE id=?').bind(renamed.name,r.id).run();
+      }catch(err){console.warn('[albums] rename skipped:',err instanceof Error?err.message:err);}
     }
     return json(renamed);
    }
@@ -434,20 +456,64 @@ export default {
     }});
    }
 
+   /* ---------- music library ---------- */
+   if(url.pathname==='/api/music'&&request.method==='GET'){
+    const kind=url.searchParams.get('kind');
+    const q:MusicQuery|null=kind==='artists'?{kind,q:url.searchParams.get('q')??''}:kind==='albums'?{kind,artistMbid:url.searchParams.get('artist')??''}:kind==='search'?{kind,q:url.searchParams.get('q')??'',artist:url.searchParams.get('artist')??undefined}:kind==='barcode'?{kind,code:url.searchParams.get('code')??''}:null;
+    if(!q) return json({error:'Unknown music lookup.'},400);
+    // MusicBrainz asks for a real User-Agent and about one request a second, so answers are cached for a day.
+    const cache=(globalThis as unknown as {caches?:{default:Cache}}).caches?.default;
+    const cacheKey=new Request(`https://livewire.cache/music?${url.searchParams.toString()}`);
+    const hit=cache?await cache.match(cacheKey):undefined;
+    if(hit) return new Response(hit.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, max-age=3600'}});
+    try{
+      const result=await musicLookup(q,fetch,{'user-agent':MB_USER_AGENT});
+      const res=json(result); const body=await res.clone().text();
+      if(cache) await cache.put(cacheKey,new Response(body,{headers:{'content-type':'application/json','cache-control':'public, max-age=86400'}}));
+      return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, max-age=3600','x-content-type-options':'nosniff'}});
+    }catch(err){return json({error:err instanceof Error?err.message:'Music lookup is not available right now.'},502);}
+   }
+   if(url.pathname==='/api/albums'&&request.method==='POST'){
+    const plan=planAlbum(await request.json() as Record<string,unknown>);
+    if(!plan.ok) return json({error:plan.error},400);
+    const f=plan.fields;
+    if(await dupAlbum(env.DB,f.artist,f.title)) return json({error:`“${f.title}” by ${f.artist} is already in your library.`},409);
+    const album={id:id(),...f};
+    await env.DB.prepare(`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')}) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')})`).bind(album.id,...ALBUM_COLUMNS.map(c=>f[c])).run();
+    return json(album,201);
+   }
+   const albumMatch=url.pathname.match(/^\/api\/albums\/([^/]+)$/);
+   if(albumMatch&&request.method==='PATCH'){
+    const existing=await env.DB.prepare('SELECT * FROM albums WHERE id=?').bind(albumMatch[1]).first<Album>();
+    if(!existing) return json({error:'Album not found.'},404);
+    const plan=planAlbum(await request.json() as Record<string,unknown>,existing);
+    if(!plan.ok) return json({error:plan.error},400);
+    const f=plan.fields;
+    if(await dupAlbum(env.DB,f.artist,f.title,existing.id)) return json({error:`“${f.title}” by ${f.artist} is already in your library.`},409);
+    await env.DB.prepare(`UPDATE albums SET ${ALBUM_COLUMNS.map(c=>`${c}=?`).join(',')} WHERE id=?`).bind(...ALBUM_COLUMNS.map(c=>f[c]),existing.id).run();
+    return json({...existing,...f});
+   }
+   if(albumMatch&&request.method==='DELETE'){
+    const gone=await env.DB.prepare('DELETE FROM albums WHERE id=?').bind(albumMatch[1]).run();
+    if(!gone.meta.changes) return json({error:'Album not found.'},404);
+    return json({ok:true});
+   }
+
    /* ---------- export ---------- */
    if(url.pathname==='/api/export'&&request.method==='GET'){
-    const [artists,events,memories,attachments]=await Promise.all([
+    const [artists,events,memories,attachments,albums]=await Promise.all([
      env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT * FROM events ORDER BY event_date').all().then(r=>r.results.map(withParsedLineup)),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at').all(),
      env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,kind,width,height,created_at FROM attachments ORDER BY created_at').all(),
+     listAlbums(env.DB),
     ]);
-    return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events,memories:memories.results,attachments:attachments.results});
+    return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events,memories:memories.results,attachments:attachments.results,albums});
    }
 
    /* ---------- import ---------- */
    if(url.pathname==='/api/import'&&request.method==='POST'){
-    const b=await request.json() as {format?:string;version?:number;artists?:Record<string,unknown>[];events?:Record<string,unknown>[];memories?:Record<string,unknown>[]};
+    const b=await request.json() as {format?:string;version?:number;artists?:Record<string,unknown>[];events?:Record<string,unknown>[];memories?:Record<string,unknown>[];albums?:Record<string,unknown>[]};
     if(b.format!=='livewire-archive'||b.version!==1) return json({error:'Not a LIVEWIRE archive file.'},400);
     if(!Array.isArray(b.artists)||!Array.isArray(b.events)) return json({error:'Archive file is missing artists or concerts.'},400);
 
@@ -511,9 +577,21 @@ export default {
       importedMemories++;
     }
 
+    let importedAlbums=0;
+    for(const raw of Array.isArray(b.albums)?b.albums:[]){
+      const plan=planAlbum(raw);
+      const sourceId=String(raw.id??'').trim();
+      if(!plan.ok||!sourceId){skipped++;continue;}
+      const f=plan.fields;
+      const same=await env.DB.prepare('SELECT id FROM albums WHERE id=?').bind(sourceId).first();
+      if(same||await dupAlbum(env.DB,f.artist,f.title)){skipped++;continue;}
+      await env.DB.prepare(`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')}) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')})`).bind(sourceId,...ALBUM_COLUMNS.map(c=>f[c])).run();
+      importedAlbums++;
+    }
+
     await ensureNights(env.DB,env.MEDIA);
     await syncStatuses(env.DB,before);
-    return json({artists:importedArtists,events:importedEvents,memories:importedMemories,skipped});
+    return json({artists:importedArtists,events:importedEvents,memories:importedMemories,albums:importedAlbums,skipped});
    }
 
    return json({error:'Not found.'},404);

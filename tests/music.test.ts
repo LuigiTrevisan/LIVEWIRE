@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { albumsOfBand, bandOfAlbum, coverUrl, findDuplicate, musicLookup, musicTotals, musicUrl, parseArtists, parseReleaseGroups, parseReleases, sortAlbums } from '../src/music';
+import type { Album, Artist } from '../src/types';
+
+const album = (o: Partial<Album>): Album => ({ id: o.id ?? 'x', artist: 'Sepultura', title: 'Roots', status: 'owned', ...o });
+
+describe('library helpers', () => {
+  it('matches bands by name, ignoring case and accents', () => {
+    const list = [album({ id: '1', artist: 'Sepultura' }), album({ id: '2', artist: 'Mastodon' })];
+    expect(albumsOfBand(list, { name: 'sepúltura' }).map(a => a.id)).toEqual(['1']);
+    expect(bandOfAlbum(list[1], [{ id: 'a', name: 'MASTODON' } as Artist])?.id).toBe('a');
+    expect(bandOfAlbum(list[0], [])).toBeUndefined();
+  });
+  it('sorts by band, then year, then title; undated last', () => {
+    const s = sortAlbums([album({ id: 'c', artist: 'B', year: null }), album({ id: 'b', artist: 'A', year: 2000, title: 'Z' }), album({ id: 'a', artist: 'A', year: 1999, title: 'Y' })]);
+    expect(s.map(a => a.id)).toEqual(['a', 'b', 'c']);
+  });
+  it('finds a duplicate in any list, but not itself', () => {
+    const list = [album({ id: '1', status: 'buy' })];
+    expect(findDuplicate(list, 'SEPULTURA', 'roots')?.id).toBe('1');
+    expect(findDuplicate(list, 'Sepultura', 'Roots', '1')).toBeUndefined();
+  });
+  it('totals the lists and what the owned CDs cost', () => {
+    const t = musicTotals([album({ price: 40, currency: 'BRL' }), album({ id: '2', artist: 'X', price: 10, currency: 'USD' }), album({ id: '3', status: 'buy', price: 99 }), album({ id: '4', status: 'listen' })]);
+    expect(t).toMatchObject({ owned: 2, buy: 1, listen: 1, bands: 2, spent: { BRL: 40, USD: 10 } });
+  });
+});
+
+describe('MusicBrainz parsing', () => {
+  it('reads artists with the strongest tag as genre', () => {
+    const r = parseArtists({ artists: [{ id: 'a1', name: 'Fresno', area: { name: 'Brazil' }, disambiguation: 'emo band', tags: [{ name: 'rock', count: 1 }, { name: 'alternative rock', count: 5 }] }, { name: 'no id' }] });
+    expect(r).toEqual([{ mbid: 'a1', name: 'Fresno', country: 'Brazil', hint: 'emo band', genre: 'Alternative Rock' }]);
+    expect(parseArtists(null)).toEqual([]);
+  });
+  it('reads albums oldest first and can drop live and compilation releases', () => {
+    const json = { 'release-groups': [
+      { id: 'g2', title: 'Chaos A.D.', 'first-release-date': '1993-10-19', 'primary-type': 'Album', 'secondary-types': [] },
+      { id: 'g3', title: 'Under a Pale Grey Sky', 'first-release-date': '2017', 'primary-type': 'Album', 'secondary-types': ['Live'] },
+      { id: 'g1', title: 'Arise', 'first-release-date': '1991-03-25', 'primary-type': 'Album' },
+      { id: 'g4', title: 'Untitled', 'first-release-date': '' },
+    ] };
+    expect(parseReleaseGroups(json, { studioOnly: true }).map(a => a.title)).toEqual(['Arise', 'Chaos A.D.', 'Untitled']);
+    expect(parseReleaseGroups(json).map(a => a.year)).toEqual([1991, 1993, 2017, undefined]);
+  });
+  it('reads a barcode hit with label and the release-group id used for covers', () => {
+    const json = { releases: [
+      { id: 'r1', title: 'Roots', date: '1996-02-20', barcode: '0075596183725', 'artist-credit': [{ name: 'Sepultura', joinphrase: '' }], 'label-info': [{ label: { name: 'Roadrunner' } }], 'release-group': { id: 'g9', 'primary-type': 'Album' } },
+      { id: 'r2', title: 'Roots', 'release-group': { id: 'g9' } },
+    ] };
+    expect(parseReleases(json)).toEqual([{ mbid: 'g9', title: 'Roots', year: 1996, kind: 'Album', artist: 'Sepultura', label: 'Roadrunner', barcode: '0075596183725' }]);
+  });
+  it('builds safe queries and refuses useless ones', () => {
+    expect(musicUrl({ kind: 'artists', q: 'a' })).toBeNull();
+    expect(musicUrl({ kind: 'artists', q: 'AC/DC "live"' })).toContain('query=AC%20DC%20live');
+    expect(musicUrl({ kind: 'albums', artistMbid: 'nope' })).toBeNull();
+    expect(musicUrl({ kind: 'barcode', code: '12' })).toBeNull();
+    expect(musicUrl({ kind: 'barcode', code: '0075-5961 83725' })).toContain('barcode%3A0075596183725');
+    expect(musicUrl({ kind: 'search', q: 'roots', artist: 'Sepultura' })).toContain('releasegroup');
+    expect(coverUrl('abc')).toBe('https://coverartarchive.org/release-group/abc/front-250');
+  });
+  it('runs a lookup through the given fetch and maps server trouble to plain errors', async () => {
+    const ok = (async () => new Response(JSON.stringify({ artists: [{ id: 'a1', name: 'Fresno' }] }))) as typeof fetch;
+    expect(await musicLookup({ kind: 'artists', q: 'fresno' }, ok)).toEqual({ artists: [{ mbid: 'a1', name: 'Fresno' }] });
+    const busy = (async () => new Response('', { status: 503 })) as typeof fetch;
+    await expect(musicLookup({ kind: 'artists', q: 'fresno' }, busy)).rejects.toThrow(/busy/);
+    const never = (async () => { throw new Error('should not be called'); }) as typeof fetch;
+    expect(await musicLookup({ kind: 'artists', q: 'f' }, never)).toEqual({ artists: [] });
+  });
+});
+
+describe('lookup failures', () => {
+  it('turns a network error into the plain message', async () => {
+    const down = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
+    await expect(musicLookup({ kind: 'artists', q: 'fresno' }, down)).rejects.toThrow('Music lookup is not available right now.');
+  });
+});

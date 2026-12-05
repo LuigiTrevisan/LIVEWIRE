@@ -61,6 +61,30 @@ export interface Attachment {
   created_at?: string;
 }
 
+export type AlbumStatus = 'owned' | 'buy' | 'listen';
+
+/** A CD in the collection, on the to-buy list, or in the to-hear queue. Tied to a band by name. */
+export interface Album {
+  id: string;
+  artist: string;
+  title: string;
+  year?: number | null;
+  status: AlbumStatus;
+  /** MusicBrainz release-group id: finds the cover art. */
+  mbid?: string | null;
+  barcode?: string | null;
+  label?: string | null;
+  /** e.g. "2019 remaster", "digipak". */
+  edition?: string | null;
+  /** Paid (owned) or target price (to buy). */
+  price?: number | null;
+  currency?: string | null;
+  bought_on?: string | null;
+  link?: string | null;
+  notes?: string | null;
+  created_at?: string;
+}
+
 export interface Bootstrap {
   /** True when the archive came from the device's saved copy because there is no connection. */
   offline?: boolean;
@@ -68,6 +92,7 @@ export interface Bootstrap {
   events: ConcertEvent[];
   memories?: Memory[];
   attachments?: Attachment[];
+  albums?: Album[];
 }
 
 export interface ArchiveExport {
@@ -79,6 +104,7 @@ export interface ArchiveExport {
   memories: Memory[];
   /** Details of uploaded files. The files themselves are only in a .zip backup. */
   attachments?: Attachment[];
+  albums?: Album[];
 }
 
 export interface ImportResult {
@@ -87,5 +113,6 @@ export interface ImportResult {
   artists: number;
   events: number;
   memories: number;
+  albums?: number;
   skipped: number;
 }

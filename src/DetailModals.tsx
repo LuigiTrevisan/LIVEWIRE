@@ -2,17 +2,22 @@ import { PosterImage, type PosterItem } from './Posters';
 import { t } from './i18n';
 import { useState } from 'react';
 import { Check, ExternalLink, ImagePlus, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
-import type { Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role } from './types';
+import type { Album, Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role } from './types';
 import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
 import { FileViewer } from './FileViewer';
+import { Cover } from './MusicPage';
+import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { fmtDate, statusLabel, ticketLabel, today as localToday } from './format';
 
 /* ---------- Artist detail ---------- */
 
-export function ArtistDetailModal({ artist, events, nightMates, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
+export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onOpenMusic, nightMates, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
   artist:Artist;
   events:ConcertEvent[];
+  albums:Album[];
+  onAddAlbum:()=>void;
+  onOpenMusic:()=>void;
   /** The other bands on the same night as one of this band's shows. */
   nightMates:(e:ConcertEvent)=>string[];
   onClose:()=>void;
@@ -61,6 +66,12 @@ export function ArtistDetailModal({ artist, events, nightMates, onClose, onStatu
         {night&&<em className="mini-night">{night}</em>}
       </button>;
     }):<div className="muted-note">{t('No individual shows logged for this band.')}</div>}
+    <div className="form-label">{t('ALBUMS /')} {albums.length}</div>
+    {albums.length>0&&<ul className="mini-albums">{[...albums].sort((a,b)=>(a.year??9999)-(b.year??9999)).map(a=><li key={a.id}><Cover album={a} size={36}/><span>{a.title}{a.year?<small> {a.year}</small>:null}</span><em className={`album-tag ${a.status}`}>{ALBUM_STATUS_LABEL[a.status]}</em></li>)}</ul>}
+    <div className="detail-actions">
+      <button className="ghost-button" onClick={onAddAlbum}><Plus size={14}/> {t('Add album')}</button>
+      {albums.length>0&&<button className="ghost-button" onClick={onOpenMusic}>{t('Open in the music library')}</button>}
+    </div>
     <button className="primary-button full" onClick={onAddEvent}><Plus size={16}/> {t('LOG A SHOW FOR THIS BAND')}</button>
   </Modal>;
 }
