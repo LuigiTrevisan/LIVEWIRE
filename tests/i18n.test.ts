@@ -74,8 +74,8 @@ describe('translating', () => {
     expect(countdown('2026-03-15', '2026-03-12')).toBe('em 3 dias');
     expect(countdown('2026-03-12', '2026-03-12')).toBe('Hoje à noite');
     expect(countdown('2026-03-11', '2026-03-12')).toBe('Ontem');
-    expect(statusLabel.attended).toBe('Já vi ao vivo');
-    expect(ROLE_LABEL.opener).toBe('Banda de abertura');
-    expect(SHOW_TYPES[0].label).toBe('Principal + abertura');
+    expect(statusLabel.attended).toBe('Já vistas');
+    expect(ROLE_LABEL.opener).toBe('Abertura');
+    expect(SHOW_TYPES[0].label).toBe('Headliner + abertura');
   });
 });
