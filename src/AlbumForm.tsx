@@ -7,16 +7,12 @@ import { api } from './api';
 import { norm } from './format';
 import { coverUrl, type MbAlbum, type MbArtist } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
+import { useDebounced } from './useDebounced';
 
 /** What the form hands back. The price is still as typed ("12,50"); the API validates it. */
 export type AlbumFormValues = Omit<Partial<Album>, 'price'> & { price?: string | null; addBand?: boolean; bandGenre?: string };
 
 const CURRENCIES = ['BRL', 'USD', 'EUR', 'GBP'];
-const useDebounced = <T,>(value: T, ms: number) => {
-  const [v, setV] = useState(value);
-  useEffect(() => { const id = window.setTimeout(() => setV(value), ms); return () => window.clearTimeout(id); }, [value, ms]);
-  return v;
-};
 
 export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, busy }: {
   album: Album | null;

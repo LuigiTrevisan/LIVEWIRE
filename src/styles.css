@@ -669,7 +669,7 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .mini-albums small { color: var(--muted); font-family: var(--mono); }
 .album-tag { font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-style: normal; }
 .album-tag.owned { color: var(--acid); }
-.suggest-wrap { position: relative; margin-top: 6px; }
+.suggest-wrap { display: block; position: relative; margin-top: 6px; }
 .suggest-wrap input { margin-top: 0; }
 .suggest { list-style: none; margin: 0; padding: 0; position: absolute; z-index: 5; left: 0; right: 0; top: 100%; max-height: 260px; overflow: auto; background: #1b1b17; border: 1px solid var(--bone); box-shadow: 0 16px 40px -12px #000; }
 .suggest.inline { position: static; margin-top: 8px; box-shadow: none; border-color: var(--rule); }

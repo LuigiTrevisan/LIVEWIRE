@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { t } from './i18n';
 import { Plus, Save } from 'lucide-react';
 import type { Artist, ArtistStatus } from './types';
 import { Modal } from './components';
+import { api } from './api';
+import type { MbArtist } from './music';
+import { useDebounced } from './useDebounced';
 
 export interface ArtistFormValues { name:string; genre:string; status:ArtistStatus; priority:number; notes:string; }
 
@@ -26,6 +29,21 @@ export function ArtistFormModal({ artist, onClose, onSubmit, busy }:{
   const [error,setError]=useState('');
   const isEdit=Boolean(artist);
 
+  // Typing a name looks the band up on MusicBrainz; picking one fills in the name and genre. Typing it all by hand still works.
+  const typed=useRef(false);
+  const [focused,setFocused]=useState(false);
+  const [hits,setHits]=useState<MbArtist[]>([]);
+  const [note,setNote]=useState('');
+  const q=useDebounced(name.trim(),450);
+  useEffect(()=>{
+    if(!typed.current||q.length<2){setHits([]);return;}
+    let live=true;
+    api.music({kind:'artists',q}).then(r=>{if(live&&'artists' in r){setHits(r.artists);setNote('');}})
+      .catch(e=>{if(live){setHits([]);setNote(e instanceof Error?e.message:t('Music lookup is not available right now.'));}});
+    return ()=>{live=false;};
+  },[q]);
+  const pick=(a:MbArtist)=>{typed.current=false;setName(a.name);if(a.genre&&(!genre.trim()||genre==='Unclassified'))setGenre(a.genre);setHits([]);setFocused(false);};
+
   const submit=async(e:React.FormEvent)=>{
     e.preventDefault();
     setError('');
@@ -38,7 +56,14 @@ export function ArtistFormModal({ artist, onClose, onSubmit, busy }:{
       <h2 className="modal-title">{isEdit?t('Edit band'):t('Add a band')}</h2>
       <div className="modal-sub">{isEdit?t('Update the band file.'):t('Add a band to your collection.')}</div>
       <label className="form-label">{t('BAND NAME *')}
-        <input required autoFocus value={name} onChange={e=>setName(e.target.value)} placeholder={t('e.g. Boris')}/>
+        <span className="suggest-wrap">
+          <input required autoFocus value={name} autoComplete="off" onFocus={()=>setFocused(true)} onBlur={()=>window.setTimeout(()=>setFocused(false),150)}
+            onChange={e=>{typed.current=true;setFocused(true);setName(e.target.value);}} placeholder={t('e.g. Boris')}/>
+          {focused&&hits.length>0&&<ul className="suggest" role="listbox">
+            {hits.map(a=><li key={a.mbid}><button type="button" role="option" aria-selected="false" onMouseDown={e=>e.preventDefault()} onClick={()=>pick(a)}><strong>{a.name}</strong><small>{[a.hint,a.country,a.genre].filter(Boolean).join(' · ')||' '}</small></button></li>)}
+          </ul>}
+        </span>
+        {note&&<span className="muted-note small" role="status">{note}</span>}
       </label>
       <label className="form-label">{t('GENRE')}
         <input value={genre} onChange={e=>setGenre(e.target.value)} placeholder={t('e.g. Experimental Rock')}/>
