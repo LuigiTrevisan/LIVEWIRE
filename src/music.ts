@@ -1,6 +1,8 @@
 import type { Album, AlbumStatus, Artist } from './types';
 import { normName } from './status';
 
+const nap = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
 /* ---------- the library ---------- */
 
 export const ALBUM_STATUSES: AlbumStatus[] = ['owned', 'buy', 'listen'];
@@ -114,11 +116,47 @@ export function musicUrl(q: MusicQuery): string | null {
   }
 }
 
+/**
+ * A fetch that spaces requests at least `gap` ms apart, answers repeats from memory and shares identical in-flight requests.
+ * MusicBrainz allows about one request per second per address, and one search can trigger several.
+ */
+export function createThrottledFetch(base: typeof fetch, opts: { gap?: number; keep?: number; now?: () => number; sleep?: (ms: number) => Promise<void> } = {}): typeof fetch {
+  const gap = opts.gap ?? 1100, keep = opts.keep ?? 10 * 60_000;
+  const now = opts.now ?? Date.now, sleep = opts.sleep ?? nap;
+  const memory = new Map<string, { at: number; body: string }>();
+  const inflight = new Map<string, Promise<{ status: number; body: string; retryAfter: string | null }>>();
+  let chain: Promise<unknown> = Promise.resolve();
+  let lastStart = -Infinity;
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const key = String(input);
+    const hit = memory.get(key);
+    if (hit && now() - hit.at < keep) return new Response(hit.body, { status: 200, headers: { 'content-type': 'application/json' } });
+    let pending = inflight.get(key);
+    if (!pending) {
+      const run = chain.then(async () => {
+        const wait = lastStart + gap - now();
+        if (wait > 0) await sleep(wait);
+        lastStart = now();
+        const r = await base(input, init);
+        return { status: r.status, body: await r.text(), retryAfter: r.headers.get('retry-after') };
+      });
+      chain = run.catch(() => undefined);
+      pending = run.finally(() => inflight.delete(key));
+      inflight.set(key, pending);
+    }
+    const res = await pending;
+    if (res.status === 200) memory.set(key, { at: now(), body: res.body });
+    return new Response(res.body, { status: res.status, headers: res.retryAfter ? { 'retry-after': res.retryAfter } : undefined });
+  }) as typeof fetch;
+}
+
+/** The browser's own connection to MusicBrainz: your address, not a shared one, and never faster than it allows. */
+export const mbFetch: typeof fetch = createThrottledFetch((i, n) => globalThis.fetch(i, n));
+
 export type MusicResult = { artists: MbArtist[] } | { albums: MbAlbum[] };
 
 /** Runs one lookup. `doFetch` is the browser's fetch (demo mode) or the Worker's (with a User-Agent, as MusicBrainz asks). */
 export interface LookupOptions { retries?: number; sleep?: (ms: number) => Promise<void> }
-const nap = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 export async function musicLookup(q: MusicQuery, doFetch: typeof fetch = fetch, headers: Record<string, string> = {}, opts: LookupOptions = {}): Promise<MusicResult> {
   const url = musicUrl(q);

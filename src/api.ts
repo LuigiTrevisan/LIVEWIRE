@@ -7,7 +7,7 @@ import { applyPlan, isEmptyPlan, nightIdsOf, nightRows, planNightMigration, plan
 import type { ShowType } from './nights';
 import { deleteBlob, getBlob, putBlob } from './blobstore';
 import type { PreparedImage } from './images';
-import { findDuplicate, musicLookup, planAlbum } from './music';
+import { findDuplicate, mbFetch, musicLookup, planAlbum } from './music';
 import type { MbAlbum, MbArtist, MusicQuery } from './music';
 
 const KEY='livewire-demo-v1';
@@ -128,15 +128,17 @@ export const api={
  },
  /** Looks things up on MusicBrainz: through the Worker when deployed, straight from the browser in demo mode. */
  async music(q:MusicQuery):Promise<{artists:MbArtist[]}|{albums:MbAlbum[]}>{
-  if(local()){
-    try{ return await musicLookup(q); }catch(e){ throw new Error(e instanceof Error?t(e.message):t('Music lookup is not available right now.')); }
+  // The browser asks MusicBrainz itself: it has your own address, which is rarely throttled. The Worker's shared address often is.
+  try{ return await musicLookup(q,mbFetch,{},{retries:2}); }
+  catch(direct){
+    if(local()) throw new Error(direct instanceof Error?t(direct.message):t('Music lookup is not available right now.'));
   }
   const p=new URLSearchParams({kind:q.kind});
   if(q.kind==='artists'||q.kind==='search') p.set('q',q.q);
   if(q.kind==='search'&&q.artist) p.set('artist',q.artist);
   if(q.kind==='albums') p.set('artist',q.artistMbid);
   if(q.kind==='barcode') p.set('code',q.code);
-  // The Worker already retries; if MusicBrainz is still busy, one more patient try from here.
+  // Fallback through the Worker, which retries by itself; if MusicBrainz is still busy, one more patient try from here.
   try { return await request(`/api/music?${p}`); }
   catch(e){
     if(!(e instanceof Error)||e.message!==t('Music lookup is busy. Try again in a moment.')) throw e;

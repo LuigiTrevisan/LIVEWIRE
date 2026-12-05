@@ -34,7 +34,7 @@ export function ArtistFormModal({ artist, onClose, onSubmit, busy }:{
   const [focused,setFocused]=useState(false);
   const [hits,setHits]=useState<MbArtist[]>([]);
   const [note,setNote]=useState('');
-  const q=useDebounced(name.trim(),450);
+  const q=useDebounced(name.trim(),600);
   useEffect(()=>{
     if(!typed.current||q.length<2){setHits([]);return;}
     let live=true;

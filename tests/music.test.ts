@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { albumCover, albumsOfBand, bandOfAlbum, COVER_MAX_CHARS, coverUrl, planAlbum, findDuplicate, musicLookup, musicTotals, musicUrl, parseArtists, parseReleaseGroups, parseReleases, sortAlbums } from '../src/music';
+import { createThrottledFetch, albumCover, albumsOfBand, bandOfAlbum, COVER_MAX_CHARS, coverUrl, planAlbum, findDuplicate, musicLookup, musicTotals, musicUrl, parseArtists, parseReleaseGroups, parseReleases, sortAlbums } from '../src/music';
 import type { Album, Artist } from '../src/types';
 
 const album = (o: Partial<Album>): Album => ({ id: o.id ?? 'x', artist: 'Sepultura', title: 'Roots', status: 'owned', ...o });
@@ -107,5 +107,36 @@ describe('album covers', () => {
     expect(planAlbum({ artist: 'A', title: 'B', cover_data: `data:image/jpeg;base64,${'A'.repeat(COVER_MAX_CHARS)}` }).ok).toBe(false);
     const keep = planAlbum({ title: 'New' }, { id: '1', artist: 'A', title: 'Old', status: 'owned', cover_data: 'data:image/png;base64,AAAA' });
     expect(keep.ok && keep.fields.cover_data).toBe('data:image/png;base64,AAAA');
+  });
+});
+
+describe('throttled MusicBrainz fetch', () => {
+  const make = () => {
+    let clock = 0; const starts: number[] = []; let calls = 0;
+    const base = (async (u: RequestInfo | URL) => { calls++; starts.push(clock); return new Response(JSON.stringify({ u: String(u) })); }) as typeof fetch;
+    const f = createThrottledFetch(base, { gap: 1000, now: () => clock, sleep: async ms => { clock += ms; } });
+    return { f, starts, calls: () => calls, tick: (ms: number) => { clock += ms; } };
+  };
+  it('spaces requests one second apart even when sent together', async () => {
+    const m = make();
+    await Promise.all([m.f('https://x/a'), m.f('https://x/b'), m.f('https://x/c')]);
+    expect(m.starts).toEqual([0, 1000, 2000]);
+  });
+  it('answers repeats from memory and shares identical requests in flight', async () => {
+    const m = make();
+    const [a, b] = await Promise.all([m.f('https://x/a'), m.f('https://x/a')]);
+    expect(await a.json()).toEqual(await b.json());
+    await m.f('https://x/a');
+    expect(m.calls()).toBe(1);
+    m.tick(11 * 60_000);
+    await m.f('https://x/a');
+    expect(m.calls()).toBe(2);
+  });
+  it('does not remember a busy answer', async () => {
+    let n = 0;
+    const base = (async () => (++n === 1 ? new Response('', { status: 503 }) : new Response('{}'))) as typeof fetch;
+    const f = createThrottledFetch(base, { gap: 0, sleep: async () => undefined });
+    expect((await f('https://x/a')).status).toBe(503);
+    expect((await f('https://x/a')).status).toBe(200);
   });
 });

@@ -61,8 +61,8 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
   const [barcodeHits, setBarcodeHits] = useState<MbAlbum[]>([]);
   const [looking, setLooking] = useState(false);
 
-  const qArtist = useDebounced(artist.trim(), 450);
-  const qTitle = useDebounced(title.trim(), 450);
+  const qArtist = useDebounced(artist.trim(), 600);
+  const qTitle = useDebounced(title.trim(), 600);
 
   useEffect(() => {
     if (!typedArtist.current || qArtist.length < 2) { setMbArtists([]); return; }
