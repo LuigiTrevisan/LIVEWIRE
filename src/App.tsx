@@ -374,7 +374,7 @@ function App() {
         {tab === 'music' && <MusicPage albums={albums} artists={data.artists} list={albumList} onList={setAlbumList} query={albumQuery} onQuery={setAlbumQuery}
           onAdd={() => setAlbumForm({ open: true, album: null, status: albumList })} onEdit={a => setAlbumForm({ open: true, album: a })} onDelete={askDeleteAlbum}
           onMove={moveAlbum} onAddBand={addBandFromAlbum} onOpenBand={setSelectedArtist}/>}
-        {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} nameOf={nameOf} onOpenEvent={setSelectedEvent}/>}
+        {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} albums={albums} nameOf={nameOf} onOpenEvent={setSelectedEvent} onOpenAlbum={a => setAlbumForm({ open: true, album: a })}/>}
         {tab === 'posters' && <PostersPage items={posters} hasShows={data.events.length > 0} onOpen={(list, i) => setLightbox({ items: list, startId: i.att.id })} onAdd={() => setPosterForm({ open: true })}/>}
         {tab === 'artists' && <BandsPage
           artists={data.artists} events={data.events}

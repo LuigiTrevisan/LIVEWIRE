@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import type { Artist, ConcertEvent, Role } from './types';
+import type { Album, Artist, ConcertEvent, Role } from './types';
 import { FilterChips } from './components';
 import { countdown, fmtDate } from './format';
 import { localeTag, t, tn } from './i18n';
 import { ROLE_LABEL } from './nights';
 import { computeStats, statYears, type Bar } from './stats';
+import { albumYears, computeMusicStats } from './musicStats';
 
 const monthName = (i: number) => new Intl.DateTimeFormat(localeTag(), { month: 'short' }).format(new Date(2001, i, 1)).replace('.', '');
 const weekdayName = (i: number) => new Intl.DateTimeFormat(localeTag(), { weekday: 'short' }).format(new Date(2001, 0, 7 + i)).replace('.', ''); // 2001-01-07 was a Sunday
@@ -49,16 +50,20 @@ function Panel({ title, wide, children }: { title: string; wide?: boolean; child
   return <section className={`stat-panel${wide ? ' wide' : ''}`}><h2>{title}</h2>{children}</section>;
 }
 
-export function StatsPage({ events, artists, nameOf, onOpenEvent }: {
+export function StatsPage({ events, artists, albums, nameOf, onOpenEvent, onOpenAlbum }: {
   events: ConcertEvent[];
   artists: Artist[];
+  albums: Album[];
+  onOpenAlbum: (a: Album) => void;
   nameOf: (e: ConcertEvent) => string;
   onOpenEvent: (e: ConcertEvent) => void;
 }) {
-  const years = useMemo(() => statYears(events), [events]);
+  const years = useMemo(() => [...new Set([...statYears(events), ...albumYears(albums)])].sort().reverse(), [events, albums]);
   const [pick, setPick] = useState('all');
   const scope = pick === 'all' || years.includes(pick) ? pick : 'all';
   const s = useMemo(() => computeStats(events, artists, scope), [events, artists, scope]);
+  const m = useMemo(() => computeMusicStats(albums, artists, scope), [albums, artists, scope]);
+  const hasMusic = albums.length > 0;
   const pad = (n: number) => String(n).padStart(2, '0');
   const busiest = s.weekdays.some(n => n > 0) ? s.weekdays.indexOf(Math.max(...s.weekdays)) : -1;
   const roleTotal = Object.values(s.roles).reduce((a, b) => a + b, 0);
@@ -79,7 +84,7 @@ export function StatsPage({ events, artists, nameOf, onOpenEvent }: {
       ...years.map(y => ({ value: y, label: y })),
     ]}/>}
 
-    {s.nights === 0 ? <div className="poster-empty">
+    {s.nights === 0 ? <div className={`poster-empty${hasMusic ? ' compact' : ''}`}>
       <h2>{t('No nights to count yet')}</h2>
       <p>{scope === 'all' ? t('Mark a show as attended and your numbers start here.') : t('No shows marked as attended in {year}.', { year: scope })}</p>
     </div> : <>
@@ -142,6 +147,58 @@ export function StatsPage({ events, artists, nameOf, onOpenEvent }: {
           <ul className="spend-list">
             {s.spend.map(x => <li key={x.currency}><strong>{money(x.total, x.currency)}</strong><span>{tn(x.tickets, '{n} ticket', '{n} tickets')}</span></li>)}
           </ul>
+        </Panel>}
+      </div>
+    </>}
+
+    {hasMusic && <>
+      <h2 className="stats-section">{t('The music')}</h2>
+      <dl className="stat-tiles music-tiles">
+        {([[t('CDs owned'), m.cds], [t('Bands with CDs'), m.bands], [t('To buy'), m.buy], [t('To hear'), m.listen]] as [string, number][]).map(([label, value], i) =>
+          <div key={label} style={{ animationDelay: `${i * 70}ms` }}><dd>{pad(value)}</dd><dt>{label}</dt></div>)}
+      </dl>
+      {scope !== 'all' && <p className="stat-note">{t('CDs and spending count what you bought in {year}. To buy and To hear are as they are today.', { year: scope })}</p>}
+
+      <div className="stats-grid">
+        {m.timeline.bars.some(b => b.value > 0) && <Panel wide title={m.timeline.kind === 'year' ? t('CDs bought per year') : t('CDs bought per month')}>
+          <Columns label={m.timeline.kind === 'year' ? t('CDs bought per year') : t('CDs bought per month')}
+            bars={m.timeline.kind === 'year' ? m.timeline.bars : m.timeline.bars.map(b => ({ ...b, label: monthName(Number(b.key) - 1) }))}
+            unit={b => tn(b.value, '{n} CD', '{n} CDs')}/>
+          {m.timeline.undated > 0 && <p className="stat-note">{tn(m.timeline.undated, '{n} CD has no purchase date.', '{n} CDs have no purchase date.')}</p>}
+        </Panel>}
+
+        {m.topBands.length > 0 && <Panel title={t('Bands with the most CDs')}><Rows bars={m.topBands}/></Panel>}
+        {m.decades.length > 1 && <Panel title={t('Releases by decade')}><Columns label={t('Releases by decade')} bars={m.decades} unit={b => tn(b.value, '{n} CD', '{n} CDs')}/></Panel>}
+
+        {m.ratings.count > 0 && <Panel title={t('Best albums')}>
+          <div className="rating-head">
+            <strong>{m.ratings.average?.toLocaleString(localeTag(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</strong>
+            <span>/10 · {tn(m.ratings.count, '{n} album rated', '{n} albums rated')}</span>
+          </div>
+          <Columns label={t('Ratings')} bars={m.ratings.histogram.map((v, i) => ({ key: String(i + 1), label: String(i + 1), value: v }))} unit={b => tn(b.value, '{n} album', '{n} albums')}/>
+          <ol className="best-list">
+            {m.ratings.best.map(a => <li key={a.id}>
+              <button type="button" onClick={() => onOpenAlbum(a)}>
+                <b>{(a.rating as number).toLocaleString(localeTag(), { maximumFractionDigits: 1 })}</b>
+                <span>{a.title}<small>{[a.artist, a.year].filter(Boolean).join(' · ')}</small></span>
+                <ChevronRight size={14} aria-hidden="true"/>
+              </button>
+            </li>)}
+          </ol>
+        </Panel>}
+
+        {(m.spend.length > 0 || m.shopping.length > 0) && <Panel title={t('Spent on CDs')}>
+          <ul className="spend-list">
+            {m.spend.map(x => <li key={x.currency}><strong>{money(x.total, x.currency)}</strong><span>{tn(x.cds, '{n} CD', '{n} CDs')}</span></li>)}
+          </ul>
+          {m.shopping.length > 0 && <p className="stat-note">{t('Shopping list: {amount}', { amount: m.shopping.map(x => money(x.total, x.currency)).join(' + ') })}</p>}
+        </Panel>}
+
+        {m.unseen.total > 0 && <Panel title={t('You own the CD, never saw them live')}>
+          <ul className="name-chips">{m.unseen.names.map(n => <li key={n}>{n}</li>)}{m.unseen.total > m.unseen.names.length && <li className="more">{t('+{n} more', { n: m.unseen.total - m.unseen.names.length })}</li>}</ul>
+        </Panel>}
+        {m.uncollected.total > 0 && <Panel title={t('Seen live, no CD yet')}>
+          <ul className="name-chips">{m.uncollected.names.map(n => <li key={n}>{n}</li>)}{m.uncollected.total > m.uncollected.names.length && <li className="more">{t('+{n} more', { n: m.uncollected.total - m.uncollected.names.length })}</li>}</ul>
         </Panel>}
       </div>
     </>}
