@@ -146,8 +146,13 @@ describe('album ratings', () => {
     const ok = planAlbum({ artist: 'A', title: 'B', rating: '8,46' });
     expect(ok.ok && ok.fields.rating).toBe(8.5);
     for (const bad of ['0', '11', 'abc']) expect(planAlbum({ artist: 'A', title: 'B', rating: bad }).ok).toBe(false);
-    const buy = planAlbum({ artist: 'A', title: 'B', status: 'buy', rating: '9' });
-    expect(buy.ok && buy.fields.rating).toBeNull();
+    // A rating survives on every list, so an album you heard and then want to buy keeps its score.
+    for (const status of ['buy', 'listen', 'heard', 'owned']) {
+      const r = planAlbum({ artist: 'A', title: 'B', status, rating: '9' });
+      expect(r.ok && r.fields.rating).toBe(9);
+    }
+    const heard = planAlbum({ status: 'buy' }, { id: '1', artist: 'A', title: 'B', status: 'heard', rating: 8, bought_on: null });
+    expect(heard.ok && heard.fields.rating).toBe(8);
     const cleared = planAlbum({ rating: '' }, { id: '1', artist: 'A', title: 'B', status: 'owned', rating: 7 });
     expect(cleared.ok && cleared.fields.rating).toBeNull();
   });
@@ -156,5 +161,16 @@ describe('album ratings', () => {
     expect(musicTotals(list)).toMatchObject({ rated: 2, average: 7.5 });
     expect(sortByRating(list).map(a => a.id)).toEqual(['d', 'b', 'a', 'c']);
     expect(musicTotals([album({})]).average).toBeNull();
+  });
+});
+
+describe('the heard list', () => {
+  it('is a valid list, counted on its own, and never carries a purchase date', () => {
+    const r = planAlbum({ artist: 'A', title: 'B', status: 'heard', bought_on: '2024-01-01' });
+    expect(r.ok && r.fields.status).toBe('heard');
+    expect(r.ok && r.fields.bought_on).toBeNull();
+    const t = musicTotals([album({ id: '1', status: 'heard', rating: 7 }), album({ id: '2', status: 'owned' }), album({ id: '3', status: 'heard' })]);
+    expect(t).toMatchObject({ heard: 2, owned: 1, rated: 0 });
+    expect(planAlbum({ artist: 'A', title: 'B', status: 'nope' }).ok).toBe(false);
   });
 });

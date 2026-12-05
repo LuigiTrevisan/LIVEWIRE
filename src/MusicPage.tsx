@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ClipboardList, Disc3, ListMusic, Plus, Search, UserPlus } from 'lucide-react';
+import { ClipboardList, Disc3, Headphones, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
@@ -21,7 +21,7 @@ export function Cover({ album, size = 56 }: { album: Pick<Album, 'mbid' | 'title
   </span>;
 }
 
-export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onEdit, onDelete, onMove, onAddBand, onOpenBand }: {
+export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onEdit, onDelete, onMove, onAddBand, onOpenBand }: {
   albums: Album[];
   artists: Artist[];
   list: AlbumStatus;
@@ -30,6 +30,8 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   onAdd: () => void;
   onDiscography: () => void;
   onPaste: () => void;
+  onScan: () => void;
+  onHeard: (a: Album) => void;
   onEdit: (a: Album) => void;
   onDelete: (a: Album) => void;
   onMove: (a: Album, to: AlbumStatus) => void;
@@ -41,9 +43,9 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   const shown = useMemo(() => {
     const q = norm(query);
     const rows = albums.filter(a => a.status === list && (!q || norm(a.artist).includes(q) || norm(a.title).includes(q)));
-    return byRating && list !== 'buy' ? sortByRating(rows) : sortAlbums(rows);
+    return byRating ? sortByRating(rows) : sortAlbums(rows);
   }, [albums, list, query, byRating]);
-  const flat = byRating && list !== 'buy';
+  const flat = byRating;
   const groups = useMemo(() => {
     if (flat) return shown.length ? [shown] : [];
     const m = new Map<string, Album[]>();
@@ -66,14 +68,16 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
     <div className="music-tools">
       <button type="button" className="ghost-button" onClick={onDiscography}><ListMusic size={14}/> {t('Pick from a discography')}</button>
       <button type="button" className="ghost-button" onClick={onPaste}><ClipboardList size={14}/> {t('Paste a list')}</button>
+      <button type="button" className="ghost-button" onClick={onScan}><ScanLine size={14}/> {t('Scan to check')}</button>
     </div>
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band or album…')} aria-label={t('Search albums')} type="search"/></label>
     <FilterChips label={t('Filter albums')} value={list} onChange={onList} options={[
       { value: 'owned', label: ALBUM_STATUS_LABEL.owned, count: totals.owned },
       { value: 'buy', label: ALBUM_STATUS_LABEL.buy, count: totals.buy },
       { value: 'listen', label: ALBUM_STATUS_LABEL.listen, count: totals.listen },
+      { value: 'heard', label: ALBUM_STATUS_LABEL.heard, count: totals.heard },
     ]}/>
-    {list !== 'buy' && albums.some(a => a.status === list) && <div className="sort-row" role="group" aria-label={t('Sort albums')}>
+    {albums.some(a => a.status === list) && <div className="sort-row" role="group" aria-label={t('Sort albums')}>
       <button type="button" className={!byRating ? 'chosen' : ''} aria-pressed={!byRating} onClick={() => setByRating(false)}>{t('By band')}</button>
       <button type="button" className={byRating ? 'chosen' : ''} aria-pressed={byRating} onClick={() => setByRating(true)}>{t('Best rated')}</button>
     </div>}
@@ -99,9 +103,10 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
             </button>
             {a.rating != null && <span className="album-rating" aria-label={t('Rated {n} out of 10', { n: a.rating })}>{a.rating}<small>/10</small></span>}
             <ActionMenu label={t('Actions for {name}', { name: a.title })} items={[
+              ...(a.status === 'listen' || a.status === 'buy' ? [{ label: t('I heard it…'), onSelect: () => onHeard(a) }] : []),
               ...(a.status !== 'owned' ? [{ label: t('Move to collection'), onSelect: () => onMove(a, 'owned') }] : []),
-              ...(a.status === 'listen' ? [{ label: t('Move to to-buy'), onSelect: () => onMove(a, 'buy') }] : []),
-              ...(a.status === 'buy' ? [{ label: t('Move to to-hear'), onSelect: () => onMove(a, 'listen') }] : []),
+              ...(a.status === 'listen' || a.status === 'heard' ? [{ label: t('Move to to-buy'), onSelect: () => onMove(a, 'buy') }] : []),
+              ...(a.status === 'buy' || a.status === 'heard' ? [{ label: t('Move to to-hear'), onSelect: () => onMove(a, 'listen') }] : []),
               { label: t('Edit'), onSelect: () => onEdit(a) },
               { label: t('Delete'), danger: true, onSelect: () => onDelete(a) },
             ]}/>
@@ -111,6 +116,6 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
     })}
     {shown.length === 0 && (albums.length === 0
       ? <div className="empty-state-card"><h2>{t('Your music starts here')}</h2><p>{t('Add the CDs you own, the ones you want to buy and the albums you want to hear.')}</p><button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add your first album')}</button></div>
-      : <p className="empty-state">{query ? t('No albums match.') : list === 'owned' ? t('No CDs in the collection yet.') : list === 'buy' ? t('Nothing on the to-buy list.') : t('Nothing in the to-hear queue.')}</p>)}
+      : <p className="empty-state">{query ? t('No albums match.') : list === 'owned' ? t('No CDs in the collection yet.') : list === 'buy' ? t('Nothing on the to-buy list.') : list === 'heard' ? t('Nothing heard yet. Use “I heard it…” on an album in the to-hear queue.') : t('Nothing in the to-hear queue.')}</p>)}
   </section>;
 }

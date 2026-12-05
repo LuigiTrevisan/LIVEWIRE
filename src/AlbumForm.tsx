@@ -19,7 +19,7 @@ const CURRENCIES = ['BRL', 'USD', 'EUR', 'GBP'];
 
 export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, busy }: {
   album: Album | null;
-  defaults?: { status?: AlbumStatus; artist?: string };
+  defaults?: { status?: AlbumStatus; artist?: string; barcode?: string };
   artists: Artist[];
   onClose: () => void;
   onSubmit: (values: AlbumFormValues) => Promise<void>;
@@ -35,7 +35,7 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
   const [year, setYear] = useState(album?.year ? String(album.year) : '');
   const [edition, setEdition] = useState(album?.edition ?? '');
   const [label, setLabel] = useState(album?.label ?? '');
-  const [barcode, setBarcode] = useState(album?.barcode ?? '');
+  const [barcode, setBarcode] = useState(album?.barcode ?? defaults?.barcode ?? '');
   const [price, setPrice] = useState(album?.price != null ? String(album.price) : '');
   const [currency, setCurrency] = useState(album?.currency ?? 'BRL');
   const [boughtOn, setBoughtOn] = useState(album?.bought_on ?? '');
@@ -150,11 +150,11 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
     if (!artist.trim()) { setError(t('Band name is required.')); return; }
     if (!title.trim()) { setError(t('Album title is required.')); return; }
     const r = Number(rating.replace(',', '.'));
-    if (status !== 'buy' && rating.trim() && (!Number.isFinite(r) || r < 1 || r > 10)) { setError(t('Rating must be between 1 and 10.')); return; }
+    if (rating.trim() && (!Number.isFinite(r) || r < 1 || r > 10)) { setError(t('Rating must be between 1 and 10.')); return; }
     try {
       await onSubmit({
         status, artist: artist.trim(), title: title.trim(), mbid: mbid || null, year: year.trim() ? Number(year) : null,
-        edition, label, barcode, cover_data: coverData || null, rating: status === 'buy' ? null : rating.trim() || null, price: price.trim() ? price : null, currency, bought_on: boughtOn || null, link, notes,
+        edition, label, barcode, cover_data: coverData || null, rating: rating.trim() || null, price: price.trim() ? price : null, currency, bought_on: boughtOn || null, link, notes,
         addBand: !tracked && addBand, bandGenre,
       });
     } catch (err) { setError(err instanceof Error ? err.message : t('Operation failed')); }
@@ -168,7 +168,7 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
 
       <div className="form-label">{t('LIST')}
         <div className="status-choices">
-          {(['owned', 'buy', 'listen'] as AlbumStatus[]).map(s => <button key={s} type="button" className={status === s ? 'chosen' : ''} onClick={() => setStatus(s)}>{ALBUM_STATUS_LABEL[s]}</button>)}
+          {(['owned', 'buy', 'listen', 'heard'] as AlbumStatus[]).map(s => <button key={s} type="button" className={status === s ? 'chosen' : ''} onClick={() => setStatus(s)}>{ALBUM_STATUS_LABEL[s]}</button>)}
         </div>
       </div>
 
@@ -237,7 +237,7 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
         </div>
         {status === 'owned' && <label className="form-label">{t('BOUGHT ON')}<input type="date" value={boughtOn} onChange={e => setBoughtOn(e.target.value)}/></label>}
         {status !== 'owned' && <label className="form-label">{t('LINK')}<input value={link} onChange={e => setLink(e.target.value)} placeholder="https://…" inputMode="url"/></label>}
-        {status !== 'buy' && <label className="form-label">{t('RATING (1–10)')}<input value={rating} onChange={e => setRating(e.target.value)} inputMode="decimal" placeholder={t('e.g. 8.5')}/></label>}
+        <label className="form-label">{t('RATING (1–10)')}<input value={rating} onChange={e => setRating(e.target.value)} inputMode="decimal" placeholder={t('e.g. 8.5')}/></label>
         <label className="form-label">{t('NOTES')}<textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={t('Where you saw it, who recommended it…')}/></label>
       </fieldset>
 

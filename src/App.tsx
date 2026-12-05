@@ -12,6 +12,8 @@ import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { ConfirmDialog } from './components';
 import { AlbumFormModal, type AlbumFormValues } from './AlbumForm';
 import { MusicPage } from './MusicPage';
+import { HeardModal, type HeardNext } from './HeardModal';
+import { ScanCheckModal } from './ScanCheck';
 import { DiscographyModal, PasteListModal, type BulkSubmit } from './BulkAlbums';
 import { albumsOfBand } from './music';
 import type { Album, AlbumStatus } from './types';
@@ -56,8 +58,10 @@ function App() {
   const [lightbox, setLightbox] = useState<{ items: PosterItem[]; startId: string } | null>(null);
   const [albumList, setAlbumList] = useState<AlbumStatus>('owned');
   const [albumQuery, setAlbumQuery] = useState('');
+  const [heardAlbum, setHeardAlbum] = useState<Album | null>(null);
+  const [scanCheck, setScanCheck] = useState(false);
   const [bulk, setBulk] = useState<{ kind: 'discography' | 'paste'; bands?: string[]; status: AlbumStatus } | null>(null);
-  const [albumForm, setAlbumForm] = useState<{ open: boolean; album: Album | null; artist?: string; status?: AlbumStatus }>({ open: false, album: null });
+  const [albumForm, setAlbumForm] = useState<{ open: boolean; album: Album | null; artist?: string; status?: AlbumStatus; barcode?: string }>({ open: false, album: null });
   const [posterForm, setPosterForm] = useState<{ open: boolean; eventId?: string }>({ open: false });
 
   const reload = async () => {
@@ -178,6 +182,23 @@ function App() {
         ? t('{added} added, {skipped} were already there.', { added: tn(r.added, '{n} album', '{n} albums'), skipped: r.skipped })
         : tn(r.added, '{n} album added.', '{n} albums added.'));
     } finally { setSaving(false); }
+  };
+  const submitHeard = async (rating: string, next: HeardNext) => {
+    const a = heardAlbum;
+    if (!a) return;
+    setSaving(true);
+    try {
+      await api.updateAlbum(a.id, { rating: rating || null, status: next, bought_on: next === 'owned' ? today() : null } as Partial<Album>);
+      await reload();
+      setAlbumList(next);
+      setHeardAlbum(null);
+      notify(next === 'buy' ? t('{name} is on your buying list.', { name: a.title }) : next === 'owned' ? t('{name} is in your collection.', { name: a.title }) : t('{name} saved as heard.', { name: a.title }));
+    } finally { setSaving(false); }
+  };
+  const addFromScan = async (fields: Partial<Album>, status: AlbumStatus) => {
+    await api.addAlbum(fields);
+    await reload();
+    setAlbumList(status);
   };
   const moveAlbum = (a: Album, to: AlbumStatus) => void run(() => api.updateAlbum(a.id, { status: to, bought_on: to === 'owned' ? today() : null }), to === 'owned' ? t('{name} is in your collection.', { name: a.title }) : t('Moved.'));
   const askDeleteAlbum = (a: Album) => setConfirm({
@@ -387,7 +408,7 @@ function App() {
           posters={posters} onOpenPoster={(list, i) => setLightbox({ items: list, startId: i.att.id })} onGoPosters={() => setTab('posters')}
         />}
         {tab === 'music' && <MusicPage albums={albums} artists={data.artists} list={albumList} onList={setAlbumList} query={albumQuery} onQuery={setAlbumQuery}
-          onAdd={() => setAlbumForm({ open: true, album: null, status: albumList })} onDiscography={() => setBulk({ kind: 'discography', status: albumList })} onPaste={() => setBulk({ kind: 'paste', status: albumList })} onEdit={a => setAlbumForm({ open: true, album: a })} onDelete={askDeleteAlbum}
+          onAdd={() => setAlbumForm({ open: true, album: null, status: albumList })} onDiscography={() => setBulk({ kind: 'discography', status: albumList })} onPaste={() => setBulk({ kind: 'paste', status: albumList })} onScan={() => setScanCheck(true)} onHeard={setHeardAlbum} onEdit={a => setAlbumForm({ open: true, album: a })} onDelete={askDeleteAlbum}
           onMove={moveAlbum} onAddBand={addBandFromAlbum} onOpenBand={setSelectedArtist}/>}
         {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} albums={albums} nameOf={nameOf} onOpenEvent={setSelectedEvent} onOpenAlbum={a => setAlbumForm({ open: true, album: a })}/>}
         {tab === 'posters' && <PostersPage items={posters} hasShows={data.events.length > 0} onOpen={(list, i) => setLightbox({ items: list, startId: i.att.id })} onAdd={() => setPosterForm({ open: true })}/>}
@@ -461,7 +482,9 @@ function App() {
     />}
     {bulk?.kind === 'discography' && <DiscographyModal artists={data.artists} albums={albums} initialBands={bulk.bands} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk}/>}
     {bulk?.kind === 'paste' && <PasteListModal artists={data.artists} albums={albums} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk} onBandsOnly={(names, status) => setBulk({ kind: 'discography', bands: names, status })}/>}
-    {albumForm.open && <AlbumFormModal album={albumForm.album} defaults={{ status: albumForm.status, artist: albumForm.artist }} artists={data.artists} busy={saving} onClose={() => setAlbumForm({ open: false, album: null })} onSubmit={submitAlbumForm}/>}
+    {heardAlbum && <HeardModal album={heardAlbum} busy={saving} onClose={() => setHeardAlbum(null)} onSubmit={submitHeard}/>}
+    {scanCheck && <ScanCheckModal albums={albums} onClose={() => setScanCheck(false)} onOpenAlbum={a => setAlbumForm({ open: true, album: a })} onAdd={addFromScan} onManual={code => { setScanCheck(false); setAlbumForm({ open: true, album: null, status: albumList, barcode: code }); }}/>}
+    {albumForm.open && <AlbumFormModal album={albumForm.album} defaults={{ status: albumForm.status, artist: albumForm.artist, barcode: albumForm.barcode }} artists={data.artists} busy={saving} onClose={() => setAlbumForm({ open: false, album: null })} onSubmit={submitAlbumForm}/>}
     {artistForm.open && <ArtistFormModal artist={artistForm.artist} onClose={() => setArtistForm({ open: false, artist: null })} onSubmit={submitArtistForm} busy={saving}/>}
     {concertForm.open && <ConcertFormModal event={concertForm.event} prefill={concertForm.prefill} billNames={concertForm.billNames} initialType={concertForm.initialType} join={concertForm.join} artists={data.artists} events={data.events} preselectedArtistId={concertForm.preselect} onClose={() => setConcertForm({ open: false, event: null })} onSubmit={submitConcertForm} busy={saving}/>}
     {posterForm.open && <AddPosterModal events={data.events} nameOf={nameOf} eventId={posterForm.eventId} busy={saving} onClose={() => setPosterForm({ open: false })} onSubmit={uploadPoster}/>}

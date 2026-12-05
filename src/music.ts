@@ -5,7 +5,7 @@ const nap = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 /* ---------- the library ---------- */
 
-export const ALBUM_STATUSES: AlbumStatus[] = ['owned', 'buy', 'listen'];
+export const ALBUM_STATUSES: AlbumStatus[] = ['owned', 'buy', 'listen', 'heard'];
 export const isAlbumStatus = (v: unknown): v is AlbumStatus => ALBUM_STATUSES.includes(v as AlbumStatus);
 
 /** Albums that belong to a band, matched by name so they follow the band however it was added. */
@@ -27,9 +27,9 @@ export const sortAlbums = (list: Album[]): Album[] =>
 export const findDuplicate = (albums: Album[], artist: string, title: string, ignoreId?: string): Album | undefined =>
   albums.find(a => a.id !== ignoreId && normName(a.artist) === normName(artist) && normName(a.title) === normName(title));
 
-export interface MusicTotals { owned: number; buy: number; listen: number; bands: number; spent: Record<string, number>; rated: number; average: number | null }
+export interface MusicTotals { owned: number; buy: number; listen: number; heard: number; bands: number; spent: Record<string, number>; rated: number; average: number | null }
 export const musicTotals = (albums: Album[]): MusicTotals => {
-  const t: MusicTotals = { owned: 0, buy: 0, listen: 0, bands: new Set(albums.filter(a => a.status === 'owned').map(a => normName(a.artist))).size, spent: {}, rated: 0, average: null };
+  const t: MusicTotals = { owned: 0, buy: 0, listen: 0, heard: 0, bands: new Set(albums.filter(a => a.status === 'owned').map(a => normName(a.artist))).size, spent: {}, rated: 0, average: null };
   let sum = 0;
   for (const a of albums) {
     t[a.status]++;
@@ -224,7 +224,7 @@ export function planAlbum(input: Record<string, unknown>, base?: Album): AlbumPl
   }
   const ratingRaw = pick('rating');
   let rating: number | null = null;
-  if (status !== 'buy' && ratingRaw !== null && ratingRaw !== undefined && ratingRaw !== '') {
+  if (ratingRaw !== null && ratingRaw !== undefined && ratingRaw !== '') {
     rating = Number(String(ratingRaw).replace(',', '.'));
     if (!Number.isFinite(rating) || rating < 1 || rating > 10) return { ok: false, error: 'Rating must be between 1 and 10.' };
     rating = Math.round(rating * 10) / 10;

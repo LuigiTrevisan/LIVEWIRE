@@ -61,7 +61,7 @@ export interface Attachment {
   created_at?: string;
 }
 
-export type AlbumStatus = 'owned' | 'buy' | 'listen';
+export type AlbumStatus = 'owned' | 'buy' | 'listen' | 'heard';
 
 /** A CD in the collection, on the to-buy list, or in the to-hear queue. Tied to a band by name. */
 export interface Album {
