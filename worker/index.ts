@@ -10,6 +10,12 @@ import type { NightPlan, ShowType } from '../src/nights';
 import type { Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
 
 interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; }
+/** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
+function contentDisposition(filename:string):string{
+  const clean=filename.replace(/[\r\n"\\]/g,'');
+  const ascii=clean.replace(/[^\x20-\x7e]/g,'_');
+  return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase())}`;
+}
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const id=()=>crypto.randomUUID();
 let cachedJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
@@ -421,7 +427,7 @@ export default {
     if(!obj) return json({error:'File missing from storage.'},404);
     return new Response(obj.body,{headers:{
       'content-type':wantThumb?(obj.httpMetadata?.contentType??'image/webp'):row.content_type,
-      'content-disposition':`inline; filename="${row.filename.replace(/["\r\n]/g,'')}"`,
+      'content-disposition':contentDisposition(row.filename),
       'x-content-type-options':'nosniff',
       // Uploads never change once stored, so the browser and the service worker can keep them.
       'cache-control':'private, max-age=31536000, immutable',
