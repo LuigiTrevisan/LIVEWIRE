@@ -1,8 +1,10 @@
 // LIVEWIRE service worker: the app shell and your last-seen archive work offline.
-const SHELL = 'livewire-shell-v3';
+const SHELL = 'livewire-shell-v4';
 const DATA = 'livewire-data-v1';
 const MEDIA = 'livewire-media-v1';
-const KEEP = [SHELL, DATA, MEDIA];
+const COVERS = 'livewire-covers-v1';
+const KEEP = [SHELL, DATA, MEDIA, COVERS];
+const MAX_COVERS = 600;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(['/', '/manifest.webmanifest'])).then(() => self.skipWaiting()));
@@ -39,9 +41,30 @@ async function media(request) {
   return response;
 }
 
+// Album covers come from the Cover Art Archive. Keep each one after the first view: instant next time, and visible offline.
+// Only a real picture is kept (a 404 or an outage is not), and the oldest go once there are too many.
+async function covers(request) {
+  const cache = await caches.open(COVERS);
+  const hit = await cache.match(request.url);
+  if (hit) return hit;
+  try {
+    const response = await fetch(request.url, { mode: 'cors', credentials: 'omit' });
+    if (response.status === 200 && (response.headers.get('content-type') || '').startsWith('image/')) {
+      await cache.put(request.url, response.clone());
+      const keys = await cache.keys();
+      if (keys.length > MAX_COVERS) await Promise.all(keys.slice(0, keys.length - MAX_COVERS).map(k => cache.delete(k)));
+    }
+    return response;
+  } catch (err) {
+    // The archive did not allow a cross-origin read: still show the picture, just do not keep it.
+    return fetch(request);
+  }
+}
+
 self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
+  if (request.method === 'GET' && url.hostname === 'coverartarchive.org') { event.respondWith(covers(request)); return; }
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname === '/api/bootstrap') { event.respondWith(bootstrap(request)); return; }
   if (/^\/api\/attachments\/[^/]+\/(download|thumb)$/.test(url.pathname)) { event.respondWith(media(request)); return; }
