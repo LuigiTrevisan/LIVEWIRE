@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t, tn } from './i18n';
 import { ChevronLeft, ChevronRight, ImagePlus, Images, Trash2, X, ZoomIn } from 'lucide-react';
 import type { Attachment, ConcertEvent } from './types';
@@ -6,6 +6,7 @@ import { api } from './api';
 import { Combobox, FilterChips, Modal, useDialogLayer } from './components';
 import { fmtDate, norm } from './format';
 import { checkPoster } from './images';
+import { aspectOf, justifyRows } from './posterLayout';
 
 /* ---------- data ---------- */
 
@@ -62,34 +63,18 @@ export function PosterImage({ att, alt, variant = 'thumb', className }: { att: A
 
 /* ---------- the collection page ---------- */
 
-/** Deals items into columns, each to the currently shortest one, so the newest sit along the top and read left to right. */
-export function dealColumns(items: PosterItem[], cols: number): PosterItem[][] {
-  const out: PosterItem[][] = Array.from({ length: Math.max(1, cols) }, () => []);
-  const heights = out.map(() => 0);
-  for (const i of items) {
-    const ratio = i.att.width && i.att.height ? i.att.height / i.att.width : 4 / 3;
-    let c = 0;
-    for (let k = 1; k < heights.length; k++) if (heights[k] < heights[c] - 0.001) c = k;
-    out[c].push(i);
-    heights[c] += ratio + 0.35; // the caption adds a roughly constant slice
-  }
-  return out;
-}
-
-function useColumns(ref: React.RefObject<HTMLElement | null>): number {
-  const [cols, setCols] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 760 ? 2 : 4));
-  useEffect(() => {
+/** The wall's width and whether the screen is a phone, kept up to date as the window changes. */
+function useWall(ref: React.RefObject<HTMLElement | null>): { width: number; narrow: boolean } {
+  const read = () => ({ width: ref.current?.clientWidth || (typeof window !== 'undefined' ? Math.max(280, window.innerWidth - 32) : 358), narrow: typeof window !== 'undefined' && window.innerWidth <= 760 });
+  const [wall, setWall] = useState(read);
+  useLayoutEffect(() => {
     const el = ref.current; if (!el) return;
-    const measure = () => {
-      const w = el.clientWidth, narrow = window.innerWidth <= 760;
-      const min = narrow ? 140 : 190, gap = narrow ? 12 : 18;
-      setCols(Math.max(narrow ? 2 : 1, Math.min(4, Math.floor((w + gap) / (min + gap)))));
-    };
+    const measure = () => setWall(w => { const n = read(); return n.width === w.width && n.narrow === w.narrow ? w : n; });
     measure();
     const ro = new ResizeObserver(measure); ro.observe(el);
     return () => ro.disconnect();
-  }, [ref]);
-  return cols;
+  }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  return wall;
 }
 
 export function PostersPage({ items, hasShows, onOpen, onAdd }: {
@@ -111,8 +96,9 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
   }, [items, year, query]);
   const shows = new Set(items.map(i => i.att.event_id)).size;
   const wallRef = useRef<HTMLDivElement>(null);
-  const cols = useColumns(wallRef);
-  const columns = useMemo(() => dealColumns(visible, cols), [visible, cols]);
+  const { width, narrow } = useWall(wallRef);
+  const gap = narrow ? 12 : 18, target = narrow ? 300 : 380;
+  const rows = useMemo(() => justifyRows(visible, i => aspectOf(i.att), width, gap, target), [visible, width, gap, target]);
 
   return <section className="page">
     <div className="page-heading">
@@ -132,15 +118,19 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
         ...years.map(([y, n]) => ({ value: y, label: y, count: n })),
       ]}/>}
       {items.length > 8 && <label className="search-box"><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Find a poster by band, tour or venue…')} aria-label={t('Search posters')} type="search"/></label>}
-      <div className="poster-wall" ref={wallRef}>
-        {columns.map((col, c) => <ul className="poster-col" key={c}>
-        {col.map(i => <li key={i.att.id}>
-          <button className="poster-card" onClick={() => onOpen(visible, i)} aria-label={t('{title}, {sub}. Open poster', { title: i.title, sub: i.sub })}>
-            <PosterImage att={i.att} alt=""/>
-            <span className="poster-stamp">{i.event?.event_date ? i.event.event_date.slice(0, 4) : '----'}</span>
-            <span className="poster-cap"><strong>{i.title}</strong><small>{i.title !== i.band ? `${i.band} · ` : ''}{i.sub}</small></span>
-          </button>
-        </li>)}
+      <div className="poster-wall" ref={wallRef} style={{ gap }}>
+        {rows.map((row, r) => <ul className="poster-line" key={r} style={{ gap }}>
+          {row.items.map(i => {
+            const ratio = Math.max(0.2, aspectOf(i.att));
+            // Posters in a full row grow in proportion to their shape, which gives them all the same height.
+            return <li key={i.att.id} style={row.full ? { flex: `${ratio} ${ratio} 0` } : { flex: `0 1 ${Math.round(ratio * target)}px` }}>
+              <button className="poster-card" onClick={() => onOpen(visible, i)} aria-label={t('{title}, {sub}. Open poster', { title: i.title, sub: i.sub })}>
+                <PosterImage att={i.att} alt=""/>
+                <span className="poster-stamp">{i.event?.event_date ? i.event.event_date.slice(0, 4) : '----'}</span>
+                <span className="poster-cap"><strong>{i.title}</strong><small>{i.title !== i.band ? `${i.band} · ` : ''}{i.sub}</small></span>
+              </button>
+            </li>;
+          })}
         </ul>)}
       </div>
       {visible.length === 0 && <p className="empty-state">{t('No posters match.')}</p>}
