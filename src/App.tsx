@@ -494,7 +494,7 @@ function App() {
       onUploadAttachment={uploadAttachment}
       onDeleteAttachment={deleteAttachment}
     />}
-    {setlistFor && <SetlistModal key={`setlist-${setlistFor.id}`} event={data.events.find(x => x.id === setlistFor.id) ?? setlistFor} artistName={nameOf(setlistFor)} busy={saving} onClose={() => setSetlistFor(null)} onSave={(sets, url) => saveSetlist(data.events.find(x => x.id === setlistFor.id) ?? setlistFor, sets, url)}/>}
+    {setlistFor && <SetlistModal key={`setlist-${setlistFor.id}`} event={data.events.find(x => x.id === setlistFor.id) ?? setlistFor} artistName={nameOf(setlistFor)} sharedNight={sameNight(setlistFor).length > 0 || !!setlistFor.lineup?.length} busy={saving} onClose={() => setSetlistFor(null)} onSave={(sets, url) => saveSetlist(data.events.find(x => x.id === setlistFor.id) ?? setlistFor, sets, url)}/>}
     {shareFor && <ShareModal key={`share-${shareFor.id}`} event={data.events.find(x => x.id === shareFor.id) ?? shareFor} artistName={nameOf(shareFor)} files={attachmentsFor(shareFor.id).filter(a => a.kind !== 'poster' && !a.key.startsWith('local-'))} onClose={() => setShareFor(null)}/>}
     {bulk?.kind === 'discography' && <DiscographyModal artists={data.artists} albums={albums} initialBands={bulk.bands} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk}/>}
     {bulk?.kind === 'paste' && <PasteListModal artists={data.artists} albums={albums} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk} onBandsOnly={(names, status) => setBulk({ kind: 'discography', bands: names, status })}/>}

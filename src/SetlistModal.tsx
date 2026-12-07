@@ -29,15 +29,15 @@ const where = (c: SetlistCandidate) => [c.venue, c.city, c.country].filter(Boole
 const songsIn = (sets: SetlistSet[]) => sets.reduce((a, x) => a + x.songs.length, 0);
 
 /** What to offer when the night itself has no setlist yet: the likely list, then the shows it comes from. */
-function RecentBlock({ recent, upcoming, onPick, onPickLikely }: {
-  recent: RecentSetlists; upcoming: boolean;
+function RecentBlock({ recent, upcoming, sharedNight, onPick, onPickLikely }: {
+  recent: RecentSetlists; upcoming: boolean; sharedNight: boolean;
   onPick: (c: SetlistCandidate) => void; onPickLikely: () => void;
 }) {
   if (!recent.recent.length) return <p className="muted-note">{t('No recent setlists found for this band. You can type it in below.')}</p>;
   const likely = recent.likely;
   return <>
     <p className="muted-note">{upcoming ? t('Setlists are added after a show, so here is what the band has been playing lately.') : t('That night has no setlist on setlist.fm yet. Here is what the band has been playing lately.')}</p>
-    {recent.tourAsked && <p className="muted-note">{t('No shows of "{tour}" on setlist.fm yet, so these are the band\'s latest shows.', { tour: recent.tourAsked })}</p>}
+    {recent.tourAsked && !sharedNight && <p className="muted-note">{t('No shows of "{tour}" on setlist.fm yet, so these are the band\'s latest shows.', { tour: recent.tourAsked })}</p>}
     {likely && <>
       <div className="form-label">{t('LIKELY SETLIST')}</div>
       <ul className="setlist-found"><li>
@@ -61,9 +61,11 @@ function RecentBlock({ recent, upcoming, onPick, onPickLikely }: {
  * Find a setlist on setlist.fm and keep it as your own, or type one in. Looking one up only
  * proposes it: it is saved when you press Save, after you've had the chance to fix it.
  */
-export function SetlistModal({ event, artistName, onClose, onSave, busy }: {
+export function SetlistModal({ event, artistName, sharedNight, onClose, onSave, busy }: {
   event: ConcertEvent;
   artistName: string;
+  /** Other bands play the same night, so the name on the show may be another band's tour. */
+  sharedNight: boolean;
   onClose: () => void;
   onSave: (sets: SetlistSet[] | null, sourceUrl: string | null) => Promise<void>;
   busy: boolean;
@@ -119,7 +121,7 @@ export function SetlistModal({ event, artistName, onClose, onSave, busy }: {
         : <p className="muted-note">{t('Add the date of the show to look its setlist up.')}</p>}
       {lookupError && <p className="form-error" role="alert">{lookupError}</p>}
       {found && found.length === 0 && recent === null && !searching && <p className="muted-note">{t('No setlist found for that night yet. You can type it in below.')}</p>}
-      {recent && <RecentBlock recent={recent} upcoming={upcoming} onPick={pick} onPickLikely={pickLikely}/>}
+      {recent && <RecentBlock recent={recent} upcoming={upcoming} sharedNight={sharedNight} onPick={pick} onPickLikely={pickLikely}/>}
       {found && found.length > 0 && <>
         <div className="form-label">{t('FOUND ON SETLIST.FM')}</div>
         <ul className="setlist-found">{found.map(c => <li key={c.id}>
