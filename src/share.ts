@@ -78,7 +78,7 @@ export const shareLang = (acceptLanguage: string | null | undefined): ShareLang 
 const WORDS: Record<ShareLang, Record<string, string>> = {
   en: {
     kicker: 'SHARED SHOW', dateTbc: 'Date to be confirmed', alsoOn: 'ALSO ON THE BILL', tickets: 'TICKETS AND FILES',
-    openLink: 'Open the ticket link', open: 'Open', expires: 'This private page works until {date}.',
+    openLink: 'Open', ticketLink: 'Ticket link', open: 'Open', expires: 'This private page works until {date}.',
     offlineSaved: 'Saved on this device: it opens without a signal until then.',
     poster: 'Poster', close: 'Close', download: 'Download', zoom: 'Zoom', pdfLoading: 'Opening PDF…', pdfFailed: 'Could not show this PDF here. Use Download instead.',
     pdfPage: 'Page {n} of {total}', pdfFirst: 'Showing the first {n} pages. Use Download for the rest.',
@@ -86,7 +86,7 @@ const WORDS: Record<ShareLang, Record<string, string>> = {
   },
   pt: {
     kicker: 'SHOW COMPARTILHADO', dateTbc: 'Data a confirmar', alsoOn: 'TAMBÉM NO LINE-UP', tickets: 'INGRESSOS E ARQUIVOS',
-    openLink: 'Abrir o link do ingresso', open: 'Abrir', expires: 'Esta página privada funciona até {date}.',
+    openLink: 'Abrir', ticketLink: 'Link do ingresso', open: 'Abrir', expires: 'Esta página privada funciona até {date}.',
     offlineSaved: 'Salvo neste aparelho: abre sem sinal até lá.',
     poster: 'Pôster', close: 'Fechar', download: 'Baixar', zoom: 'Zoom', pdfLoading: 'Abrindo PDF…', pdfFailed: 'Não deu para mostrar este PDF aqui. Use Baixar.',
     pdfPage: 'Página {n} de {total}', pdfFirst: 'Mostrando as primeiras {n} páginas. Use Baixar para o resto.',
@@ -118,7 +118,12 @@ h1{font-size:34px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}
 h2{font:600 11px/1 ui-monospace,monospace;letter-spacing:.14em;color:#a39d90;margin:28px 0 10px}
 ul{list-style:none;padding:0;margin:0}li{margin:0 0 12px}
 .bill li{margin:0 0 4px}
-.card{border:1px solid #393832;background:#1b1b18;padding:12px 14px}
+.card{border:1px solid rgba(238,233,220,.14);background:rgba(27,27,24,.8);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:12px 14px}
+.ticket{display:flex;align-items:stretch;padding:0;border:0;background:rgba(27,27,24,.8);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:inset 0 0 0 1px rgba(238,233,220,.14);-webkit-mask:radial-gradient(circle 8px at 72px 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle 8px at 72px 100%,#0000 97%,#000) bottom/100% 51% no-repeat;mask:radial-gradient(circle 8px at 72px 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle 8px at 72px 100%,#0000 97%,#000) bottom/100% 51% no-repeat}
+.ticket .stub{flex:0 0 72px;display:grid;place-items:center;border-right:2px dashed rgba(238,233,220,.26);font:700 13px ui-monospace,monospace;letter-spacing:.14em;color:#c7d63b}
+.ticket .info{flex:1;min-width:0;padding:15px 12px}
+.ticket .info .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticket .btn{align-self:center;margin:0 14px 0 0;padding:10px 14px}
 .card img{display:block;max-width:100%;height:auto;margin:10px 0 0;background:#fff}
 a.btn{display:inline-block;margin-top:8px;padding:11px 16px;border:1px solid #eee9dc;color:#11110f;background:#eee9dc;text-decoration:none;font-weight:600}
 .name{word-break:break-word}.meta{color:#a39d90;font-size:13px}
@@ -162,13 +167,18 @@ export function renderSharePage(d: SharePageData, lang: ShareLang): string {
   const where = [d.venue, d.place].filter(Boolean).join(' · ');
   const base = `/s/${encodeURIComponent(d.token)}/file/`;
   const items: string[] = [];
-  if (d.ticketUrl && isHttpUrl(d.ticketUrl)) items.push(`<li class="card"><a class="btn" href="${escapeHtml(d.ticketUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(w.openLink)}</a></li>`);
+  if (d.ticketUrl && isHttpUrl(d.ticketUrl)) items.push(`<li class="card ticket"><div class="stub" aria-hidden="true">↗</div><div class="info"><div class="name">${escapeHtml(w.ticketLink)}</div></div><a class="btn" href="${escapeHtml(d.ticketUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(w.openLink)}</a></li>`);
   for (const f of d.files) {
     const href = `${base}${encodeURIComponent(f.id)}`;
-    const img = f.contentType.startsWith('image/') ? `<a href="${escapeHtml(href)}"><img src="${escapeHtml(href)}" alt="${escapeHtml(f.filename)}"></a>` : '';
     // A PDF opens on this page (the script below draws it); with no script it is still a plain link to the file.
-    const pdf = f.contentType.toLowerCase().startsWith('application/pdf') ? ` data-pdf data-title="${escapeHtml(f.filename)}"` : '';
-    items.push(`<li class="card"><div class="name">${escapeHtml(f.filename)} <span class="meta">· ${escapeHtml(fmtSize(f.size))}</span></div>${img}<a class="btn" href="${escapeHtml(href)}"${pdf}>${escapeHtml(w.open)}</a></li>`);
+    const isPdf = f.contentType.toLowerCase().startsWith('application/pdf');
+    const pdf = isPdf ? ` data-pdf data-title="${escapeHtml(f.filename)}"` : '';
+    if (f.contentType.startsWith('image/')) {
+      items.push(`<li class="card"><div class="name">${escapeHtml(f.filename)} <span class="meta">· ${escapeHtml(fmtSize(f.size))}</span></div><a href="${escapeHtml(href)}"><img src="${escapeHtml(href)}" alt="${escapeHtml(f.filename)}"></a><a class="btn" href="${escapeHtml(href)}">${escapeHtml(w.open)}</a></li>`);
+      continue;
+    }
+    const kind = isPdf ? 'PDF' : (f.filename.match(/\.([A-Za-z0-9]{1,4})$/)?.[1] ?? 'FILE').toUpperCase();
+    items.push(`<li class="card ticket"><div class="stub" aria-hidden="true">${escapeHtml(kind)}</div><div class="info"><div class="name" title="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</div><div class="meta">${escapeHtml(fmtSize(f.size))}</div></div><a class="btn" href="${escapeHtml(href)}"${pdf}>${escapeHtml(w.open)}</a></li>`);
   }
   // The poster is the top of the page: its own small picture glows behind everything, and it opens full screen on tap.
   const posters = (d.posters ?? []).slice(0, 8);
