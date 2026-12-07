@@ -28,7 +28,7 @@ import { AddPosterModal, Lightbox, PostersPage, buildPosterItems, type PosterIte
 import { prepareImage } from './images';
 import { StatsPage } from './StatsPage';
 import { buildArchiveZip, readArchiveZip } from './archiveFiles';
-import { countdown, fmtDate, norm, statusLabel, today } from './format';
+import { fmtDate, norm, statusLabel, today } from './format';
 import { groupNights, nightTemplate, sectionShows } from './shows';
 import { featuringEvents } from './status';
 import { nightRows, showTypeOf } from './nights';
@@ -120,11 +120,6 @@ function App() {
   const attachmentsFor = (eventId: string) => (data.attachments ?? []).filter(a => a.event_id === eventId);
   const posters = useMemo(() => buildPosterItems(data.attachments ?? [], data.events, nameOf), [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const viewerItems = lightbox ? lightbox.items.map(i => posters.find(p => p.att.id === i.att.id)).filter((p): p is PosterItem => Boolean(p)) : [];
-
-  const nextShow = useMemo(() => {
-    const { upcoming } = sectionShows(data.events, e => e.artist_name ?? '', today());
-    return upcoming.find(e => e.ticket_status === 'purchased') ?? upcoming[0];
-  }, [data.events]);
 
   const sameNight = (e: ConcertEvent) => {
     const night = groupNights(nightRows(data.events, e.night_id), nameOf)[0];
@@ -403,8 +398,8 @@ function App() {
         <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={16}/>{t('The wall')}</button>
         <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Guitar size={16}/>{t('The bands')}<span className="nav-count">{data.artists.length}</span></button>
         <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={16}/>{t('The shows')}<span className="nav-count">{data.events.length}</span></button>
-        <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={16}/>{t('The posters')}<span className="nav-count">{posters.length}</span></button>
         <button className={tab === 'music' ? 'active' : ''} aria-current={tab === 'music' ? 'page' : undefined} onClick={() => setTab('music')}><Disc3 size={16}/>{t('The music')}<span className="nav-count">{albums.filter(a => a.status === 'owned').length}</span></button>
+        <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={16}/>{t('The posters')}<span className="nav-count">{posters.length}</span></button>
         <button className={tab === 'stats' ? 'active' : ''} aria-current={tab === 'stats' ? 'page' : undefined} onClick={() => setTab('stats')}><BarChart3 size={16}/>{t('The stats')}</button>
       </nav>
       <div className="sidebar-bottom">{archiveButtons()}</div>
@@ -414,9 +409,6 @@ function App() {
       <header className="topbar">
         <div className="breadcrumb">{t('LIVEWIRE')}<span className="sep">//</span><span className="crumb">{title.toUpperCase()}</span></div>
         <div className="topbar-right">
-        {tab !== 'overview' && nextShow?.event_date && <button className="next-chip" onClick={() => { setShowFilter('upcoming'); setTab('events'); }}>
-          <span className="pulse" aria-hidden="true"/>{t('Next:')} {nameOf(nextShow)} <b>{countdown(nextShow.event_date)}</b>
-        </button>}
         <PaletteSwitch/>
         <LanguageSwitch/>
         </div>
@@ -460,16 +452,16 @@ function App() {
     </main>
 
     {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label={t('Archive actions')}>
-      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> {t('The posters')} ({posters.length})</button>
-      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('music'); }}><Disc3 size={14}/> {t('The music')} ({albums.filter(a => a.status === 'owned').length})</button>
       <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('stats'); }}><BarChart3 size={14}/> {t('The stats')}</button>
       {archiveButtons(() => setMobileArchiveOpen(false))}
     </div>}
     <nav className="mobile-nav" aria-label={t('Mobile navigation')}>
       <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>{t('Wall')}</span></button>
       <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Guitar size={20}/><span>{t('Bands')}</span></button>
-      <button className="log" onClick={() => openLog()} aria-label={t('Log a show')}><span className="log-mark"><Plus size={22}/></span></button>
       <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={20}/><span>{t('Shows')}</span></button>
+      <button className="log" onClick={() => openLog()} aria-label={t('Log a show')}><span className="log-mark"><Plus size={22}/></span></button>
+      <button className={tab === 'music' ? 'active' : ''} aria-current={tab === 'music' ? 'page' : undefined} onClick={() => setTab('music')}><Disc3 size={20}/><span>{t('Music')}</span></button>
+      <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={20}/><span>{t('Posters')}</span></button>
       <button onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-label={t('Archive actions')}><Archive size={20}/><span>{t('Archive')}</span></button>
     </nav>
 
