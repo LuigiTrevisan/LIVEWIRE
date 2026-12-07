@@ -28,9 +28,12 @@ export const upcOf = (barcode: string | null | undefined): string | null => {
 
 export const searchUrl = (a: AlbumRef, country: string): string =>
   `${ITUNES}/search?${new URLSearchParams({ term: `${a.artist} ${a.title}`, media: 'music', entity: 'album', limit: '25', country })}`;
-/** The band's whole catalogue, for when the combined search buries the album under its remasters and compilations. */
-export const catalogueUrl = (a: AlbumRef, country: string): string =>
-  `${ITUNES}/search?${new URLSearchParams({ term: a.artist, media: 'music', entity: 'album', attribute: 'artistTerm', limit: '200', country })}`;
+/** Matches the album's own title only, so the band's other releases cannot crowd it out of the results. */
+export const titleSearchUrl = (a: AlbumRef, country: string): string =>
+  `${ITUNES}/search?${new URLSearchParams({ term: a.title, media: 'music', entity: 'album', attribute: 'albumTerm', limit: '50', country })}`;
+/** Every album Apple lists for a band, by the band's id. */
+export const catalogueUrl = (artistId: number, country: string): string =>
+  `${ITUNES}/lookup?${new URLSearchParams({ id: String(artistId), entity: 'album', limit: '200', country })}`;
 export const lookupIdUrl = (collectionId: number, country: string): string =>
   `${ITUNES}/lookup?${new URLSearchParams({ id: String(collectionId), entity: 'song', country })}`;
 /** Apple Music's own search page, for when the lookup finds nothing. */
@@ -63,6 +66,13 @@ export function pickAlbum(json: unknown, a: AlbumRef): number | null {
   return hit ? (num(hit.collectionId) ?? null) : null;
 }
 
+/** Apple's id for the band, read off any result that is theirs. */
+export function artistIdOf(json: unknown, a: AlbumRef): number | null {
+  const results = Array.isArray(obj(json).results) ? (obj(json).results as unknown[]) : [];
+  const hit = results.map(obj).find(r => num(r.artistId) != null && sameArtist(str(r.artistName) ?? '', a.artist));
+  return hit ? (num(hit.artistId) ?? null) : null;
+}
+
 /** Reads a `lookup` answer: the album comes first, then its songs. */
 export function parseLookup(json: unknown): AlbumPreview | null {
   const results = (Array.isArray(obj(json).results) ? (obj(json).results as unknown[]) : []).map(obj);
@@ -92,12 +102,23 @@ export async function findPreview(a: AlbumRef, doFetch: typeof fetch = (i, n) =>
       const byCode = await getJson(lookupUpcUrl(upc, country), doFetch).then(parseLookup, () => null);
       if (playable(byCode)) return byCode;
     }
-    // The combined search first; the band's whole catalogue if that did not turn the album up.
-    for (const url of [searchUrl(a, country), catalogueUrl(a, country)]) {
-      const id = pickAlbum(await getJson(url, doFetch), a);
-      if (id == null) continue;
+    // Apple's search ranks a band's other releases above some albums, so there are three ways in:
+    // band and title together, the title alone, and the band's own catalogue.
+    let artistId: number | null = null;
+    const tryAlbum = async (json: unknown): Promise<AlbumPreview | null> => {
+      artistId ??= artistIdOf(json, a);
+      const id = pickAlbum(json, a);
+      if (id == null) return null;
       const found = parseLookup(await getJson(lookupIdUrl(id, country), doFetch));
-      if (playable(found)) return found;
+      return playable(found) ? found : null;
+    };
+    for (const url of [searchUrl(a, country), titleSearchUrl(a, country)]) {
+      const hit = await tryAlbum(await getJson(url, doFetch));
+      if (hit) return hit;
+    }
+    if (artistId != null) {
+      const hit = await tryAlbum(await getJson(catalogueUrl(artistId, country), doFetch));
+      if (hit) return hit;
     }
   }
   return null;

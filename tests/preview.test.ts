@@ -94,14 +94,29 @@ describe('previews', () => {
     expect(pickAlbum({ results: [album(12, 'Money Store', 'Death Grips')] }, { artist: 'Death Grips', title: 'The Money Store' })).toBe(12);
   });
 
-  it('finds the album in the band catalogue when the combined search buries it', async () => {
+  const withArtist = (r: ReturnType<typeof album>) => ({ ...r, artistId: 462221 });
+  const burying = { results: [withArtist(album(1, 'Jar of Flies - EP', 'Alice In Chains')), withArtist(album(5, 'Rainier Fog', 'Alice In Chains'))] };
+
+  it('finds an album by its title alone when the band search buries it', async () => {
+    const seen: string[] = [];
+    const p = await findPreview({ artist: 'Alice in Chains', title: 'Facelift' }, fakeFetch({
+      'attribute=albumTerm': { results: [album(8, 'Facelift', 'Some Other Band'), withArtist(album(274953009, 'Facelift', 'Alice In Chains'))] },
+      'term=Alice+in+Chains+Facelift': burying,
+      'id=274953009': { results: [album(274953009, 'Facelift', 'Alice In Chains'), song(1, 'We Die Young')] },
+    }, seen));
+    expect(p?.tracks[0].name).toBe('We Die Young');
+  });
+
+  it('falls back to the band catalogue, found through the id on the other results', async () => {
     const seen: string[] = [];
     const p = await findPreview({ artist: 'Alice in Chains', title: 'Dirt' }, fakeFetch({
-      'term=Alice+in+Chains+Dirt': { results: [album(1, 'Dirt Remixes', 'Somebody Else')] },
-      'attribute=artistTerm': { results: [album(1, 'Facelift', 'Alice In Chains'), album(2, 'Dirt (Remastered)', 'Alice In Chains')] },
-      'id=2': { results: [album(2, 'Dirt (Remastered)', 'Alice In Chains'), song(1, 'Them Bones')] },
+      'attribute=albumTerm': { results: [] },
+      'term=Alice+in+Chains+Dirt': burying,
+      'lookup?id=462221&entity=album': { results: [{ wrapperType: 'artist', artistId: 462221 }, album(1, 'Facelift', 'Alice In Chains'), album(2, 'Dirt (Remastered)', 'Alice In Chains')] },
+      'id=2&': { results: [album(2, 'Dirt (Remastered)', 'Alice In Chains'), song(1, 'Them Bones')] },
     }, seen));
     expect(p?.tracks[0].name).toBe('Them Bones');
+    expect(seen.some(u => u.includes('lookup?id=462221&entity=album&limit=200'))).toBe(true);
   });
 
   it('still searches by name when Apple rejects the barcode', async () => {
