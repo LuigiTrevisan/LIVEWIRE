@@ -1,3 +1,5 @@
+import type { SetlistSet } from './setlist';
+
 export type ArtistStatus = 'want' | 'ticketed' | 'attended';
 export type TicketStatus = 'none' | 'purchased' | 'attended';
 
@@ -38,6 +40,8 @@ export interface ConcertEvent {
   rating?: number | null;
   review?: string | null;
   setlist_url?: string | null;
+  /** What was played, as sets of songs. Your own note; setlist.fm only proposes it. */
+  setlist?: SetlistSet[] | null;
 }
 
 export interface Memory {

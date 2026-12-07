@@ -9,6 +9,9 @@ import { deleteBlob, getBlob, putBlob } from './blobstore';
 import type { PreparedImage } from './images';
 import { findDuplicate, mbFetch, musicLookup, planAlbum, planBulkAlbums } from './music';
 import type { MbAlbum, MbArtist, MusicQuery } from './music';
+import { planSetlist } from './setlist';
+import type { SetlistCandidate } from './setlist';
+import type { ShareInfo } from './share';
 
 const KEY='livewire-demo-v1';
 const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(location.hostname);
@@ -240,6 +243,7 @@ export const api={
       const {plan}=planNightSave({artists:d.artists,events:d.events,keep:keepSet(d),targetId:id,fields,bill:lineup??[],genres:lineup_genres,type,newId:()=>crypto.randomUUID()});
       applyPlan(d,plan);
     }else{
+      if('setlist' in fields){const p=planSetlist(fields.setlist);if(!p.ok) throw new Error(t(p.error));fields.setlist=p.value;}
       d.events=d.events.map(e=>e.id===id?{...e,...fields}:e);
     }
     syncStatuses(d,before);
@@ -247,6 +251,28 @@ export const api={
     return d.events.find(e=>e.id===id)!;
   }
   return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
+ },
+ /** Setlists that setlist.fm has for a band on a night. They are proposals: nothing is saved until you confirm. */
+ async findSetlists(artist:string,date:string):Promise<SetlistCandidate[]>{
+  try{ return (await request<{setlists:SetlistCandidate[]}>(`/api/setlist?${new URLSearchParams({artist,date})}`)).setlists; }
+  catch(err){
+    // Demo mode has no server behind it, so the lookup cannot work there.
+    if(local()) throw new Error(t('Setlist lookup only works in the deployed app.'));
+    throw err;
+  }
+ },
+ /* ---------- share link (one show) ---------- */
+ async getShare(eventId:string):Promise<ShareInfo|null>{
+  if(local()) throw new Error(t('Share links only work in the deployed app.'));
+  return (await request<{share:ShareInfo|null}>(`/api/events/${eventId}/share`)).share;
+ },
+ async createShare(eventId:string,opts:{file_ids:string[];show_link:boolean}):Promise<ShareInfo>{
+  if(local()) throw new Error(t('Share links only work in the deployed app.'));
+  return (await request<{share:ShareInfo}>(`/api/events/${eventId}/share`,{method:'POST',body:JSON.stringify(opts)})).share;
+ },
+ async revokeShare(eventId:string):Promise<void>{
+  if(local()) throw new Error(t('Share links only work in the deployed app.'));
+  await request(`/api/events/${eventId}/share`,{method:'DELETE'});
  },
  /** `wholeNight` also deletes every other band logged on the same night. */
  async deleteEvent(id:string,wholeNight=false):Promise<void>{

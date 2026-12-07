@@ -1,11 +1,13 @@
 import { PosterImage, type PosterItem } from './Posters';
 import { t } from './i18n';
 import { useState } from 'react';
-import { Check, ExternalLink, Headphones, ImagePlus, ListMusic, Paperclip, Pencil, Plus, Star, Ticket, Trash2, Upload } from 'lucide-react';
+import { Check, ExternalLink, Headphones, ImagePlus, ListMusic, ListOrdered, Paperclip, Pencil, Plus, Share2, Star, Ticket, Trash2, Upload } from 'lucide-react';
 import type { Album, Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role } from './types';
 import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
 import { FileViewer } from './FileViewer';
+import { SetlistView } from './SetlistModal';
+import { setlistSongCount } from './setlist';
 import { Cover } from './MusicPage';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
@@ -81,13 +83,17 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onAddDis
 
 /* ---------- Concert detail ---------- */
 
-export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
+export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetlist, onShare, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
   event:ConcertEvent;
   artist?:Artist;
   sameNight:{event:ConcertEvent;name:string;role?:Role|null}[];
   onOpenSibling:(e:ConcertEvent)=>void;
   /** Opens the discography picker for every band of the night, ready to fill the to-hear list. */
   onPrepare:(bands:string[])=>void;
+  /** Opens the setlist lookup and editor. */
+  onSetlist:()=>void;
+  /** Opens the one-show share link. */
+  onShare:()=>void;
   memories:Memory[];
   attachments:Attachment[];
   posters:PosterItem[];
@@ -146,6 +152,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onOpen
     <div className="detail-actions">
       {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={()=>onPrepare(nightBands)}><Headphones size={14}/> {t('Prepare for the show')}</button>}
       {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={onMarkAttended}><Check size={14}/> {t('Mark attended')}</button>}
+      <button className="ghost-button" onClick={onShare}><Share2 size={14}/> {t('Share')}</button>
       <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> {t('Edit')}</button>
       <button className="ghost-button danger" onClick={onDelete}><Trash2 size={14}/> {t('Delete')}</button>
     </div>
@@ -159,6 +166,10 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onOpen
       {event.rating!=null&&<div className="detail-cell"><span>{t('RATING')}</span><strong>{event.rating}/10 <Star size={11} className="star"/></strong></div>}
       {event.setlist_url&&<div className="detail-cell"><span>{t('SETLIST')}</span><strong><a href={event.setlist_url} target="_blank" rel="noreferrer">{t('View setlist')} <ExternalLink size={11}/></a></strong></div>}
     </div>
+
+    <div className="form-label">{t('SETLIST /')} {setlistSongCount(event.setlist)}</div>
+    {event.setlist?.length?<SetlistView sets={event.setlist} source={event.setlist_url}/>:<div className="muted-note">{t('No setlist saved yet.')}</div>}
+    <button type="button" className="upload-button" onClick={onSetlist}><ListOrdered size={14}/> {event.setlist?.length?t('Edit setlist'):t('Find or add setlist')}</button>
 
     {event.review&&<>
       <div className="form-label">{t('PERSONAL REVIEW')}</div>

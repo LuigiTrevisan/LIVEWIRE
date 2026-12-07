@@ -9,6 +9,9 @@ import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
 import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
+import { SetlistModal } from './SetlistModal';
+import { ShareModal } from './ShareModal';
+import type { SetlistSet } from './setlist';
 import { ConfirmDialog } from './components';
 import { AlbumFormModal, type AlbumFormValues } from './AlbumForm';
 import { MusicPage } from './MusicPage';
@@ -63,6 +66,8 @@ function App() {
   const [bulk, setBulk] = useState<{ kind: 'discography' | 'paste'; bands?: string[]; status: AlbumStatus } | null>(null);
   const [albumForm, setAlbumForm] = useState<{ open: boolean; album: Album | null; artist?: string; status?: AlbumStatus; barcode?: string }>({ open: false, album: null });
   const [posterForm, setPosterForm] = useState<{ open: boolean; eventId?: string }>({ open: false });
+  const [setlistFor, setSetlistFor] = useState<ConcertEvent | null>(null);
+  const [shareFor, setShareFor] = useState<ConcertEvent | null>(null);
 
   const reload = async () => {
     setBusy(true);
@@ -277,6 +282,13 @@ function App() {
   const addMemory = async (note: string) => { if (!selectedEvent) throw new Error(t('No show selected.')); const ok = await run(() => api.addMemory(selectedEvent.id, note), t('Memory added.')); if (!ok) throw new Error(t('Memory was not saved.')); };
   const editMemory = async (id: string, note: string) => { const ok = await run(() => api.updateMemory(id, note), t('Memory updated.')); if (!ok) throw new Error(t('Memory was not saved.')); };
   const deleteMemory = async (id: string) => { await run(() => api.deleteMemory(id), t('Memory deleted.')); };
+  const saveSetlist = async (e: ConcertEvent, sets: SetlistSet[] | null, sourceUrl: string | null) => {
+    // A list found on setlist.fm brings its page along as the source, unless the show already has a link.
+    const patch = { setlist: sets, ...(sets && sourceUrl && !e.setlist_url ? { setlist_url: sourceUrl } : {}) };
+    const ok = await run(() => api.updateEvent(e.id, patch), sets ? t('Setlist saved.') : t('Setlist removed.'));
+    if (!ok) throw new Error(t('Setlist was not saved.'));
+    setSetlistFor(null);
+  };
   const uploadAttachment = async (file: File) => { if (!selectedEvent) throw new Error(t('No show selected.')); const ok = await run(() => api.addAttachment(selectedEvent.id, file), t('File attached.')); if (!ok) throw new Error(t('File was not attached.')); };
   const deleteAttachment = async (id: string, message = t('Attachment removed.')) => { await run(() => api.deleteAttachment(id), message); };
   const uploadPoster = async (eventId: string, file: File) => {
@@ -465,6 +477,8 @@ function App() {
       sameNight={sameNight(selectedEvent)}
       onOpenSibling={setSelectedEvent}
       onPrepare={bands => { setSelectedEvent(null); setBulk({ kind: 'discography', bands, status: 'listen' }); }}
+      onSetlist={() => setSetlistFor(selectedEvent)}
+      onShare={() => setShareFor(selectedEvent)}
       memories={memoriesFor(selectedEvent.id)}
       attachments={attachmentsFor(selectedEvent.id)}
       posters={(() => { const ids = new Set([selectedEvent.id, ...nightRows(data.events, selectedEvent.night_id).map(x => x.id)]); return posters.filter(p => ids.has(p.att.event_id)); })()}
@@ -480,6 +494,8 @@ function App() {
       onUploadAttachment={uploadAttachment}
       onDeleteAttachment={deleteAttachment}
     />}
+    {setlistFor && <SetlistModal key={`setlist-${setlistFor.id}`} event={data.events.find(x => x.id === setlistFor.id) ?? setlistFor} artistName={nameOf(setlistFor)} busy={saving} onClose={() => setSetlistFor(null)} onSave={(sets, url) => saveSetlist(data.events.find(x => x.id === setlistFor.id) ?? setlistFor, sets, url)}/>}
+    {shareFor && <ShareModal key={`share-${shareFor.id}`} event={data.events.find(x => x.id === shareFor.id) ?? shareFor} artistName={nameOf(shareFor)} files={attachmentsFor(shareFor.id).filter(a => a.kind !== 'poster' && !a.key.startsWith('local-'))} onClose={() => setShareFor(null)}/>}
     {bulk?.kind === 'discography' && <DiscographyModal artists={data.artists} albums={albums} initialBands={bulk.bands} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk}/>}
     {bulk?.kind === 'paste' && <PasteListModal artists={data.artists} albums={albums} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk} onBandsOnly={(names, status) => setBulk({ kind: 'discography', bands: names, status })}/>}
     {heardAlbum && <HeardModal album={heardAlbum} busy={saving} onClose={() => setHeardAlbum(null)} onSubmit={submitHeard}/>}

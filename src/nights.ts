@@ -52,7 +52,7 @@ const rowDefaults = (): ConcertEvent => ({
   id: '', artist_id: '', night_id: null, role: null, lineup: null,
   event_name: null, event_date: null, venue: null, city: null, state: null, country: 'Brazil',
   ticket_status: 'none', ticket_price: null, currency: null, ticket_url: null,
-  travel_notes: null, rating: null, review: null, setlist_url: null,
+  travel_notes: null, rating: null, review: null, setlist_url: null, setlist: null,
 });
 
 /** A complete record from partial fields. */
@@ -73,7 +73,7 @@ const sharedOf = (fields: Partial<ConcertEvent>): Partial<ConcertEvent> => {
 /** A record that only exists because it was on a bill: safe to delete when taken off. */
 export function isBareRow(e: ConcertEvent): boolean {
   return e.ticket_status !== 'attended' && e.rating == null && !e.review && !e.travel_notes
-    && !e.setlist_url && e.ticket_price == null && !e.ticket_url;
+    && !e.setlist_url && !e.setlist?.length && e.ticket_price == null && !e.ticket_url;
 }
 
 export const nightRows = (events: ConcertEvent[], nightId: string | null | undefined) =>
