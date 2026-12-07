@@ -103,3 +103,20 @@ describe('the public page', () => {
     expect(html).toContain('noindex');
   });
 });
+
+describe('offline scripts for share links', () => {
+  it('are valid JavaScript and only touch share addresses', async () => {
+    const { SHARE_PAGE_JS, SHARE_SW_JS } = await import('../src/shareOffline');
+    expect(() => new Function(SHARE_PAGE_JS)).not.toThrow();
+    expect(() => new Function(SHARE_SW_JS)).not.toThrow();
+    expect(SHARE_SW_JS).toContain('x-share-expires');
+    expect(SHARE_SW_JS).toContain('{43}');
+  });
+  it('the page loads exactly one script, from its own address, and has a hidden offline note', () => {
+    const html = renderSharePage({ token: 'a'.repeat(43), artist: 'Band', eventName: null, date: '2027-01-10', venue: null, place: null, bill: [], ticketUrl: null, files: [], expiresAt: '2027-01-12T03:00:00.000Z' }, 'en');
+    expect(html.match(/<script/g)?.length).toBe(1);
+    expect(html).toContain('<script src="/s/offline.js" defer></script>');
+    expect(html).toContain('id="offline-note" hidden');
+    expect(renderUnavailablePage('en')).not.toContain('<script');
+  });
+});

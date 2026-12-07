@@ -13,6 +13,7 @@ import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSe
 import type { RecentSetlists, SetlistCandidate } from '../src/setlist';
 import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, shareExpiry, shareLang, isShareExpired } from '../src/share';
 import type { ShareInfo } from '../src/share';
+import { SHARE_PAGE_JS, SHARE_SW_JS } from '../src/shareOffline';
 
 interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
@@ -257,7 +258,13 @@ const dupAlbum=async(db:D1Database,artist:string,title:string,ignoreId?:string)=
 /* ---------- share links (public: the only part of the app that skips the login) ---------- */
 
 const SHARE_HEADERS={'cache-control':'no-store','x-robots-tag':'noindex, nofollow','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
-const SHARE_PAGE_CSP="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const SHARE_PAGE_CSP="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** The two small scripts that let a shared page work offline. Public, like the page: they hold nothing private. */
+function shareScript(name:string):Response|null{
+  const body=name==='sw.js'?SHARE_SW_JS:name==='offline.js'?SHARE_PAGE_JS:null;
+  if(body===null) return null;
+  return new Response(body,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','service-worker-allowed':'/s/'}});
+}
 type ShareRow={token:string;event_id:string;expires_at:string;file_ids:string;show_link:number};
 const shareFileIds=(raw:string):string[]=>{try{const v=JSON.parse(raw);return Array.isArray(v)?v.map(String).slice(0,20):[];}catch{return [];}};
 const toShareInfo=(r:ShareRow):ShareInfo=>({token:r.token,expires_at:r.expires_at,file_ids:shareFileIds(r.file_ids),show_link:!!r.show_link});
@@ -284,7 +291,7 @@ async function handleShare(request:Request,env:Env,token:string,fileId?:string):
     if(!row) return unavailable();
     const obj=await env.MEDIA.get(row.key);
     if(!obj) return unavailable();
-    const headers:Record<string,string>={...SHARE_HEADERS,'content-type':row.content_type,'content-disposition':contentDisposition(row.filename)};
+    const headers:Record<string,string>={...SHARE_HEADERS,'x-share-expires':share.expires_at,'content-type':row.content_type,'content-disposition':contentDisposition(row.filename)};
     if(row.content_type!=='application/pdf') headers['content-security-policy']="default-src 'none'; sandbox";
     return new Response(request.method==='HEAD'?null:obj.body,{headers});
   }
@@ -302,12 +309,14 @@ async function handleShare(request:Request,env:Env,token:string,fileId?:string):
     files:(await fileRows()).map(f=>({id:f.id,filename:f.filename,contentType:f.content_type,size:f.size})),
     expiresAt:share.expires_at,
   },lang);
-  return new Response(request.method==='HEAD'?null:html,{headers:{...SHARE_HEADERS,'content-type':'text/html; charset=utf-8','content-security-policy':SHARE_PAGE_CSP}});
+  return new Response(request.method==='HEAD'?null:html,{headers:{...SHARE_HEADERS,'x-share-expires':share.expires_at,'content-type':'text/html; charset=utf-8','content-security-policy':SHARE_PAGE_CSP}});
 }
 
 export default {
  async fetch(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
+  const shareAsset=url.pathname.match(/^\/s\/(sw|offline)\.js$/);
+  if(shareAsset&&request.method==='GET') return shareScript(`${shareAsset[1]}.js`) as Response;
   const sharePath=url.pathname.match(/^\/s\/([^/]+)(?:\/file\/([^/]+))?\/?$/);
   if(sharePath) return handleShare(request,env,sharePath[1],sharePath[2]);
   if(!url.pathname.startsWith('/api/')) return new Response('Not found',{status:404});

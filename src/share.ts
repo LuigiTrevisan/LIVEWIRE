@@ -77,11 +77,13 @@ const WORDS: Record<ShareLang, Record<string, string>> = {
   en: {
     kicker: 'SHARED SHOW', dateTbc: 'Date to be confirmed', alsoOn: 'ALSO ON THE BILL', tickets: 'TICKETS AND FILES',
     openLink: 'Open the ticket link', open: 'Open', expires: 'This private page works until {date}.',
+    offlineSaved: 'Saved on this device: it opens without a signal until then.',
     none: 'Nothing has been added yet.', unavailable: 'This link is not available', unavailableText: 'It may have expired or been turned off. Ask the person who sent it for a new one.',
   },
   pt: {
     kicker: 'SHOW COMPARTILHADO', dateTbc: 'Data a confirmar', alsoOn: 'TAMBÉM NO LINE-UP', tickets: 'INGRESSOS E ARQUIVOS',
     openLink: 'Abrir o link do ingresso', open: 'Abrir', expires: 'Esta página privada funciona até {date}.',
+    offlineSaved: 'Salvo neste aparelho: abre sem sinal até lá.',
     none: 'Nada foi adicionado ainda.', unavailable: 'Este link não está disponível', unavailableText: 'Ele pode ter expirado ou sido desativado. Peça um novo para quem o enviou.',
   },
 };
@@ -117,8 +119,8 @@ a.btn{display:inline-block;margin-top:8px;padding:11px 16px;border:1px solid #ee
 .foot{margin-top:34px;color:#a39d90;font-size:13px}
 `;
 
-const shell = (lang: ShareLang, title: string, body: string) =>
-  `<!doctype html><html lang="${lang === 'pt' ? 'pt-BR' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+const shell = (lang: ShareLang, title: string, body: string, script = '') =>
+  `<!doctype html><html lang="${lang === 'pt' ? 'pt-BR' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`;
 
 export function renderUnavailablePage(lang: ShareLang): string {
   const w = WORDS[lang];
@@ -142,6 +144,8 @@ export function renderSharePage(d: SharePageData, lang: ShareLang): string {
 <p class="when">${escapeHtml(when)}</p>${where ? `<p class="where">${escapeHtml(where)}</p>` : ''}
 ${d.bill.length ? `<h2>${escapeHtml(w.alsoOn)}</h2><ul class="bill">${d.bill.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
 <h2>${escapeHtml(w.tickets)}</h2>${items.length ? `<ul>${items.join('')}</ul>` : `<p class="meta">${escapeHtml(w.none)}</p>`}
-<p class="foot">${escapeHtml(w.expires.replace('{date}', fmtDay(shareLastDay(d.expiresAt), lang, false)))}</p>`;
-  return shell(lang, `${d.artist} · LIVEWIRE`, body);
+<p class="foot">${escapeHtml(w.expires.replace('{date}', fmtDay(shareLastDay(d.expiresAt), lang, false)))}</p>
+<p class="foot" id="offline-note" hidden>${escapeHtml(w.offlineSaved)}</p>`;
+  // The one script on the page keeps it (and its files) on the visitor's device for offline use.
+  return shell(lang, `${d.artist} · LIVEWIRE`, body, '<script src="/s/offline.js" defer></script>');
 }

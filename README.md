@@ -12,7 +12,7 @@ It installs as an app (PWA), works offline from its last saved copy, and speaks 
 - **Tour is per band**, not per night: a co-headliner can be on a different tour than the act it shares the stage with.
 - Ratings (1 to 10), reviews, travel notes, ticket price and link, memories, posters, and attachments (JPG, PNG, WebP, PDF up to 12 MB; posters up to 40 MB). PDFs open inside the app.
 - **Setlists**: look one up on setlist.fm for the night, or, when the night has none yet (they are written up after a show), see the band's recent shows on the same tour and a *likely setlist* worked out from them. You can always type or edit one by hand, and keep a source link next to it.
-- **Share links**: send one show (optionally with chosen files and the ticket link) to someone who has no login. The link is unguessable, read-only, and expires the day after the show (or in a week, if that is less than a day away).
+- **Share links**: send one show (optionally with chosen files and the ticket link) to someone who has no login. The link is unguessable, read-only, and expires the day after the show (or in a week, if that is less than a day away). The page also saves itself, with its files, on the visitor's phone (its own small service worker, `/s/sw.js`), so tickets open at the venue without a signal until the link expires; turning the link off clears it on their next online visit.
 
 **Music**
 - A library of CDs in four lists: *owned*, *to buy*, *to hear*, *heard*, with covers, ratings, price, edition and where you bought it.
@@ -73,7 +73,8 @@ The migrations run before the new code goes live, so a deploy that needs a new c
 | `src/api.ts` | The client API: calls the Worker, or runs the same logic against localStorage in demo mode. |
 | `worker/index.ts` | The Worker: Access check, routes, D1 and R2 access, share pages. It imports the same pure logic as the app. |
 | `migrations/` | Ordered D1 migrations, `0001` to `0017`. Always apply them with the migration commands, never a single file. |
-| `public/sw.js` | The service worker (app shell, last saved archive, files and covers). |
+| `public/sw.js` | The app's service worker: one app-shell cache per build (old builds are deleted), the last saved archive, files and covers. Tickets for shows you still have to go to are fetched ahead of time and never evicted. |
+| `src/shareOffline.ts` | The share page's service worker and script, served by the Worker at `/s/sw.js` and `/s/offline.js`. |
 | `src/locales/pt.ts` | Portuguese strings. English text is the key; a test fails if a string used in the app has no entry. |
 | `tests/` | Vitest suites for the pure logic and the translations. |
 

@@ -12,6 +12,7 @@ import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { SetlistModal } from './SetlistModal';
 import { ShareModal } from './ShareModal';
 import { setlistSongCount } from './setlist';
+import { pinFiles, ticketFilePaths } from './offline';
 import type { SetlistSet } from './setlist';
 import { ConfirmDialog } from './components';
 import { AlbumFormModal, type AlbumFormValues } from './AlbumForm';
@@ -82,6 +83,11 @@ function App() {
     finally { setBusy(false); }
   };
   useEffect(() => { void reload(); }, []);
+  // Tickets for shows still to come are kept on the device, so they open at the venue without a signal.
+  useEffect(() => {
+    if (data.offline || !data.attachments) return;
+    pinFiles(ticketFilePaths(data.events, data.attachments, today()));
+  }, [data.events, data.attachments, data.offline]);
 
   // Switching tabs should start at the top, not wherever the last list was scrolled to.
   useEffect(() => { window.scrollTo({ top: 0 }); setMobileArchiveOpen(false); }, [tab]);
