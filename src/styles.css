@@ -276,7 +276,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .hero-slab { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); margin-bottom: 30px; }
 .hero-slab h1 { margin: 0; padding: 22px 28px; font: 900 clamp(84px, 11vw, 130px)/.72 var(--display); letter-spacing: .015em; color: var(--hero-a); background: var(--hero-bg); }
 .hero-slab h1 em { color: var(--hero-b); font-style: normal; }
-.hero-slab h1 { position: relative; isolation: isolate; overflow: hidden; }
+.hero-slab h1 { position: relative; isolation: isolate; overflow: hidden; 
+  clip-path: polygon(0 0, 100% 0, 100% 92%, 96% 97%, 91% 92%, 85% 98%, 79% 93%, 72% 98%, 65% 92%, 58% 97%, 50% 92%, 43% 98%, 35% 93%, 27% 98%, 20% 92%, 13% 97%, 6% 93%, 0 97%); }
 .hero-slab h1::before, .hero-slab h1::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
 .hero-slab h1::before {
   z-index: 1;
@@ -488,7 +489,7 @@ button.attachment-name { padding: 0; border: 0; background: none; font: inherit;
   .primary-button { padding: 0 14px; }
 
   .hero-slab { grid-template-columns: 1fr; margin-bottom: 22px; }
-  .hero-slab h1 { padding: 16px 18px 18px; font-size: 80px; }
+  .hero-slab h1 { padding: 16px 18px 26px; font-size: 80px; }
   .hero-stats { grid-template-columns: repeat(3, 1fr); border: 0; border-top: 1px solid var(--rule); }
   .hero-stats button { flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border-bottom: 0; border-right: 1px solid var(--rule); }
   .hero-stats button:last-child { border-right: 0; }
