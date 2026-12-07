@@ -53,6 +53,7 @@
   --shadow-c: #000;
   --scrim: #000c;
   --ticket-edge: transparent;
+  --nav-bg: var(--panel);
 
   --hover: color-mix(in srgb, var(--bone) 7%, transparent);
   --tint: color-mix(in srgb, var(--bone) 5%, transparent);
@@ -68,6 +69,7 @@
 :root[data-theme='oled'] {
   --black: #000000; --panel: #0b0d12; --panel-raised: #12151b; --well: #06070a;
   --bone: #f2f5fa; --bone-dim: #c3cad6; --muted: #949dae; --rule: #1b202a; --edge: #363d4b;
+  --nav-bg: #000000;
 }
 
 :root[data-theme='volt'] {
@@ -505,13 +507,13 @@ button.attachment-name { padding: 0; border: 0; background: none; font: inherit;
 
   .mobile-nav {
     position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr) 64px repeat(3, 1fr);
-    height: calc(64px + var(--safe-bottom)); padding-bottom: var(--safe-bottom); border-top: 1px solid var(--edge); background: var(--panel);
+    height: calc(64px + var(--safe-bottom)); padding-bottom: var(--safe-bottom); border-top: 1px solid var(--edge); background: var(--nav-bg);
   }
   .mobile-nav button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 0; background: transparent; color: var(--muted); }
   .mobile-nav button.active { color: var(--bone); }
   .mobile-nav span { font-size: 10px; letter-spacing: 0; }
   .mobile-nav button.active::before { content: ''; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; background: var(--accent); }
-  .mobile-nav .log-mark { width: 52px; height: 52px; margin-top: -22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 5px var(--panel); }
+  .mobile-nav .log-mark { width: 52px; height: 52px; margin-top: -22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 5px var(--nav-bg); }
   .mobile-nav .log:disabled { opacity: .4; }
   .mobile-archive-menu { position: fixed; z-index: 11; right: 8px; bottom: calc(72px + var(--safe-bottom)); display: grid; gap: 8px; width: min(220px, calc(100vw - 24px)); padding: 10px; border: 1px solid var(--edge); background: var(--panel); box-shadow: 0 12px 32px var(--shadow-c); }
   .mobile-archive-menu .export-button { min-height: 42px; }
