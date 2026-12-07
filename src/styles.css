@@ -12,6 +12,7 @@
   --t-small: 12px;
   --t-body: 14px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
 
   --scribble: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'><path d='M2 6 C30 1 60 10 100 4 S170 8 198 3' stroke='black' stroke-width='3.6' fill='none' stroke-linecap='round'/></svg>");
   --tear-v: polygon(0 0, calc(100% - 3px) 0%, calc(100% - 8px) 6%, calc(100% - 3px) 13%, calc(100% - 10px) 20%, calc(100% - 2px) 27%, calc(100% - 8px) 35%, calc(100% - 2px) 43%, calc(100% - 10px) 50%, calc(100% - 3px) 58%, calc(100% - 10px) 65%, calc(100% - 2px) 72%, calc(100% - 8px) 79%, calc(100% - 2px) 85%, calc(100% - 10px) 91%, calc(100% - 3px) 96%, calc(100% - 10px) 100%, 0 100%);
@@ -153,8 +154,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 
 .main { min-height: 100vh; margin-left: 232px; display: flex; flex-direction: column; }
 .topbar {
-  position: sticky; top: 0; z-index: 6; height: 52px; flex: 0 0 52px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 0 5.5%; border-bottom: 1px solid var(--rule); background: var(--black);
+  position: sticky; top: 0; z-index: 6; height: calc(52px + var(--safe-top)); flex: 0 0 calc(52px + var(--safe-top)); box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: var(--safe-top) 5.5% 0; border-bottom: 1px solid var(--rule); background: var(--black);
 }
 .breadcrumb { color: var(--muted); white-space: nowrap; }
 .breadcrumb .sep { padding: 0 8px; color: var(--accent-text); }
@@ -478,7 +479,7 @@ button.attachment-name { padding: 0; border: 0; background: none; font: inherit;
 @media (max-width: 760px) {
   .sidebar { display: none; }
   .main { margin: 0; padding-bottom: calc(76px + var(--safe-bottom)); }
-  .topbar { height: 48px; flex-basis: 48px; padding: 0 5%; }
+  .topbar { height: calc(48px + var(--safe-top)); flex-basis: calc(48px + var(--safe-top)); padding: var(--safe-top) 5% 0; }
   .breadcrumb .sep, .breadcrumb .crumb { display: none; }
   .page { width: 90%; padding: 26px 0 36px; }
   .page.wall { padding-top: 16px; }
