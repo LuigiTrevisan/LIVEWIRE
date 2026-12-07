@@ -17,7 +17,7 @@
         var t = localStorage.getItem('livewire-theme');
         if (['midnight', 'oled', 'volt', 'daylight', 'riso'].indexOf(t) > -1) {
           document.documentElement.setAttribute('data-theme', t);
-          var bar = { midnight: '#0d0f14', oled: '#000000', volt: '#050505', daylight: '#f2ede1', riso: '#f5f1e6' }[t];
+          var bar = { midnight: '#0d0f14', oled: '#000000', volt: '#050505', daylight: '#f0eeea', riso: '#f4f2ee' }[t];
           document.querySelector('meta[name="theme-color"]').setAttribute('content', bar);
         }
       } catch (e) {}

@@ -13,13 +13,13 @@ export const THEME_SWATCH: Record<Theme, [string, string, string]> = {
   midnight: ['#0d0f14', '#ff3d5e', '#7fe0d6'],
   oled: ['#000000', '#ff3d5e', '#7fe0d6'],
   volt: ['#050505', '#d4ff3a', '#ff4fa3'],
-  daylight: ['#f2ede1', '#d63a1d', '#46640f'],
-  riso: ['#f5f1e6', '#2f46e6', '#c80b66'],
+  daylight: ['#f0eeea', '#d63a1d', '#46640f'],
+  riso: ['#f4f2ee', '#2f46e6', '#c80b66'],
 };
 
 /** Browser-bar colour per theme; matches each theme's page background. */
 export const THEME_BAR: Record<Theme, string> = {
-  midnight: '#0d0f14', oled: '#000000', volt: '#050505', daylight: '#f2ede1', riso: '#f5f1e6',
+  midnight: '#0d0f14', oled: '#000000', volt: '#050505', daylight: '#f0eeea', riso: '#f4f2ee',
 };
 
 // Same loose view of the browser as i18n.ts, so this file stays safe to import anywhere.
