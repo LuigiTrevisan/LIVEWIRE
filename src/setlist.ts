@@ -286,3 +286,53 @@ export function predictSetlist(shows: SetlistCandidate[]): LikelySetlist | null 
   const dates = shows.map(s => s.date).filter((d): d is string => !!d).sort();
   return { sets: plan.value, basedOn: n, from: dates[0] ?? null, to: dates[dates.length - 1] ?? null };
 }
+
+/* ---------- polite setlist.fm client ---------- */
+
+export interface FmClientOptions {
+  /** Pause between calls: setlist.fm allows about two a second per key. */
+  gapMs?: number;
+  /** How many times to try again after a 429 before giving up. */
+  retries?: number;
+  /** Never wait longer than this for one retry. */
+  maxWaitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+/** Seconds (or an HTTP date) from a Retry-After header, as milliseconds. */
+export function retryAfterMs(header: string | null | undefined, now = Date.now()): number | null {
+  if (!header) return null;
+  const secs = Number(header);
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+
+/**
+ * Wraps fetch for setlist.fm: calls are spaced out (even when several arrive together)
+ * and a 429 "busy" answer is retried after the wait the server asks for, instead of
+ * being passed straight to the person.
+ */
+export function makeFmClient(
+  doFetch: (url: string) => Promise<Response>,
+  { gapMs = 550, retries = 2, maxWaitMs = 4000, sleep = ms => new Promise<void>(r => setTimeout(r, ms)), now = Date.now }: FmClientOptions = {},
+): (url: string) => Promise<Response> {
+  let nextSlot = 0;
+  const waitTurn = async () => {
+    const t = now();
+    const slot = Math.max(t, nextSlot);
+    nextSlot = slot + gapMs;
+    if (slot > t) await sleep(slot - t);
+  };
+  return async url => {
+    for (let attempt = 0; ; attempt++) {
+      await waitTurn();
+      const res = await doFetch(url);
+      if (res.status !== 429 || attempt >= retries) return res;
+      const asked = retryAfterMs(res.headers.get('retry-after'), now());
+      const wait = Math.min(maxWaitMs, Math.max(asked ?? 1000, 1000));
+      nextSlot = Math.max(nextSlot, now() + wait);
+    }
+  };
+}

@@ -174,3 +174,14 @@ describe('the heard list', () => {
     expect(planAlbum({ artist: 'A', title: 'B', status: 'nope' }).ok).toBe(false);
   });
 });
+
+describe('album cover source', () => {
+  it('prefers your picture, then the one kept on the server, then the Cover Art Archive', async () => {
+    const { albumCover } = await import('../src/music');
+    const mbid = '11111111-2222-3333-4444-555555555555';
+    expect(albumCover({ cover_data: 'data:image/webp;base64,AAAA', has_cover: true, id: 'x', mbid })).toBe('data:image/webp;base64,AAAA');
+    expect(albumCover({ id: 'a b', has_cover: true, cover_v: 7, mbid })).toBe('/api/albums/a%20b/cover?v=7');
+    expect(albumCover({ id: 'x', has_cover: false, mbid })).toContain('coverartarchive.org');
+    expect(albumCover({ id: 'x' })).toBeNull();
+  });
+});

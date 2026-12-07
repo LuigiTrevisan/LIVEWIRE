@@ -1,28 +1,24 @@
-# LIVEWIRE — Personal Concert Archive
+# LIVEWIRE: a private concert log and music library
 
-A private, mobile-first concert bucket list and show archive. React + Vite + TypeScript frontend with a custom CSS design system, Cloudflare Worker API, D1 database, R2 media bucket, and Cloudflare Access authentication.
+A mobile-first, single-owner archive of the shows you have been to, the ones you have tickets for, the bands you want to catch, and the CDs on your shelf. React + Vite + TypeScript on the front, a Cloudflare Worker API with D1 (database) and R2 (files) behind it, and Cloudflare Access in front of everything.
 
-## What's included
-- Dashboard with live counts and next-show panel
-- Artist library seeded with the 52 artists from the supplied list
-- Artist statuses: `want`, `ticketed`, `attended`
-- Individual concert records, separate from artists
-- Add artist / add concert flows
-- Change artist status and mark a concert attended
-- Five ticket-purchased concert records: A Perfect Circle, Acid King, Fresno, Maneva, Alice In Chains
-- Event dates and venues are intentionally blank until confirmed from the actual tickets; no concert date is inferred from the date tickets were purchased
-- Local development uses browser localStorage; deployed app uses D1
-- Cloudflare Access JWT verification for production API requests
+It installs as an app (PWA), works offline from its last saved copy, and speaks English and Brazilian Portuguese.
 
-## UX notes (v0.2)
+## What it does
 
-- **Shows are sorted by phase**: Upcoming (nearest first), Date to confirm, History (newest first). Logic lives in `src/shows.ts` and is unit-tested.
-- **One bill, one night**: shows sharing a date plus tour/venue are grouped on screen, and the headliner (the band named in the tour) leads. Each band keeps its own ticket, rating and notes. Use "Add another band to this night" in a show's menu to log the next act without retyping.
-- **Log form**: starts empty; ticket status follows the date until you pick one; venue autofills city/state/country from your history; rating/review/setlist only appear for past shows; the submit button is sticky.
-- **Bands follow the bill.** Every band in a show's "Also on the bill" is added to The Bands if missing (as *On the list*) and takes the show's ticket status: *Ticket secured* when you have a ticket, *Seen live* when attended. Editing the show back to "No ticket" or deleting it releases them to their original status. A status you set by hand, or one higher than any show explains (e.g. *Seen live* with no show record), is never downgraded. The rules are one pure function (`planStatusSync` in `src/status.ts`), shared by the Worker and the localStorage API and covered by `tests/lineup.test.ts`.
-- **Add a band from the log form**: type a name in the Band field and choose "Add new band". It is created, with an optional genre, when the show is saved.
-- Dates use the *local* calendar day (`today()` in `src/format.ts`). `toISOString()` is UTC and flipped to "tomorrow" at 21:00 in Brazil.
-- Smallest text is 11px; touch targets are at least 40px.
+**Shows**
+- Bands have a status (*on the list*, *ticket secured*, *seen live*) that follows the shows you log. Editing or deleting a show releases the band again; a status you set by hand is never downgraded.
+- **One bill, one night.** Shows that share a night (headliner, co-headliners, openers, festival acts) are one night with one record per band, so each band keeps its own ticket, rating, review, tour and setlist. Venue, city and date are kept in step across the night.
+- **Tour is per band**, not per night: a co-headliner can be on a different tour than the act it shares the stage with.
+- Ratings (1 to 10), reviews, travel notes, ticket price and link, memories, posters, and attachments (JPG, PNG, WebP, PDF up to 12 MB; posters up to 40 MB). PDFs open inside the app.
+- **Setlists**: look one up on setlist.fm for the night, or, when the night has none yet (they are written up after a show), see the band's recent shows on the same tour and a *likely setlist* worked out from them. You can always type or edit one by hand, and keep a source link next to it.
+- **Share links**: send one show (optionally with chosen files and the ticket link) to someone who has no login. The link is unguessable, read-only, and expires the day after the show (or in a week, if that is less than a day away).
+
+**Music**
+- A library of CDs in four lists: *owned*, *to buy*, *to hear*, *heard*, with covers, ratings, price, edition and where you bought it.
+- Lookups against MusicBrainz run **in the browser**, not the Worker (MusicBrainz rate-limits shared server addresses), and covers come from the Cover Art Archive or your own photo. Add by barcode scan, discography, or a pasted list.
+
+**Overview and stats**: the wall (next show, tickets, bands seen, posters) and a stats page (nights, bands, venues, cities, spend, ratings, most-seen bands, music totals).
 
 ## Local development
 
@@ -33,40 +29,69 @@ npm install
 npm run dev
 ```
 
-On localhost the app uses localStorage, so you can test the UI without provisioning Cloudflare resources. The initial data is seeded automatically. Reset the demo by clearing the `livewire-demo-v1` localStorage key.
+On `localhost` the front end runs in **demo mode**: data lives in the browser's localStorage (seeded on first load; reset it by clearing the `livewire-demo-v1` key). Server-only features (setlist lookup, share links) say so instead of failing.
 
-To test the D1-backed Worker locally instead, configure a local D1 database in `wrangler.jsonc`, run the migration, and use the Cloudflare Vite plugin's Worker environment. See Cloudflare's current React + Vite guide: https://developers.cloudflare.com/workers/framework-guides/web-apps/react/
+To run the real Worker against a local D1:
 
-## Cloudflare setup
+```bash
+cp .dev.vars.example .dev.vars      # keeps APP_ENV=development; add SETLIST_API_KEY if you have one
+npm run db:local                    # apply migrations to the local database
+npm run build                       # wrangler dev serves the built output in dist/
+npx wrangler dev
+```
 
-1. Create a D1 database named `livewire-db` and replace `REPLACE_WITH_D1_DATABASE_ID` in `wrangler.jsonc` with its ID.
-2. Create an R2 bucket named `livewire-media`.
-3. Apply all pending migrations: `npm run db:remote` (or `npm run db:migrate:remote`). For local D1, use `npm run db:local`.
-4. Configure Cloudflare Access to protect the app's custom domain (including `/api/*`). Use an allow policy for your own email identity.
-5. Set Worker secrets/vars:
-   - `ACCESS_TEAM_DOMAIN`: your Access team issuer, e.g. `https://example.cloudflareaccess.com`
+Checks (also run by CI on every push): `npm run typecheck`, `npm test`, `npm run build`.
+
+## Deploying on Cloudflare
+
+Pushes to `main` are built and deployed by Cloudflare's Git integration. Use these commands in the project's build settings:
+
+- Build command: `npm run build`
+- Deploy command: `npx wrangler d1 migrations apply livewire-db --remote && npx wrangler deploy`
+
+The migrations run before the new code goes live, so a deploy that needs a new column never meets an old database.
+
+### One-time setup
+
+1. Create a D1 database named `livewire-db` and put its ID in `wrangler.jsonc`. Create an R2 bucket named `livewire-media`.
+2. Put the whole site behind a Cloudflare Access application (an allow policy for your own identity). The API is under `/api/*`.
+3. Give the Worker the Access details so it can verify the login itself:
+   - `ACCESS_TEAM_DOMAIN`: the issuer, e.g. `https://example.cloudflareaccess.com`
    - `ACCESS_AUD`: the Access application's AUD tag
+   - `npx wrangler secret put ACCESS_TEAM_DOMAIN`, then the same for `ACCESS_AUD`
+4. **Share links need one exception.** Add a second Access application for the hostname and path `your-domain/s/*` with a **Bypass** policy. Nothing else is public: `/api/*` still checks the Access token inside the Worker.
+5. Optional, for setlists: get a free key at <https://www.setlist.fm/settings/api> and run `npx wrangler secret put SETLIST_API_KEY`. The key never reaches the browser. setlist.fm allows about two requests a second per key, so the Worker spaces its calls and retries a "busy" answer, and keeps answers for ten minutes at most (their terms ask for short-term caching and a credit, which the app shows).
+6. Attach your custom domain and switch off the `workers.dev` route so the app cannot be reached outside Access.
 
-   Set them with `npx wrangler secret put ACCESS_TEAM_DOMAIN` and `npx wrangler secret put ACCESS_AUD`.
-6. Attach your custom domain to the Worker. Disable the `workers.dev` route in production so the app cannot be reached outside the Access-protected hostname.
-7. Deploy: `npm run deploy`.
+`wrangler.jsonc` sets `APP_ENV=production`. The Worker only skips the Access check on `localhost` when `APP_ENV` is *not* `production`, so the deployed Worker can never be opened up by a `localhost` Host header.
 
-Cloudflare Access JWTs are verified in the Worker against the Access JWKS, issuer, and audience. The browser never receives D1 or R2 credentials.
+## How it is put together
 
-## Database model
+| Path | What lives there |
+| --- | --- |
+| `src/` | The app. Pure logic (night planning, status rules, setlists, shares, stats, music) is plain TypeScript with no browser or Worker dependencies. |
+| `src/api.ts` | The client API: calls the Worker, or runs the same logic against localStorage in demo mode. |
+| `worker/index.ts` | The Worker: Access check, routes, D1 and R2 access, share pages. It imports the same pure logic as the app. |
+| `migrations/` | Ordered D1 migrations, `0001` to `0017`. Always apply them with the migration commands, never a single file. |
+| `public/sw.js` | The service worker (app shell, last saved archive, files and covers). |
+| `src/locales/pt.ts` | Portuguese strings. English text is the key; a test fails if a string used in the app has no entry. |
+| `tests/` | Vitest suites for the pure logic and the translations. |
 
-- `artists`: canonical artist record and bucket-list status
-- `events`: individual show instances, ticket state, location, ticket URL, travel notes, rating and review
-- `memories`: notes attached to an event
+**Database tables**: `artists`, `events` (one row per band per night; `night_id` groups a night), `memories`, `attachments` (the files themselves are in R2), `albums`, `shares`, `app_meta`.
 
-The database schema is maintained through the ordered migrations in `migrations/` (currently `0001` through `0005`). Always use the migration commands; do not execute only `0001_init.sql` against an existing database. The Worker seeds the initial artists and ticketed events into an empty database on first API access.
+Good to know:
+- Bootstrap (`/api/bootstrap`) sends everything except file bytes and album cover pictures; covers are served from `/api/albums/:id/cover` with a version in the address, so the browser keeps each one.
+- Writes that touch many rows (imports, renames, status sync) go through D1 batches, since a batch counts as one query against the per-request limit on the Workers Free plan.
+- Deleting a show or band removes the database rows first and the stored files after, so a failure can leave a stray file but never a record pointing at a missing one.
+- If your Access sign-in expires while the app is open, it says so and offers to reload, instead of reporting that you are offline.
 
-## Current limitations / next build
+## Backups
 
-- Event dates and venues for Acid King, Fresno, Maneva and Alice In Chains need confirmation from ticket receipts before filling them in.
-- Archive JSON backups include artists, status provenance, shows and memories. R2 attachment files are not embedded in JSON backups; keep this in mind when moving or restoring the archive.
-- The app uses a simple one-owner Access policy rather than an in-app user-management system.
+*Archive* exports a JSON file with bands, shows, memories, attachment details and the music library (including cover pictures). Import is safe to repeat: anything already present is skipped. **The files in R2 (tickets, PDFs, posters) are not inside the JSON**: keep that in mind when moving or restoring an archive.
 
 ## Security notes
 
-Protect the full custom domain with Cloudflare Access. The Worker verifies `Cf-Access-Jwt-Assertion` using `jose`; it does not treat an arbitrary email header as authentication. Do not expose a `workers.dev` hostname or an alternate unprotected route in production.
+- Everything except `/s/<token>` is behind Cloudflare Access, and the Worker verifies `Cf-Access-Jwt-Assertion` (issuer, audience, signature) with `jose`. It never trusts an email header.
+- Share pages are `noindex`, send no referrer, run under a strict content security policy, and only expose the files chosen when the link was made.
+- Unexpected server errors are logged, not shown: the browser gets a generic message so database details do not leak.
+- Do not expose a `workers.dev` hostname or any other unprotected route in production.

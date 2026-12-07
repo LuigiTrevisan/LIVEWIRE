@@ -30,6 +30,9 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
     attended: artists.filter(a => a.status === 'attended').length,
   }), [artists]);
 
+  // One ticket per night (a shared bill is a single ticket), however many of its bands you are counting.
+  const ticketCount = useMemo(() => groupNights(events.filter(e => e.ticket_status === 'purchased'), nameOf).length, [events, artists]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const { upcoming, tbd } = useMemo(() => sectionShows(events, nameOf, now), [events, artists, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = upcoming.find(e => e.ticket_status === 'purchased') ?? upcoming[0];
   const nextNight = next ? groupNights(upcoming, nameOf).find(n => n.events.includes(next)) : undefined;
@@ -76,7 +79,7 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
       <h1 aria-label={t('Livewire')}>{t('LIVE')}<br/><em>{t('WIRE')}</em></h1>
       <div className="hero-stats" role="group" aria-label={t('Your collection')}>
         <button onClick={() => onGoBands('attended')}><strong>{String(counts.attended).padStart(2, '0')}</strong><span>{t('Bands seen')}</span></button>
-        <button onClick={() => onGoBands('ticketed')}><strong>{String(counts.ticketed).padStart(2, '0')}</strong><span>{t('Tickets in hand')}</span></button>
+        <button onClick={() => onGoBands('ticketed')}><strong>{String(ticketCount).padStart(2, '0')}</strong><span>{tn(ticketCount, 'ticket', 'tickets')} {tn(counts.ticketed, 'for {n} band', 'for {n} bands')}</span></button>
         <button onClick={() => onGoBands('want')}><strong>{String(counts.want).padStart(2, '0')}</strong><span>{t('Bands to catch')}</span></button>
       </div>
     </div>
@@ -103,7 +106,7 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
     </section>
 
     {(ticketNights.length > 0 || undocumented.length > 0) && <section className="content-section">
-      <div className="section-title"><h2>{t('Tickets in hand')}</h2></div>
+      <div className="section-title"><h2>{t('Your tickets')}</h2></div>
       <div className="ticket-grid">
         {ticketNights.map(n => {
           const e = n.events[0];

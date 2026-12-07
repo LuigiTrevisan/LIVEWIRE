@@ -88,7 +88,7 @@ export function ScanCheckModal({ albums, onClose, onOpenAlbum, onAdd, onManual }
     </div>}
 
     {outcome?.kind === 'found' && outcome.hits.map(({ hit, have }) => <div className={`scan-result ${have ? 'have' : ''}`} key={hit.mbid}>
-      <Cover album={{ mbid: hit.mbid, title: hit.title, cover_data: have?.cover_data }} size={56}/>
+      <Cover album={{ mbid: hit.mbid, cover_data: have?.cover_data, id: have?.id, has_cover: have?.has_cover, cover_v: have?.cover_v }} size={56}/>
       <span className="pick-text"><strong>{hit.title}</strong><small>{[hit.artist, hit.year].filter(Boolean).join(' · ')}</small>
         {have ? <em className={`album-tag ${have.status}`}>{t('You have this: {where}', { where: standing(have) })}</em> : <em className="album-tag">{t('Not in your library')}</em>}</span>
       {have

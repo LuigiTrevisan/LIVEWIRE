@@ -47,6 +47,9 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
   const [focus, setFocus] = useState<'artist' | 'title' | null>(null);
   const [lookupNote, setLookupNote] = useState('');
   const [coverData, setCoverData] = useState(album?.cover_data ?? '');
+  // The server keeps the saved cover without sending it here, so it is only sent back when it is changed or removed.
+  const [coverTouched, setCoverTouched] = useState(false);
+  const savedCover = !coverTouched && !!album?.has_cover;
   const [coverHits, setCoverHits] = useState<MbAlbum[] | null>(null);
   const [coverNote, setCoverNote] = useState('');
   const [coverBusy, setCoverBusy] = useState(false);
@@ -136,11 +139,11 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
     } catch (e) { setCoverNote(e instanceof Error ? e.message : t('Music lookup is not available right now.')); }
     finally { setCoverBusy(false); }
   };
-  const pickCover = (a: MbAlbum) => { setMbid(a.mbid); setCoverData(''); if (a.year && !year) setYear(String(a.year)); setCoverHits(null); setCoverNote(''); };
+  const pickCover = (a: MbAlbum) => { setMbid(a.mbid); setCoverData(''); setCoverTouched(true); if (a.year && !year) setYear(String(a.year)); setCoverHits(null); setCoverNote(''); };
   const uploadCover = async (file: File | undefined) => {
     if (!file) return;
     setCoverNote('');
-    try { setCoverData(await coverFromFile(file)); setCoverHits(null); }
+    try { setCoverData(await coverFromFile(file)); setCoverTouched(true); setCoverHits(null); }
     catch (e) { setCoverNote(e instanceof Error ? e.message : t('Operation failed')); }
   };
 
@@ -154,7 +157,7 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
     try {
       await onSubmit({
         status, artist: artist.trim(), title: title.trim(), mbid: mbid || null, year: year.trim() ? Number(year) : null,
-        edition, label, barcode, cover_data: coverData || null, rating: rating.trim() || null, price: price.trim() ? price : null, currency, bought_on: boughtOn || null, link, notes,
+        edition, label, barcode, ...(coverTouched || !isEdit ? { cover_data: coverData || null } : {}), rating: rating.trim() || null, price: price.trim() ? price : null, currency, bought_on: boughtOn || null, link, notes,
         addBand: !tracked && addBand, bandGenre,
       });
     } catch (err) { setError(err instanceof Error ? err.message : t('Operation failed')); }
@@ -199,18 +202,18 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
       <fieldset className="form-section">
         <legend>{t('Cover')}</legend>
         <div className="cover-row">
-          <Cover album={{ mbid, cover_data: coverData, title }} size={72}/>
+          <Cover album={{ mbid, cover_data: coverData, title, id: album?.id, has_cover: savedCover, cover_v: album?.cover_v }} size={72}/>
           <div className="cover-actions">
             <button type="button" className="ghost-button" onClick={() => void findCovers()} disabled={coverBusy || title.trim().length < 2}><Search size={14}/> {coverBusy ? t('Looking…') : t('Find cover')}</button>
             <button type="button" className="ghost-button" onClick={() => fileInput.current?.click()}><ImagePlus size={14}/> {t('Upload photo')}</button>
-            {(coverData || mbid) && <button type="button" className="ghost-button" onClick={() => { setCoverData(''); setMbid(''); }}><Trash2 size={14}/> {t('Remove cover')}</button>}
+            {(coverData || mbid || savedCover) && <button type="button" className="ghost-button" onClick={() => { setCoverData(''); setMbid(''); setCoverTouched(true); }}><Trash2 size={14}/> {t('Remove cover')}</button>}
           </div>
           <input ref={fileInput} type="file" accept="image/*" hidden onChange={e => { void uploadCover(e.target.files?.[0]); e.target.value = ''; }}/>
         </div>
         {coverHits && coverHits.length > 0 && <ul className="cover-hits">{coverHits.map(a => <li key={a.mbid}><button type="button" onClick={() => pickCover(a)} aria-label={[a.artist, a.title, a.year].filter(Boolean).join(' — ')}>
           <Cover album={{ mbid: a.mbid, title: a.title }} size="fill"/><strong>{a.title}</strong><small>{[a.artist, a.year].filter(Boolean).join(' · ') || ' '}</small></button></li>)}</ul>}
         {coverNote && <p className="muted-note small" role="status">{coverNote}</p>}
-        {mbid && !coverData && <p className="muted-note small">{t('Matched on MusicBrainz')}</p>}
+        {mbid && !coverData && !savedCover && <p className="muted-note small">{t('Matched on MusicBrainz')}</p>}
       </fieldset>
 
       <fieldset className="form-section">

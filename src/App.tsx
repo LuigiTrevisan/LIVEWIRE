@@ -11,6 +11,7 @@ import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { SetlistModal } from './SetlistModal';
 import { ShareModal } from './ShareModal';
+import { setlistSongCount } from './setlist';
 import type { SetlistSet } from './setlist';
 import { ConfirmDialog } from './components';
 import { AlbumFormModal, type AlbumFormValues } from './AlbumForm';
@@ -233,7 +234,6 @@ function App() {
       rating: values.rating === '' ? null : Number(values.rating.replace(',', '.')),
       review: values.review || null,
       travel_notes: values.travel_notes || null,
-      setlist_url: values.setlist_url || null,
     };
     const ok = await run(
       async () => {
@@ -284,8 +284,8 @@ function App() {
   const editMemory = async (id: string, note: string) => { const ok = await run(() => api.updateMemory(id, note), t('Memory updated.')); if (!ok) throw new Error(t('Memory was not saved.')); };
   const deleteMemory = async (id: string) => { await run(() => api.deleteMemory(id), t('Memory deleted.')); };
   const saveSetlist = async (e: ConcertEvent, sets: SetlistSet[] | null, sourceUrl: string | null) => {
-    // A list found on setlist.fm brings its page along as the source, unless the show already has a link.
-    const patch = { setlist: sets, ...(sets && sourceUrl && !e.setlist_url ? { setlist_url: sourceUrl } : {}) };
+    // The modal shows the show's source link and hands back what it should be now, so saving keeps it, changes it or clears it.
+    const patch = { setlist: sets, setlist_url: sourceUrl };
     const ok = await run(() => api.updateEvent(e.id, patch), sets ? t('Setlist saved.') : t('Setlist removed.'));
     if (!ok) throw new Error(t('Setlist was not saved.'));
     setSetlistFor(null);
@@ -409,8 +409,12 @@ function App() {
         <LanguageSwitch/>
         </div>
       </header>
-      {data.offline && <div className="offline-banner" role="status">{t('Offline. This is your last saved copy, so changes are paused until you have a signal.')}<button onClick={() => void reload()}>{t('Try again')}</button></div>}
-      {error && <div className="error-banner" role="alert">{error}<button onClick={() => void reload()}>{t('Retry')}</button></div>}
+      {data.offline && (data.expired
+        ? <div className="offline-banner" role="status">{t('Your sign-in has expired. This is your last saved copy. Reload the page to sign in again.')}<button onClick={() => location.reload()}>{t('Reload')}</button></div>
+        : <div className="offline-banner" role="status">{t('Offline. This is your last saved copy, so changes are paused until you have a signal.')}<button onClick={() => void reload()}>{t('Try again')}</button></div>)}
+      {error && <div className="error-banner" role="alert">{error}{error === t('Your sign-in has expired. Reload the page to sign in again.')
+        ? <button onClick={() => location.reload()}>{t('Reload')}</button>
+        : <button onClick={() => void reload()}>{t('Retry')}</button>}</div>}
       {busy && data.artists.length === 0 ? <div className="loading">{t('Tuning the archive…')}</div> : <>
         {tab === 'overview' && <Wall
           artists={data.artists} events={data.events}
@@ -495,7 +499,6 @@ function App() {
       onUploadAttachment={uploadAttachment}
       onDeleteAttachment={deleteAttachment}
     />}
-    {setlistFor && <SetlistModal key={`setlist-${setlistFor.id}`} event={data.events.find(x => x.id === setlistFor.id) ?? setlistFor} artistName={nameOf(setlistFor)} sharedNight={sameNight(setlistFor).length > 0 || !!setlistFor.lineup?.length} busy={saving} onClose={() => setSetlistFor(null)} onSave={(sets, url) => saveSetlist(data.events.find(x => x.id === setlistFor.id) ?? setlistFor, sets, url)}/>}
     {shareFor && <ShareModal key={`share-${shareFor.id}`} event={data.events.find(x => x.id === shareFor.id) ?? shareFor} artistName={nameOf(shareFor)} files={attachmentsFor(shareFor.id).filter(a => a.kind !== 'poster' && !a.key.startsWith('local-'))} onClose={() => setShareFor(null)}/>}
     {bulk?.kind === 'discography' && <DiscographyModal artists={data.artists} albums={albums} initialBands={bulk.bands} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk}/>}
     {bulk?.kind === 'paste' && <PasteListModal artists={data.artists} albums={albums} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk} onBandsOnly={(names, status) => setBulk({ kind: 'discography', bands: names, status })}/>}
@@ -503,7 +506,9 @@ function App() {
     {scanCheck && <ScanCheckModal albums={albums} onClose={() => setScanCheck(false)} onOpenAlbum={a => setAlbumForm({ open: true, album: a })} onAdd={addFromScan} onManual={code => { setScanCheck(false); setAlbumForm({ open: true, album: null, status: albumList, barcode: code }); }}/>}
     {albumForm.open && <AlbumFormModal album={albumForm.album} defaults={{ status: albumForm.status, artist: albumForm.artist, barcode: albumForm.barcode }} artists={data.artists} busy={saving} onClose={() => setAlbumForm({ open: false, album: null })} onSubmit={submitAlbumForm}/>}
     {artistForm.open && <ArtistFormModal artist={artistForm.artist} onClose={() => setArtistForm({ open: false, artist: null })} onSubmit={submitArtistForm} busy={saving}/>}
-    {concertForm.open && <ConcertFormModal event={concertForm.event} prefill={concertForm.prefill} billNames={concertForm.billNames} initialType={concertForm.initialType} join={concertForm.join} artists={data.artists} events={data.events} preselectedArtistId={concertForm.preselect} onClose={() => setConcertForm({ open: false, event: null })} onSubmit={submitConcertForm} busy={saving}/>}
+    {concertForm.open && <ConcertFormModal event={concertForm.event} prefill={concertForm.prefill} billNames={concertForm.billNames} initialType={concertForm.initialType} join={concertForm.join} artists={data.artists} events={data.events} preselectedArtistId={concertForm.preselect} onClose={() => setConcertForm({ open: false, event: null })} onSubmit={submitConcertForm} onSetlist={concertForm.event ? () => setSetlistFor(concertForm.event) : undefined} setlistSongs={concertForm.event ? setlistSongCount(data.events.find(x => x.id === concertForm.event!.id)?.setlist) : undefined} busy={saving}/>}
+    {/* After the show form, so it opens on top when started from there. */}
+    {setlistFor && <SetlistModal key={`setlist-${setlistFor.id}`} event={data.events.find(x => x.id === setlistFor.id) ?? setlistFor} artistName={nameOf(setlistFor)} sharedNight={sameNight(setlistFor).length > 0 || !!setlistFor.lineup?.length} busy={saving} onClose={() => setSetlistFor(null)} onSave={(sets, url) => saveSetlist(data.events.find(x => x.id === setlistFor.id) ?? setlistFor, sets, url)}/>}
     {posterForm.open && <AddPosterModal events={data.events} nameOf={nameOf} eventId={posterForm.eventId} busy={saving} onClose={() => setPosterForm({ open: false })} onSubmit={uploadPoster}/>}
     {lightbox && <Lightbox items={viewerItems} startId={lightbox.startId} onClose={() => setLightbox(null)}
       onOpenShow={e => { setLightbox(null); setSelectedEvent(e); }} onDelete={askRemovePoster}/>}

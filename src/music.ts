@@ -54,7 +54,9 @@ const MB = 'https://musicbrainz.org/ws/2';
 export const MB_USER_AGENT = 'LIVEWIRE/1.0 ( https://livewire.trevisan.dev )';
 
 /** What to show as an album's cover: your own picture first, then the Cover Art Archive. */
-export const albumCover = (a: Pick<Album, 'mbid' | 'cover_data'>): string | null => a.cover_data || (a.mbid ? coverUrl(a.mbid) : null);
+export type CoverSource = Partial<Pick<Album, 'id' | 'title' | 'mbid' | 'cover_data' | 'has_cover' | 'cover_v'>>;
+export const albumCover = (a: CoverSource): string | null =>
+  a.cover_data || (a.has_cover && a.id ? `/api/albums/${encodeURIComponent(a.id)}/cover?v=${a.cover_v ?? 0}` : null) || (a.mbid ? coverUrl(a.mbid) : null);
 
 /** Cover art, straight from the Cover Art Archive. Missing covers just fail to load and the UI shows a placeholder. */
 export const coverUrl = (mbid: string, size: 250 | 500 = 250) => `https://coverartarchive.org/release-group/${encodeURIComponent(mbid)}/front-${size}`;

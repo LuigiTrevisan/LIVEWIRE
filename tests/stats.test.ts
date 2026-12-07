@@ -23,6 +23,13 @@ const events: ConcertEvent[] = [
 ];
 
 describe('statistics', () => {
+  it('counts a band marked as seen by hand over all time, like the home page does', () => {
+    const withManual = [...artists, artist('m', 'Manual')];       // status attended, no logged show
+    expect(computeStats(events, withManual, 'all', '2026-12-05').bands).toBe(5);
+    expect(computeStats(events, withManual, '2025', '2026-12-05').bands).toBe(3);   // a single year only knows logged shows
+    expect(computeStats(events, [...artists, { ...artist('w', 'Wish'), status: 'want' as const }], 'all', '2026-12-05').bands).toBe(4);
+  });
+
   it('counts nights, bands, venues and cities without double counting', () => {
     const s = computeStats(events, artists, 'all', '2026-12-05');
     expect(s.nights).toBe(3);                 // the two-band bill and the co-bill count once each

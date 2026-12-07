@@ -9,7 +9,7 @@ export interface Stats {
   scope: string;
   /** Distinct nights attended (a festival day or a three-band bill counts once). */
   nights: number;
-  /** Distinct bands seen live. */
+  /** Distinct bands seen live. Over all time this includes bands marked as seen by hand, like the home page; a single year only counts logged shows. */
   bands: number;
   venues: number;
   cities: number;
@@ -135,7 +135,7 @@ export function computeStats(events: ConcertEvent[], artists: Artist[], scope: s
   return {
     scope,
     nights: nightIds.size,
-    bands: seenArtists.size,
+    bands: scope === 'all' ? new Set([...seenArtists, ...artists.filter(a => a.status === 'attended').map(a => a.id)]).size : seenArtists.size,
     venues: new Set(seen.map(e => normName(clean(e.venue))).filter(Boolean)).size,
     cities: new Set(seen.map(e => normName(clean(e.city))).filter(Boolean)).size,
     countries: new Set(seen.map(e => normName(clean(e.country))).filter(Boolean)).size,

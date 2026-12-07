@@ -16,6 +16,8 @@ export interface ShareInfo {
 
 export const SHARE_DEFAULT_DAYS = 7;
 const DAY = 86_400_000;
+/** Brasília time is UTC-3 all year (Brazil dropped daylight saving in 2019), so a Brazilian midnight is 03:00 UTC. */
+const BRAZIL_MIDNIGHT_UTC_HOURS = 3;
 
 /**
  * End of the day after the show, in Brazil time (UTC-3). If that is less than a day away or
@@ -25,7 +27,7 @@ export function shareExpiry(eventDate: string | null | undefined, now: Date = ne
   if (eventDate && /^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
     const day = Date.parse(`${eventDate}T00:00:00Z`);
     if (Number.isFinite(day)) {
-      const end = day + 2 * DAY + 3 * 3_600_000;
+      const end = day + 2 * DAY + BRAZIL_MIDNIGHT_UTC_HOURS * 3_600_000;
       if (end - now.getTime() > DAY) return new Date(end).toISOString();
     }
   }

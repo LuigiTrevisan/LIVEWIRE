@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { t } from './i18n';
+import { t, tn } from './i18n';
 import { rich } from './i18nReact';
-import { Plus, Save } from 'lucide-react';
+import { ListOrdered, Plus, Save } from 'lucide-react';
 import type { Artist, ConcertEvent, TicketStatus } from './types';
 import { BRAZILIAN_STATES, COUNTRIES, DEFAULT_COUNTRY, isBrazil } from './locations';
 import { ChipInput, Combobox, ConfirmDialog, Modal } from './components';
@@ -35,7 +35,6 @@ export interface ConcertFormValues {
   rating: string;
   review: string;
   travel_notes: string;
-  setlist_url: string;
 }
 
 const CURRENCIES = ['BRL','USD','EUR','GBP','ARS','MXN','CLP','COP','PEN','UYU','JPY','CAD','AUD','SEK','NOK','DKK','PLN','CHF','CNY','KRW','INR','ZAR'];
@@ -69,11 +68,10 @@ function toValues(event: ConcertEvent | null, prefill: Partial<ConcertEvent> | u
     rating: event?.rating != null ? String(event.rating) : '',
     review: event?.review ?? '',
     travel_notes: event?.travel_notes ?? '',
-    setlist_url: event?.setlist_url ?? '',
   };
 }
 
-export function ConcertFormModal({ event, prefill, billNames = [], initialType = 'support', join, artists, events, preselectedArtistId, onClose, onSubmit, busy }: {
+export function ConcertFormModal({ event, prefill, billNames = [], initialType = 'support', join, artists, events, preselectedArtistId, onClose, onSubmit, onSetlist, setlistSongs, busy }: {
   event: ConcertEvent | null;
   prefill?: Partial<ConcertEvent>;
   /** Editing: the other bands on this show's night. */
@@ -81,6 +79,10 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
   initialType?: ShowType;
   /** Adding a band to a night that already exists. */
   join?: { id: string; title: string; type: ShowType };
+  /** Editing: open the setlist editor for this show. */
+  onSetlist?: () => void;
+  /** Songs in the saved setlist, for the summary line. */
+  setlistSongs?: number;
   artists: Artist[];
   events: ConcertEvent[];
   preselectedArtistId?: string;
@@ -149,7 +151,6 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
     const rating = Number(v.rating.replace(',', '.'));
     if (v.rating && (Number.isNaN(rating) || rating < 1 || rating > 10)) { setError(t('Rating must be between 1 and 10.')); return; }
     if (v.ticket_url && !/^https?:\/\//i.test(v.ticket_url)) { setError(t('Ticket link must start with http:// or https://.')); return; }
-    if (v.setlist_url && !/^https?:\/\//i.test(v.setlist_url)) { setError(t('Setlist link must start with http:// or https://.')); return; }
     await onSubmit(v);
   };
 
@@ -282,8 +283,13 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
           <textarea id="show-review" rows={3} value={v.review} onChange={e => set({ review: e.target.value })} placeholder={t('How was the show?')}/>
         </div>
         <div className="form-label">
-          <label htmlFor="show-setlist">{t('Setlist link')}</label>
-          <input id="show-setlist" type="url" inputMode="url" value={v.setlist_url} onChange={e => set({ setlist_url: e.target.value })} placeholder={t('https://…')}/>
+          <span>{t('Setlist')}</span>
+          {isEdit && onSetlist
+            ? <div className="setlist-row">
+                <span className="muted-note small">{setlistSongs ? tn(setlistSongs, '{n} song', '{n} songs') : t('No setlist saved yet.')}</span>
+                <button type="button" className="ghost-button" onClick={onSetlist}><ListOrdered size={14}/> {setlistSongs ? t('Edit setlist') : t('Find or add setlist')}</button>
+              </div>
+            : <p className="muted-note small">{t('Save the show first, then add its setlist.')}</p>}
         </div>
       </fieldset>}
 

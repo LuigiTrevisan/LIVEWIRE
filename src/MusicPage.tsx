@@ -6,6 +6,7 @@ import type { Album, AlbumStatus, Artist } from './types';
 import { ActionMenu, FilterChips } from './components';
 import { norm, statusLabel } from './format';
 import { albumCover, bandOfAlbum, musicTotals, sortAlbums, sortByRating } from './music';
+import type { CoverSource } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
 
@@ -13,7 +14,7 @@ export const money = (n: number, currency = 'BRL') => {
   try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, maximumFractionDigits: 2 }).format(n); } catch { return `${currency} ${Math.round(n)}`; }
 };
 
-export function Cover({ album, size = 56 }: { album: Pick<Album, 'mbid' | 'title' | 'cover_data'>; size?: number | 'fill' }) {
+export function Cover({ album, size = 56 }: { album: CoverSource; size?: number | 'fill' }) {
   const src = albumCover(album);
   const [broken, setBroken] = useState<string | null>(null);
   return <span className="cover" style={size === 'fill' ? { width: '100%', aspectRatio: '1' } : { width: size, height: size }} aria-hidden="true">

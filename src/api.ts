@@ -10,6 +10,7 @@ import type { PreparedImage } from './images';
 import { findDuplicate, mbFetch, musicLookup, planAlbum, planBulkAlbums } from './music';
 import type { MbAlbum, MbArtist, MusicQuery } from './music';
 import { planSetlist } from './setlist';
+import { today as localToday } from './format';
 import type { RecentSetlists, SetlistCandidate } from './setlist';
 import type { ShareInfo } from './share';
 
@@ -46,11 +47,19 @@ function readLocal():LocalData {
 function writeLocal(data:LocalData){localStorage.setItem(KEY,JSON.stringify(data));}
 
 const offlineMessage=()=>t('You are offline. Changes need a connection.');
+const expiredMessage=()=>t('Your sign-in has expired. Reload the page to sign in again.');
+/**
+ * When the Cloudflare Access sign-in runs out, the gateway answers an API call with a redirect to its login
+ * page on another site, which a script cannot follow. Ask for the redirect to be left alone, so it can be
+ * told apart from a lost connection.
+ */
+const sessionExpired=(r:Response)=>r.type==='opaqueredirect';
 
 async function request<T>(path:string,init?:RequestInit):Promise<T>{
   let r:Response;
-  try{ r=await fetch(path,{...init,headers:{'content-type':'application/json',...(init?.headers??{})}}); }
+  try{ r=await fetch(path,{...init,redirect:'manual',headers:{'content-type':'application/json',...(init?.headers??{})}}); }
   catch{ throw new Error(offlineMessage()); }
+  if(sessionExpired(r)) throw new Error(expiredMessage());
   if(!r.ok){
     const e=await r.json().catch(()=>({error:r.statusText}));
     const raw=(e as {error?:string}).error;
@@ -84,7 +93,8 @@ export const api={
     return {artists:d.artists,events:d.events,memories:d.memories,attachments:d.attachments,albums:d.albums};
   }
   let r:Response;
-  try{ r=await fetch('/api/bootstrap'); }catch{ throw new Error(t('Could not reach the server, and there is no saved copy on this device yet.')); }
+  try{ r=await fetch('/api/bootstrap',{redirect:'manual'}); }catch{ throw new Error(t('Could not reach the server, and there is no saved copy on this device yet.')); }
+  if(sessionExpired(r)) throw new Error(expiredMessage());
   if(!r.ok){
     const e=await r.json().catch(()=>({error:r.statusText}));
     const raw=(e as {error?:string}).error;
@@ -92,8 +102,9 @@ export const api={
     throw new Error(named?t('An artist named “{name}” already exists.',{name:named[1]}):raw?t(raw):t('Request failed'));
   }
   const data=await r.json() as Bootstrap;
-  // The service worker answers with its last saved copy when there is no signal.
-  return r.headers.get('x-livewire-offline')==='1'?{...data,offline:true}:data;
+  // The service worker answers with its last saved copy when there is no signal (or the sign-in has expired).
+  const saved=r.headers.get('x-livewire-offline');
+  return saved==='expired'?{...data,offline:true,expired:true}:saved==='1'?{...data,offline:true}:data;
  },
 
  /* ---------- music library ---------- */
@@ -263,7 +274,7 @@ export const api={
  },
  /** The band's latest shows on setlist.fm and the list worked out from them. For a night that has no setlist yet. */
  async findRecentSetlists(artist:string,tour?:string|null):Promise<RecentSetlists>{
-  try{ return await request<RecentSetlists>(`/api/setlist/recent?${new URLSearchParams({artist,...(tour?{tour}:{})})}`); }
+  try{ return await request<RecentSetlists>(`/api/setlist/recent?${new URLSearchParams({artist,today:localToday(),...(tour?{tour}:{})})}`); }
   catch(err){
     if(local()) throw new Error(t('Setlist lookup only works in the deployed app.'));
     throw err;

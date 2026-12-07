@@ -5,15 +5,14 @@ import {
   normName, planStatusSync, renameInLineup,
 } from '../src/status';
 import type { Snapshot } from '../src/status';
-import { isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigration, planNightSave, showTypeOf } from '../src/nights';
+import { ROLE_ORDER, isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigration, planNightSave, showTypeOf } from '../src/nights';
 import type { NightPlan, ShowType } from '../src/nights';
 import type { Album, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
 import { MB_USER_AGENT, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
-import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist } from '../src/setlist';
+import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
 import type { RecentSetlists, SetlistCandidate } from '../src/setlist';
 import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, shareExpiry, shareLang, isShareExpired } from '../src/share';
 import type { ShareInfo } from '../src/share';
-import { ROLE_ORDER } from '../src/nights';
 
 interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
@@ -24,13 +23,28 @@ function contentDisposition(filename:string):string{
 }
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const id=()=>crypto.randomUUID();
+/** Every setlist.fm call goes through one spaced-out, retrying client (see makeFmClient). The key is set per request. */
+let fmKey='';
+const fmFetch=makeFmClient(u=>fetch(u,{headers:{accept:'application/json','x-api-key':fmKey,'accept-language':'en'}}));
+/** An error whose message is meant for the person (everything else is logged and answered generically). */
+class HttpError extends Error{ constructor(readonly status:number,message:string){super(message);} }
+const readJson=async(request:Request):Promise<any>=>{
+  let v:unknown; try{ v=await request.json(); }catch{ throw new HttpError(400,'Request body must be valid JSON.'); }
+  if(!v||typeof v!=='object'||Array.isArray(v)) throw new HttpError(400,'Request body must be valid JSON.');
+  return v;
+};
+/** D1 takes up to 100 bound values per statement, so long id lists are read in slices. */
+const chunk=<T,>(items:T[],size:number):T[][]=>{const out:T[][]=[];for(let i=0;i<items.length;i+=size)out.push(items.slice(i,i+size));return out;};
+/** One db.batch() counts as a single query against the per-request limit, so write in big slices. */
+async function runBatches(db:D1Database,st:D1PreparedStatement[],size=100){ for(const part of chunk(st,size)) await db.batch(part); }
 let cachedJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 let cachedIssuer='';
 
 async function authenticate(request: Request, env: Env) {
   const host = new URL(request.url).hostname;
 
-  if (host === 'localhost' || host === '127.0.0.1') return true;
+  // Local development only: the deployed Worker sets APP_ENV=production, so this can never open it up.
+  if (env.APP_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1')) return true;
 
   const token = request.headers.get('Cf-Access-Jwt-Assertion');
 
@@ -125,9 +139,8 @@ async function snapshot(db:D1Database):Promise<Snapshot>{
   return {artists:a.results??[],events:(e.results??[]).map(r=>({...r,lineup:parseLineup(r.lineup)}))};
 }
 async function syncStatuses(db:D1Database,before:Snapshot){
-  for(const u of planStatusSync(before,await snapshot(db))){
-    await db.prepare('UPDATE artists SET status=?,status_source=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(u.status,u.status_source,u.id).run();
-  }
+  const updates=planStatusSync(before,await snapshot(db));
+  await runBatches(db,updates.map(u=>db.prepare('UPDATE artists SET status=?,status_source=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(u.status,u.status_source,u.id)));
 }
 type Row=Record<string,unknown>;
 const rowToEvent=(r:Row):ConcertEvent=>({...r,lineup:parseLineup(r.lineup),setlist:parseSetlistColumn(r.setlist)}) as unknown as ConcertEvent;
@@ -157,7 +170,7 @@ async function loadArchive(db:D1Database){
 /** Run a night plan as one D1 batch (atomic for up to 50 statements). */
 async function applyPlanD1(db:D1Database,media:R2Bucket,plan:NightPlan,idempotent=false){
   const insert=idempotent?'INSERT OR IGNORE':'INSERT';
-  if(plan.remove.length) await deleteAttachmentsForEvents(db,media,plan.remove);
+  const fileKeys=plan.remove.length?await attachmentKeysForEvents(db,plan.remove):[];
   const st:D1PreparedStatement[]=[];
   for(const a of plan.newArtists) st.push(db.prepare(`${insert} INTO artists(id,name,genre,status,priority,status_source) VALUES(?,?,?,?,3,'derived')`).bind(a.id,a.name,a.genre,a.status??'want'));
   for(const e of plan.insert){
@@ -172,7 +185,8 @@ async function applyPlanD1(db:D1Database,media:R2Bucket,plan:NightPlan,idempoten
     st.push(db.prepare(`UPDATE events SET ${sets.join(',')} WHERE id=?`).bind(...cols.map(c=>(u.patch as Row)[c]??null),u.id));
   }
   for(const rid of plan.remove) st.push(db.prepare('DELETE FROM events WHERE id=?').bind(rid));
-  for(let i=0;i<st.length;i+=50) await db.batch(st.slice(i,i+50));
+  for(const part of chunk(st,50)) await db.batch(part);
+  if(fileKeys.length) await deleteStoredFiles(media,fileKeys);
 }
 
 /**
@@ -199,21 +213,42 @@ async function ensureNights(db:D1Database,media:R2Bucket){
   }
 }
 
-async function deleteAttachmentsForEvents(db:D1Database,media:R2Bucket,eventIds:string[]){
-  for(const eventId of eventIds){
-    const rows=await db.prepare('SELECT key,thumb_key FROM attachments WHERE event_id=?').bind(eventId).all<{key:string;thumb_key:string|null}>();
-    for(const row of rows.results??[]){ await media.delete(row.key); if(row.thumb_key) await media.delete(row.thumb_key); }
+/** The stored files behind these shows. Read them before the rows go: the rows are what points at the files. */
+async function attachmentKeysForEvents(db:D1Database,eventIds:string[]):Promise<string[]>{
+  const keys:string[]=[];
+  for(const part of chunk(eventIds,90)){
+    const rows=await db.prepare(`SELECT key,thumb_key FROM attachments WHERE event_id IN (${part.map(()=>'?').join(',')})`).bind(...part).all<{key:string;thumb_key:string|null}>();
+    for(const row of rows.results??[]){ keys.push(row.key); if(row.thumb_key) keys.push(row.thumb_key); }
   }
+  return keys;
+}
+/**
+ * Remove stored files once the database no longer refers to them. If this fails the cost is a stray
+ * file in storage, never a record that points at a file that is gone.
+ */
+async function deleteStoredFiles(media:R2Bucket,keys:string[]){
+  try{ for(const part of chunk(keys,1000)) await media.delete(part); }
+  catch(err){ console.warn('[media] could not remove files:',err instanceof Error?err.message:err); }
 }
 
 /** Until migration 0010 is applied the library is simply empty, so the rest of the app keeps working. */
-async function listAlbums(db:D1Database):Promise<Album[]>{
+async function listAlbums(db:D1Database,withCovers=false):Promise<Album[]>{
   try{
-    const r=await db.prepare('SELECT * FROM albums ORDER BY artist COLLATE NOCASE,year,title COLLATE NOCASE').all<Album>();
-    return r.results??[];
-  }catch(err){console.warn('[albums] not available yet:',err instanceof Error?err.message:err);return [];}
+    // The archive leaves the cover pictures out (they are the heaviest part and rarely change): each one is
+    // served from /api/albums/:id/cover and cached by the browser. Exports keep them, so a backup is complete.
+    const cols=withCovers?'*':`id,${ALBUM_COLUMNS.filter(c=>c!=='cover_data').join(',')},created_at,cover_v,(cover_data IS NOT NULL AND cover_data<>'') AS has_cover`;
+    const r=await db.prepare(`SELECT ${cols} FROM albums ORDER BY artist COLLATE NOCASE,year,title COLLATE NOCASE`).all<Album&{has_cover?:number}>();
+    return (r.results??[]).map(a=>withCovers?a:{...a,has_cover:!!a.has_cover});
+  }catch(err){
+    // Only the missing table is expected; any other failure should be seen, not hidden behind an empty library.
+    if(err instanceof Error&&/no such table/i.test(err.message)){console.warn('[albums] not available yet:',err.message);return [];}
+    throw err;
+  }
 }
 const ALBUM_COLUMNS=['artist','title','year','status','mbid','barcode','cover_data','rating','label','edition','price','currency','bought_on','link','notes'] as const;
+const ALBUM_INSERT=`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')},cover_v) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')},?)`;
+/** Values for ALBUM_INSERT after the id. A new cover gets a fresh version so browsers fetch it again. */
+const albumValues=(f:Record<string,unknown>)=>[...ALBUM_COLUMNS.map(c=>f[c]),f.cover_data?Date.now():0];
 const dupAlbum=async(db:D1Database,artist:string,title:string,ignoreId?:string)=>{
   const rows=await db.prepare('SELECT id,artist,title FROM albums').all<{id:string;artist:string;title:string}>();
   return (rows.results??[]).find(r=>r.id!==ignoreId&&normName(r.artist)===normName(artist)&&normName(r.title)===normName(title));
@@ -296,7 +331,7 @@ export default {
 
    /* ---------- artists ---------- */
    if(url.pathname==='/api/artists'&&request.method==='POST'){
-    const b=await request.json() as Record<string,unknown>; const name=String(b.name??'').trim(); if(!name) return json({error:'Artist name is required.'},400);
+    const b=await readJson(request) as Record<string,unknown>; const name=String(b.name??'').trim(); if(!name) return json({error:'Artist name is required.'},400);
     const dup=await env.DB.prepare('SELECT id FROM artists WHERE name=? COLLATE NOCASE').bind(name).first();
     if(dup) return json({error:`An artist named “${name}” already exists.`},409);
     const artist={id:id(),name,genre:String(b.genre??'Unclassified').trim()||'Unclassified',status:isArtistStatus(b.status)?b.status:'want',priority:clampPriority(b.priority),notes:strOrNull(b.notes)};
@@ -307,7 +342,7 @@ export default {
    if(artistMatch&&request.method==='PATCH'){
     const existing=await getArtist(env.DB,artistMatch[1]);
     if(!existing) return json({error:'Artist not found.'},404);
-    const b=await request.json() as Record<string,unknown>; const fields:string[]=[]; const values:unknown[]=[];
+    const b=await readJson(request) as Record<string,unknown>; const fields:string[]=[]; const values:unknown[]=[];
     if('name' in b){
       const name=String(b.name??'').trim();
       if(!name) return json({error:'Artist name cannot be empty.'},400);
@@ -322,20 +357,20 @@ export default {
     if(!fields.length)return json({error:'No editable fields supplied.'},400);
     fields.push('updated_at=CURRENT_TIMESTAMP'); values.push(existing.id); await env.DB.prepare(`UPDATE artists SET ${fields.join(',')} WHERE id=?`).bind(...values).run();
     const renamed=await getArtist(env.DB,existing.id);
-    if(renamed&&normName(renamed.name)!==normName(existing.name)||renamed&&renamed.name!==existing.name){
+    if(renamed&&renamed.name!==existing.name){
       // Lineups name bands as text, so keep them in step with the new name.
+      const st:D1PreparedStatement[]=[];
       const rows=await env.DB.prepare('SELECT id,lineup FROM events WHERE lineup IS NOT NULL').all<{id:string;lineup:string}>();
       for(const r of rows.results??[]){
         const next=renameInLineup(parseLineup(r.lineup),existing.name,renamed.name);
-        if(next) await env.DB.prepare('UPDATE events SET lineup=? WHERE id=?').bind(JSON.stringify(next),r.id).run();
+        if(next) st.push(env.DB.prepare('UPDATE events SET lineup=? WHERE id=?').bind(JSON.stringify(next),r.id));
       }
-    }
-    if(renamed&&renamed.name!==existing.name){
-      // Albums name their band as text, so they follow a rename.
+      // Albums name their band as text too, so they follow a rename.
       try{
-        const rows=await env.DB.prepare('SELECT id,artist FROM albums').all<{id:string;artist:string}>();
-        for(const r of rows.results??[]) if(normName(r.artist)===normName(existing.name)) await env.DB.prepare('UPDATE albums SET artist=? WHERE id=?').bind(renamed.name,r.id).run();
+        const albums=await env.DB.prepare('SELECT id,artist FROM albums').all<{id:string;artist:string}>();
+        for(const r of albums.results??[]) if(normName(r.artist)===normName(existing.name)) st.push(env.DB.prepare('UPDATE albums SET artist=? WHERE id=?').bind(renamed.name,r.id));
       }catch(err){console.warn('[albums] rename skipped:',err instanceof Error?err.message:err);}
+      await runBatches(env.DB,st);
     }
     return json(renamed);
    }
@@ -343,17 +378,18 @@ export default {
     const existing=await getArtist(env.DB,artistMatch[1]);
     if(!existing) return json({error:'Artist not found.'},404);
     const eventRows=await env.DB.prepare('SELECT id FROM events WHERE artist_id=?').bind(existing.id).all<{id:string}>();
-    await deleteAttachmentsForEvents(env.DB,env.MEDIA,(eventRows.results??[]).map(row=>row.id));
+    const fileKeys=await attachmentKeysForEvents(env.DB,(eventRows.results??[]).map(row=>row.id));
     const count=eventRows.results?.length??0;
     const before=await snapshot(env.DB);
     await env.DB.prepare('DELETE FROM artists WHERE id=?').bind(existing.id).run();
+    await deleteStoredFiles(env.MEDIA,fileKeys);
     await syncStatuses(env.DB,before);
     return json({ok:true,deleted_events:count});
    }
 
    /* ---------- events ---------- */
    if(url.pathname==='/api/events'&&request.method==='POST'){
-    const b=await request.json() as Record<string,unknown>;
+    const b=await readJson(request) as Record<string,unknown>;
     if(!b.artist_id) return json({error:'Choose an artist.'},400);
     const artist=await getArtist(env.DB,String(b.artist_id));
     if(!artist) return json({error:'Artist not found.'},404);
@@ -383,7 +419,7 @@ export default {
     const existing=arch.events.find(e=>e.id===eventMatch[1]);
     if(!existing) return json({error:'Concert not found.'},404);
     const before=await snapshot(env.DB);
-    const b=await request.json() as Record<string,unknown>;
+    const b=await readJson(request) as Record<string,unknown>;
     const allowed=['event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist'];
     const fields:Record<string,unknown>={};
     for(const k of allowed){
@@ -435,7 +471,7 @@ export default {
    if(memoryMatch&&request.method==='POST'){
     const ev=await env.DB.prepare('SELECT id FROM events WHERE id=?').bind(memoryMatch[1]).first();
     if(!ev) return json({error:'Concert not found.'},404);
-    const b=await request.json() as Record<string,unknown>;
+    const b=await readJson(request) as Record<string,unknown>;
     const note=String(b.note??'').trim();
     if(!note) return json({error:'Memory note is required.'},400);
     const m={id:id(),event_id:memoryMatch[1],note};
@@ -444,7 +480,7 @@ export default {
    }
    const memoryItemMatch=url.pathname.match(/^\/api\/memories\/([^/]+)$/);
    if(memoryItemMatch&&request.method==='PATCH'){
-    const b=await request.json() as Record<string,unknown>;
+    const b=await readJson(request) as Record<string,unknown>;
     const note=String(b.note??'').trim();
     if(!note) return json({error:'Memory note is required.'},400);
     const r=await env.DB.prepare('UPDATE memories SET note=? WHERE id=?').bind(note,memoryItemMatch[1]).run();
@@ -493,9 +529,8 @@ export default {
    if(attachmentItemMatch&&request.method==='DELETE'){
     const row=await env.DB.prepare('SELECT key,thumb_key FROM attachments WHERE id=?').bind(attachmentItemMatch[1]).first<{key:string;thumb_key:string|null}>();
     if(!row) return json({error:'Attachment not found.'},404);
-    await env.MEDIA.delete(row.key);
-    if(row.thumb_key) await env.MEDIA.delete(row.thumb_key);
     await env.DB.prepare('DELETE FROM attachments WHERE id=?').bind(attachmentItemMatch[1]).run();
+    await deleteStoredFiles(env.MEDIA,[row.key,...(row.thumb_key?[row.thumb_key]:[])]);
     return json({ok:true});
    }
    const attachmentDownloadMatch=url.pathname.match(/^\/api\/attachments\/([^/]+)\/(download|thumb)$/);
@@ -546,7 +581,8 @@ export default {
     const hit=cache?await cache.match(cacheKey):undefined;
     if(hit) return new Response(hit.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
     let found:SetlistCandidate[]=[];
-    const res=await fetch(api,{headers:{accept:'application/json','x-api-key':env.SETLIST_API_KEY,'accept-language':'en'}});
+    fmKey=env.SETLIST_API_KEY;
+    const res=await fmFetch(api);
     if(res.status===429) return json({error:'Setlist.fm is busy. Try again in a moment.'},429);
     if(res.status!==404){
       if(!res.ok) return json({error:'Setlist lookup is not available right now.'},502);
@@ -570,12 +606,15 @@ export default {
     if(!env.SETLIST_API_KEY) return json({error:'Setlist lookup is not set up yet.'},503);
     // Same rule as above: setlist.fm data is only kept for a few minutes.
     const cache=(globalThis as unknown as {caches?:{default:Cache}}).caches?.default;
-    const cacheKey=new Request(`https://livewire.cache/setlist-recent?${new URLSearchParams({a:normName(artistName),t:normName(tourHint??''),d:new Date().toISOString().slice(0,10)})}`);
+    // The person's own "today" decides what counts as upcoming; fall back to UTC if it is missing or odd.
+    const askedToday=(url.searchParams.get('today')??'').trim();
+    const today=isDate(askedToday)?askedToday:new Date().toISOString().slice(0,10);
+    const cacheKey=new Request(`https://livewire.cache/setlist-recent?${new URLSearchParams({a:normName(artistName),t:normName(tourHint??''),d:today})}`);
     const hit=cache?await cache.match(cacheKey):undefined;
     if(hit) return new Response(hit.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
-    const headers={accept:'application/json','x-api-key':env.SETLIST_API_KEY,'accept-language':'en'};
+    fmKey=env.SETLIST_API_KEY;
     const ask=async(u:string)=>{
-     const r=await fetch(u,{headers});
+     const r=await fmFetch(u);
      if(r.status===429) throw new Response(JSON.stringify({error:'Setlist.fm is busy. Try again in a moment.'}),{status:429,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
      if(r.status===404) return null;
      if(!r.ok) throw new Response(JSON.stringify({error:'Setlist lookup is not available right now.'}),{status:502,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
@@ -585,7 +624,6 @@ export default {
     try{
      const artist=pickSetlistArtist(await ask(searchUrl),artistName);
      if(artist){
-      const today=new Date().toISOString().slice(0,10);
       let found:SetlistCandidate[]=[];
       let picked=recentShows([],today,10,tourHint);
       // Upcoming dates are listed too (empty), and a tour named on the show can sit further back, so read a few pages.
@@ -637,33 +675,44 @@ export default {
    }
 
    if(url.pathname==='/api/albums'&&request.method==='POST'){
-    const plan=planAlbum(await request.json() as Record<string,unknown>);
+    const plan=planAlbum(await readJson(request) as Record<string,unknown>);
     if(!plan.ok) return json({error:plan.error},400);
     const f=plan.fields;
     if(await dupAlbum(env.DB,f.artist,f.title)) return json({error:`“${f.title}” by ${f.artist} is already in your library.`},409);
     const album={id:id(),...f};
-    await env.DB.prepare(`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')}) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')})`).bind(album.id,...ALBUM_COLUMNS.map(c=>f[c])).run();
-    return json(album,201);
+    await env.DB.prepare(ALBUM_INSERT).bind(album.id,...albumValues(f)).run();
+    return json({...album,cover_data:undefined,has_cover:!!f.cover_data},201);
    }
    if(url.pathname==='/api/albums/bulk'&&request.method==='POST'){
     const body=await request.json().catch(()=>({})) as {albums?:unknown};
     const existing=await env.DB.prepare('SELECT artist,title FROM albums').all<{artist:string;title:string}>();
     const plan=planBulkAlbums(body.albums,existing.results??[]);
     if(!plan.ok) return json({error:plan.error},400);
-    const insert=env.DB.prepare(`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')}) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')})`);
-    for(let i=0;i<plan.fields.length;i+=50) await env.DB.batch(plan.fields.slice(i,i+50).map(f=>insert.bind(id(),...ALBUM_COLUMNS.map(c=>f[c]))));
+    const insert=env.DB.prepare(ALBUM_INSERT);
+    await runBatches(env.DB,plan.fields.map(f=>insert.bind(id(),...albumValues(f))));
     return json({added:plan.fields.length,skipped:plan.skipped},201);
+   }
+   const coverMatch=url.pathname.match(/^\/api\/albums\/([^/]+)\/cover$/);
+   if(coverMatch&&request.method==='GET'){
+    const row=await env.DB.prepare('SELECT cover_data FROM albums WHERE id=?').bind(coverMatch[1]).first<{cover_data:string|null}>();
+    const m=row?.cover_data&&/^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(row.cover_data);
+    if(!m) return json({error:'No cover for this album.'},404);
+    const bin=atob(m[2]); const bytes=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+    // The address carries the cover's version (?v=), so a given address never changes: keep it.
+    return new Response(bytes,{headers:{'content-type':m[1],'x-content-type-options':'nosniff','cache-control':'private, max-age=31536000, immutable'}});
    }
    const albumMatch=url.pathname.match(/^\/api\/albums\/([^/]+)$/);
    if(albumMatch&&request.method==='PATCH'){
     const existing=await env.DB.prepare('SELECT * FROM albums WHERE id=?').bind(albumMatch[1]).first<Album>();
     if(!existing) return json({error:'Album not found.'},404);
-    const plan=planAlbum(await request.json() as Record<string,unknown>,existing);
+    const plan=planAlbum(await readJson(request) as Record<string,unknown>,existing);
     if(!plan.ok) return json({error:plan.error},400);
     const f=plan.fields;
     if(await dupAlbum(env.DB,f.artist,f.title,existing.id)) return json({error:`“${f.title}” by ${f.artist} is already in your library.`},409);
-    await env.DB.prepare(`UPDATE albums SET ${ALBUM_COLUMNS.map(c=>`${c}=?`).join(',')} WHERE id=?`).bind(...ALBUM_COLUMNS.map(c=>f[c]),existing.id).run();
-    return json({...existing,...f});
+    const coverChanged=(f.cover_data??null)!==(existing.cover_data??null);
+    const coverV=coverChanged?(f.cover_data?Date.now():0):(existing.cover_v??0);
+    await env.DB.prepare(`UPDATE albums SET ${ALBUM_COLUMNS.map(c=>`${c}=?`).join(',')},cover_v=? WHERE id=?`).bind(...ALBUM_COLUMNS.map(c=>f[c]),coverV,existing.id).run();
+    return json({...existing,...f,cover_data:undefined,has_cover:!!f.cover_data,cover_v:coverV});
    }
    if(albumMatch&&request.method==='DELETE'){
     const gone=await env.DB.prepare('DELETE FROM albums WHERE id=?').bind(albumMatch[1]).run();
@@ -678,37 +727,53 @@ export default {
      env.DB.prepare('SELECT * FROM events ORDER BY event_date').all().then(r=>r.results.map(withParsedLineup)),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at').all(),
      env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,kind,width,height,created_at FROM attachments ORDER BY created_at').all(),
-     listAlbums(env.DB),
+     listAlbums(env.DB,true),
     ]);
     return json({format:'livewire-archive',version:1,exported_at:new Date().toISOString(),artists:artists.results,events,memories:memories.results,attachments:attachments.results,albums});
    }
 
    /* ---------- import ---------- */
    if(url.pathname==='/api/import'&&request.method==='POST'){
-    const b=await request.json() as {format?:string;version?:number;artists?:Record<string,unknown>[];events?:Record<string,unknown>[];memories?:Record<string,unknown>[];albums?:Record<string,unknown>[]};
+    const b=await readJson(request) as {format?:string;version?:number;artists?:Record<string,unknown>[];events?:Record<string,unknown>[];memories?:Record<string,unknown>[];albums?:Record<string,unknown>[]};
     if(b.format!=='livewire-archive'||b.version!==1) return json({error:'Not a LIVEWIRE archive file.'},400);
     if(!Array.isArray(b.artists)||!Array.isArray(b.events)) return json({error:'Archive file is missing artists or concerts.'},400);
 
     const before=await snapshot(env.DB);
     const artistMap=new Map<string,string>();
     const eventMap=new Map<string,string>();
-    let importedArtists=0,importedEvents=0,importedMemories=0,skipped=0;
+    let importedArtists=0,importedEvents=0,importedMemories=0,importedAlbums=0,skipped=0;
+
+    // Read what is already there once, decide every row in memory, then write in a few big batches
+    // (a batch counts as one query, so even a large archive stays far below the per-request limit).
+    const [haveArtists,haveEvents,haveMemories,haveAlbums]=await Promise.all([
+     env.DB.prepare('SELECT id,name FROM artists').all<{id:string;name:string}>(),
+     env.DB.prepare('SELECT id FROM events').all<{id:string}>(),
+     env.DB.prepare('SELECT id FROM memories').all<{id:string}>(),
+     listAlbums(env.DB),
+    ]);
+    const artistIds=new Set((haveArtists.results??[]).map(r=>r.id));
+    const artistByName=new Map((haveArtists.results??[]).map(r=>[normName(r.name),r.id] as [string,string]));
+    const eventIds=new Set((haveEvents.results??[]).map(r=>r.id));
+    const memoryIds=new Set((haveMemories.results??[]).map(r=>r.id));
+    const albumIds=new Set(haveAlbums.map(r=>r.id));
+    const albumKeys=new Set(haveAlbums.map(r=>`${normName(r.artist)}|${normName(r.title)}`));
+    const st:D1PreparedStatement[]=[];
 
     // Resolve imported artists to existing records by ID first, then normalized name.
     for(const a of b.artists){
       const sourceId=String(a.id??'').trim();
       const name=String(a.name??'').trim();
       if(!sourceId||!name){skipped++;continue;}
-      let existing=await env.DB.prepare('SELECT id FROM artists WHERE id=?').bind(sourceId).first<{id:string}>();
-      if(!existing) existing=await env.DB.prepare('SELECT id FROM artists WHERE lower(trim(name))=lower(trim(?)) LIMIT 1').bind(name).first<{id:string}>();
+      const existing=artistIds.has(sourceId)?sourceId:artistByName.get(normName(name));
       if(existing){
-        artistMap.set(sourceId,existing.id);
+        artistMap.set(sourceId,existing);
         skipped++;
         continue;
       }
       const status=isArtistStatus(a.status)?a.status:'want';
-      await env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes,status_source) VALUES(?,?,?,?,?,?,?)')
-        .bind(sourceId,name,String(a.genre??'Unclassified').trim()||'Unclassified',status,clampPriority(a.priority),strOrNull(a.notes),a.status_source==='manual'?'manual':a.status_source==='derived'?'derived':(status==='want'?'derived':'manual')).run();
+      st.push(env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes,status_source) VALUES(?,?,?,?,?,?,?)')
+        .bind(sourceId,name,String(a.genre??'Unclassified').trim()||'Unclassified',status,clampPriority(a.priority),strOrNull(a.notes),a.status_source==='manual'?'manual':a.status_source==='derived'?'derived':(status==='want'?'derived':'manual')));
+      artistIds.add(sourceId); artistByName.set(normName(name),sourceId);
       artistMap.set(sourceId,sourceId);
       importedArtists++;
     }
@@ -719,9 +784,8 @@ export default {
       const sourceEventId=String(e.id??'').trim();
       const mappedArtistId=artistMap.get(String(e.artist_id??''));
       if(!sourceEventId||!mappedArtistId){skipped++;continue;}
-      const existingEvent=await env.DB.prepare('SELECT id FROM events WHERE id=?').bind(sourceEventId).first<{id:string}>();
-      if(existingEvent){
-        eventMap.set(sourceEventId,existingEvent.id);
+      if(eventIds.has(sourceEventId)){
+        eventMap.set(sourceEventId,sourceEventId);
         skipped++;
         continue;
       }
@@ -733,8 +797,9 @@ export default {
       if((ticketUrl&&!isUrl(ticketUrl))||(setlistUrl&&!isUrl(setlistUrl))){skipped++;continue;}
       const ticketStatus=isTicketStatus(e.ticket_status)?e.ticket_status:'none';
       const importedSetlist=parseSetlistColumn(e.setlist);
-      await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,tour,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),strOrNull(e.tour)?.slice(0,120)??null,date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null).run();
+      st.push(env.DB.prepare('INSERT INTO events(id,artist_id,event_name,tour,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),strOrNull(e.tour)?.slice(0,120)??null,date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null));
+      eventIds.add(sourceEventId);
       eventMap.set(sourceEventId,sourceEventId);
       importedEvents++;
     }
@@ -744,30 +809,36 @@ export default {
       const mappedEventId=eventMap.get(String(m.event_id??''));
       const note=String(m.note??'').trim();
       if(!sourceMemoryId||!mappedEventId||!note){skipped++;continue;}
-      const exists=await env.DB.prepare('SELECT id FROM memories WHERE id=?').bind(sourceMemoryId).first<{id:string}>();
-      if(exists){skipped++;continue;}
-      await env.DB.prepare('INSERT INTO memories(id,event_id,note) VALUES(?,?,?)').bind(sourceMemoryId,mappedEventId,note).run();
+      if(memoryIds.has(sourceMemoryId)){skipped++;continue;}
+      st.push(env.DB.prepare('INSERT INTO memories(id,event_id,note) VALUES(?,?,?)').bind(sourceMemoryId,mappedEventId,note));
+      memoryIds.add(sourceMemoryId);
       importedMemories++;
     }
 
-    let importedAlbums=0;
     for(const raw of Array.isArray(b.albums)?b.albums:[]){
       const plan=planAlbum(raw);
       const sourceId=String(raw.id??'').trim();
       if(!plan.ok||!sourceId){skipped++;continue;}
       const f=plan.fields;
-      const same=await env.DB.prepare('SELECT id FROM albums WHERE id=?').bind(sourceId).first();
-      if(same||await dupAlbum(env.DB,f.artist,f.title)){skipped++;continue;}
-      await env.DB.prepare(`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')}) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')})`).bind(sourceId,...ALBUM_COLUMNS.map(c=>f[c])).run();
+      const key=`${normName(f.artist)}|${normName(f.title)}`;
+      if(albumIds.has(sourceId)||albumKeys.has(key)){skipped++;continue;}
+      st.push(env.DB.prepare(ALBUM_INSERT).bind(sourceId,...albumValues(f)));
+      albumIds.add(sourceId); albumKeys.add(key);
       importedAlbums++;
     }
 
+    await runBatches(env.DB,st);
     await ensureNights(env.DB,env.MEDIA);
     await syncStatuses(env.DB,before);
     return json({artists:importedArtists,events:importedEvents,memories:importedMemories,albums:importedAlbums,skipped});
    }
 
    return json({error:'Not found.'},404);
-  }catch(err){console.error(err);const message=err instanceof Error?err.message:'Unexpected server error';return json({error:message},500);}
+  }catch(err){
+    if(err instanceof HttpError) return json({error:err.message},err.status);
+    // Database and runtime messages can name tables and columns: keep them in the logs, not in the reply.
+    console.error(err);
+    return json({error:'Something went wrong on the server. Try again.'},500);
+  }
  }
 };

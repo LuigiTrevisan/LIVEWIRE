@@ -67,12 +67,14 @@ export function SetlistModal({ event, artistName, sharedNight, onClose, onSave, 
   /** Other bands play the same night, so the name on the show may be another band's tour. */
   sharedNight: boolean;
   onClose: () => void;
+  /** sourceUrl is the page the list comes from (setlist.fm or anywhere else), or null for none. */
   onSave: (sets: SetlistSet[] | null, sourceUrl: string | null) => Promise<void>;
   busy: boolean;
 }) {
   const had = !!event.setlist?.length;
   const [text, setText] = useState(formatSetlistText(event.setlist));
-  const [source, setSource] = useState<string | null>(null);
+  // Where the list comes from. It starts as the link already saved on the show, and picking a setlist.fm result fills it in.
+  const [link, setLink] = useState(event.setlist_url ?? '');
   const [found, setFound] = useState<SetlistCandidate[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [lookupError, setLookupError] = useState('');
@@ -101,8 +103,8 @@ export function SetlistModal({ event, artistName, sharedNight, onClose, onSave, 
   };
   useEffect(() => { if (!had && canSearch) void search(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pick = (c: SetlistCandidate) => { setText(formatSetlistText(c.sets)); setSource(c.url); setError(''); };
-  const pickLikely = () => { if (!recent?.likely) return; setText(formatSetlistText(recent.likely.sets)); setSource(recent.artistUrl); setError(''); };
+  const pick = (c: SetlistCandidate) => { setText(formatSetlistText(c.sets)); if (c.url) setLink(c.url); setError(''); };
+  const pickLikely = () => { if (!recent?.likely) return; setText(formatSetlistText(recent.likely.sets)); if (recent.artistUrl) setLink(recent.artistUrl); setError(''); };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,7 +112,9 @@ export function SetlistModal({ event, artistName, sharedNight, onClose, onSave, 
     const plan = planSetlist(parseSetlistText(text));
     if (!plan.ok) { setError(t(plan.error)); return; }
     if (!plan.value && !had) { onClose(); return; }
-    try { await onSave(plan.value, plan.value ? source : null); }
+    const sourceUrl = link.trim();
+    if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) { setError(t('Setlist link must start with http:// or https://.')); return; }
+    try { await onSave(plan.value, sourceUrl || null); }
     catch (err) { setError(err instanceof Error ? err.message : t('Operation failed')); }
   };
 
@@ -138,9 +142,12 @@ export function SetlistModal({ event, artistName, sharedNight, onClose, onSave, 
       </>}
 
       <label className="form-label">{t('SETLIST')}
-        <textarea rows={12} value={text} onChange={e => { setText(e.target.value); setSource(null); }} placeholder={t('One song per line. Start a line with # for a new set, like # Encore.')} aria-label={t('Setlist, one song per line')}/>
+        <textarea rows={12} value={text} onChange={e => setText(e.target.value)} placeholder={t('One song per line. Start a line with # for a new set, like # Encore.')} aria-label={t('Setlist, one song per line')}/>
       </label>
       <p className="muted-note small">{songs > 0 ? tn(songs, '{n} song', '{n} songs') + ' · ' : ''}{t('Edit it freely: this is your own note of the night.')}</p>
+      <label className="form-label">{t('Source link (optional)')}
+        <input type="url" inputMode="url" value={link} onChange={e => setLink(e.target.value)} placeholder={t('https://…')}/>
+      </label>
 
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="primary-button full" type="submit" disabled={busy}>{busy ? t('Saving…') : <><Check size={16}/> {text.trim() || !had ? t('SAVE') : t('REMOVE SETLIST')}</>}</button>

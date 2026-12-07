@@ -81,6 +81,9 @@ export interface Album {
   barcode?: string | null;
   /** A cover you added yourself (small data URL); wins over the MusicBrainz one. */
   cover_data?: string | null;
+  /** The server keeps your cover but does not send it with the archive: this says there is one, and cover_v changes when it does. */
+  has_cover?: boolean;
+  cover_v?: number;
   /** 1 to 10, like the shows. Not used on the to-buy list. */
   rating?: number | null;
   label?: string | null;
@@ -98,6 +101,8 @@ export interface Album {
 export interface Bootstrap {
   /** True when the archive came from the device's saved copy because there is no connection. */
   offline?: boolean;
+  /** The saved copy is shown because the sign-in has expired (not because the signal is gone). */
+  expired?: boolean;
   artists: Artist[];
   events: ConcertEvent[];
   memories?: Memory[];

@@ -1,5 +1,5 @@
 // LIVEWIRE service worker: the app shell and your last-seen archive work offline.
-const SHELL = 'livewire-shell-v4';
+const SHELL = 'livewire-shell-v5';
 const DATA = 'livewire-data-v1';
 const MEDIA = 'livewire-media-v1';
 const COVERS = 'livewire-covers-v1';
@@ -17,21 +17,28 @@ const isJson = response => (response.headers.get('content-type') || '').includes
 
 // The archive: network first, and the last good copy when there is no signal.
 async function bootstrap(request) {
+  const saved = async reason => {
+    const hit = await (await caches.open(DATA)).match('/api/bootstrap');
+    if (!hit) return null;
+    const headers = new Headers(hit.headers);
+    headers.set('x-livewire-offline', reason);
+    return new Response(hit.body, { status: 200, headers });
+  };
   try {
     const response = await fetch(request);
+    // The sign-in has run out: the gateway answers with a redirect to its login page. Show the saved copy, flagged as such.
+    if (response.type === 'opaqueredirect') return (await saved('expired')) || response;
     // Only keep a real archive (an expired sign-in can answer 200 with a login page).
     if (response.ok && isJson(response)) await (await caches.open(DATA)).put('/api/bootstrap', response.clone());
     return response;
   } catch (err) {
-    const hit = await (await caches.open(DATA)).match('/api/bootstrap');
-    if (!hit) throw err;
-    const headers = new Headers(hit.headers);
-    headers.set('x-livewire-offline', '1');
-    return new Response(hit.body, { status: 200, headers });
+    const copy = await saved('1');
+    if (!copy) throw err;
+    return copy;
   }
 }
 
-// Posters and attachments never change once uploaded, so keep them after the first view.
+// Posters, attachments and your own album covers never change at one address (a new cover gets a new ?v=), so keep them after the first view.
 async function media(request) {
   const cache = await caches.open(MEDIA);
   const hit = await cache.match(request);
@@ -67,7 +74,7 @@ self.addEventListener('fetch', event => {
   if (request.method === 'GET' && url.hostname === 'coverartarchive.org') { event.respondWith(covers(request)); return; }
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname === '/api/bootstrap') { event.respondWith(bootstrap(request)); return; }
-  if (/^\/api\/attachments\/[^/]+\/(download|thumb)$/.test(url.pathname)) { event.respondWith(media(request)); return; }
+  if (/^\/api\/attachments\/[^/]+\/(download|thumb)$/.test(url.pathname) || /^\/api\/albums\/[^/]+\/cover$/.test(url.pathname)) { event.respondWith(media(request)); return; }
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/icon-') || url.pathname === '/manifest.webmanifest') return;
   event.respondWith(fetch(request).then(response => {
     if (response.ok) { const copy = response.clone(); caches.open(SHELL).then(cache => cache.put(request, copy)); }

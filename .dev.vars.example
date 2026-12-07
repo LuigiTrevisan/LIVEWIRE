@@ -1,0 +1,5 @@
+# Copy to .dev.vars for `wrangler dev`. Never commit the real file.
+# Without APP_ENV=development the Worker refuses unauthenticated requests even on localhost.
+APP_ENV=development
+# A free key from https://www.setlist.fm/settings/api (optional: only the setlist lookup needs it)
+SETLIST_API_KEY=

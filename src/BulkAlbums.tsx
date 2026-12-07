@@ -299,7 +299,7 @@ export function PasteListModal({ artists, albums, initialStatus = 'owned', onClo
           return <li key={i} className={blocked ? 'have' : ''}>
             <label>
               <input type="checkbox" checked={!e.skip && !blocked && e.state !== 'waiting'} disabled={blocked || e.state === 'waiting'} onChange={ev => setSkip(i, !ev.target.checked)} aria-label={`${artist} — ${title}`}/>
-              <Cover album={{ mbid: e.match?.mbid, title, cover_data: null }} size={44}/>
+              <Cover album={{ mbid: e.match?.mbid }} size={44}/>
               <span className="pick-text">
                 <strong>{title}</strong>
                 <small>{[artist, e.match?.year].filter(Boolean).join(' · ')}</small>
