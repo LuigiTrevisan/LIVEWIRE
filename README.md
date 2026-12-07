@@ -53,6 +53,19 @@ To test the D1-backed Worker locally instead, configure a local D1 database in `
 
 Cloudflare Access JWTs are verified in the Worker against the Access JWKS, issuer, and audience. The browser never receives D1 or R2 credentials.
 
+## Automatic deploys
+
+Pushing to `main` runs the typecheck, tests and build, then applies pending D1 migrations and deploys the Worker, in that order. If any check fails, nothing is deployed. The same pipeline can be started by hand from GitHub: Actions > Verify LIVEWIRE > Run workflow (on `main`).
+
+One-time setup:
+
+1. In the Cloudflare dashboard, create an API token (My Profile > API Tokens > Create Token) from the "Edit Cloudflare Workers" template, then add the permission Account > D1 > Edit. Limit it to your account.
+2. Copy your Account ID from the dashboard (Workers & Pages overview).
+3. In the GitHub repository, open Settings > Secrets and variables > Actions and add two repository secrets: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+4. Optional: Settings > Environments > `production` > Required reviewers. Add yourself to approve each deploy by hand.
+
+Until both secrets exist the deploy job skips itself and the checks still run. `npm run deploy` and `npm run db:remote` keep working from your own machine.
+
 ## Database model
 
 - `artists`: canonical artist record and bucket-list status
