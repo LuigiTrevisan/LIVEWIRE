@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, tn } from './i18n';
 import { useLang } from './i18nReact';
 import { LanguageSwitch } from './LanguageSwitch';
+import { PaletteSwitch } from './PaletteSwitch';
 import { Archive, CalendarDays, Disc3, Download, BarChart3, Guitar, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { EventInput } from './api';
@@ -416,6 +417,7 @@ function App() {
         {tab !== 'overview' && nextShow?.event_date && <button className="next-chip" onClick={() => { setShowFilter('upcoming'); setTab('events'); }}>
           <span className="pulse" aria-hidden="true"/>{t('Next:')} {nameOf(nextShow)} <b>{countdown(nextShow.event_date)}</b>
         </button>}
+        <PaletteSwitch/>
         <LanguageSwitch/>
         </div>
       </header>

@@ -394,6 +394,7 @@ export const pt: Record<string, string> = {
   "POSTERS /": "PÔSTERES /",
   "PRIORITY ({n}/5)": "PRIORIDADE ({n}/5)",
   "Page {n} of {total}": "Página {n} de {total}",
+  "Palette": "Paleta",
   "Past": "Passados",
   "Paste a list": "Colar uma lista",
   "Pause {name}": "Pausar {name}",

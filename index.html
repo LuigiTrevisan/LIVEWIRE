@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#11110f" />
+    <meta name="theme-color" content="#0d0f14" />
     <meta name="description" content="A private concert log for bands, tickets, and shows attended." />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,6 +11,17 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icon-512.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Apply the saved palette before first paint so the page never flashes the wrong colours.
+      try {
+        var t = localStorage.getItem('livewire-theme');
+        if (['midnight', 'oled', 'volt', 'daylight', 'riso'].indexOf(t) > -1) {
+          document.documentElement.setAttribute('data-theme', t);
+          var bar = { midnight: '#0d0f14', oled: '#000000', volt: '#050505', daylight: '#f2ede1', riso: '#f5f1e6' }[t];
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', bar);
+        }
+      } catch (e) {}
+    </script>
     <title>LIVEWIRE — Concert Archive</title>
   </head>
   <body>
