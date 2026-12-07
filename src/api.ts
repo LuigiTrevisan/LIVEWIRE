@@ -113,7 +113,7 @@ export const api={
     const plan=planAlbum(input as Record<string,unknown>);
     if(!plan.ok) throw new Error(t(plan.error));
     const d=readLocal();
-    if(findDuplicate(d.albums,plan.fields.artist,plan.fields.title)) throw new Error(albumDup(plan.fields));
+    if(findDuplicate(d.albums,plan.fields.artist,plan.fields.title,undefined,plan.fields.status)) throw new Error(albumDup(plan.fields));
     const a:Album={id:crypto.randomUUID(),...plan.fields,created_at:new Date().toISOString()};
     d.albums.push(a);writeLocal(d);return a;
   }
@@ -138,7 +138,7 @@ export const api={
     if(!existing) throw new Error(t('Album not found.'));
     const plan=planAlbum(patch as Record<string,unknown>,existing);
     if(!plan.ok) throw new Error(t(plan.error));
-    if(findDuplicate(d.albums,plan.fields.artist,plan.fields.title,id)) throw new Error(albumDup(plan.fields));
+    if(findDuplicate(d.albums,plan.fields.artist,plan.fields.title,id,plan.fields.status)) throw new Error(albumDup(plan.fields));
     const updated:Album={...existing,...plan.fields};
     d.albums=d.albums.map(a=>a.id===id?updated:a);writeLocal(d);return updated;
   }
@@ -460,7 +460,7 @@ export const api={
     let importedAlbums=0;
     for(const raw of data.albums??[]){
       const plan=planAlbum(raw as unknown as Record<string,unknown>);
-      if(!plan.ok||!raw.id||d.albums.some(x=>x.id===raw.id)||findDuplicate(d.albums,plan.fields.artist,plan.fields.title)){skipped++;continue;}
+      if(!plan.ok||!raw.id||d.albums.some(x=>x.id===raw.id)||findDuplicate(d.albums,plan.fields.artist,plan.fields.title,undefined,plan.fields.status)){skipped++;continue;}
       d.albums.push({id:raw.id,...plan.fields,created_at:raw.created_at});
       importedAlbums++;
     }

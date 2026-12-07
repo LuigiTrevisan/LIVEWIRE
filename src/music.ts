@@ -23,9 +23,23 @@ export const bandOfAlbum = (album: Pick<Album, 'artist'>, artists: Artist[]): Ar
 export const sortAlbums = (list: Album[]): Album[] =>
   [...list].sort((a, b) => normName(a.artist).localeCompare(normName(b.artist)) || (a.year ?? 9999) - (b.year ?? 9999) || normName(a.title).localeCompare(normName(b.title)));
 
-/** The same record (a band's album) already in the library, whatever its list. */
-export const findDuplicate = (albums: Album[], artist: string, title: string, ignoreId?: string): Album | undefined =>
-  albums.find(a => a.id !== ignoreId && normName(a.artist) === normName(artist) && normName(a.title) === normName(title));
+/**
+ * Whether two entries for the same album cannot both exist. Each list holds an album once, and an album cannot be
+ * owned, on the buying list and heard-and-passed-on at the same time. The to-hear queue is the exception: you can
+ * queue a CD you own, or one you are about to buy, without having heard it.
+ */
+export const listsClash = (a: AlbumStatus, b: AlbumStatus): boolean => a === b || (a !== 'listen' && b !== 'listen');
+
+/**
+ * The same record (a band's album) already in the library. With `status`, only an entry that would clash with adding
+ * the album to that list counts (see listsClash); without it, an entry on any list does.
+ */
+export const findDuplicate = (albums: Album[], artist: string, title: string, ignoreId?: string, status?: AlbumStatus): Album | undefined =>
+  albums.find(a => a.id !== ignoreId && normName(a.artist) === normName(artist) && normName(a.title) === normName(title) && (!status || listsClash(a.status, status)));
+
+/** When an album moves to another list: the entry that is already there, if the move would clash with it. */
+export const findTwin = (albums: Album[], album: Album, to: AlbumStatus): Album | undefined =>
+  findDuplicate(albums, album.artist, album.title, album.id, to);
 
 export interface MusicTotals { owned: number; buy: number; listen: number; heard: number; bands: number; spent: Record<string, number>; rated: number; average: number | null }
 export const musicTotals = (albums: Album[]): MusicTotals => {
@@ -254,18 +268,22 @@ export const MAX_BULK_ALBUMS = 200;
 export type BulkPlan = { ok: true; fields: AlbumFields[]; skipped: number } | { ok: false; error: string };
 
 /** Checks a batch of albums. Already-owned and repeated ones are skipped (counted), invalid ones too; the rest come back clean. */
-export function planBulkAlbums(inputs: unknown, existing: { artist: string; title: string }[]): BulkPlan {
+export function planBulkAlbums(inputs: unknown, existing: { artist: string; title: string; status?: AlbumStatus }[]): BulkPlan {
   if (!Array.isArray(inputs) || inputs.length === 0) return { ok: false, error: 'Nothing to add.' };
   if (inputs.length > MAX_BULK_ALBUMS) return { ok: false, error: 'Too many albums at once.' };
-  const seen = new Set(existing.map(a => `${normName(a.artist)}\u0000${normName(a.title)}`));
+  // What is already there (and what this batch has added so far), by album: the lists it is on.
+  const keyOf = (artist: string, title: string) => `${normName(artist)}\u0000${normName(title)}`;
+  const seen = new Map<string, AlbumStatus[]>();
+  for (const a of existing) seen.set(keyOf(a.artist, a.title), [...(seen.get(keyOf(a.artist, a.title)) ?? []), (a as { status?: AlbumStatus }).status ?? 'owned']);
   const fields: AlbumFields[] = [];
   let skipped = 0;
   for (const raw of inputs) {
     const plan = planAlbum((raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>);
     if (!plan.ok) { skipped++; continue; }
-    const key = `${normName(plan.fields.artist)}\u0000${normName(plan.fields.title)}`;
-    if (seen.has(key)) { skipped++; continue; }
-    seen.add(key);
+    const key = keyOf(plan.fields.artist, plan.fields.title);
+    const lists = seen.get(key) ?? [];
+    if (lists.some(s => listsClash(s, plan.fields.status))) { skipped++; continue; }
+    seen.set(key, [...lists, plan.fields.status]);
     fields.push(plan.fields);
   }
   return { ok: true, fields, skipped };

@@ -4,7 +4,7 @@ import { t } from './i18n';
 import type { Album, AlbumStatus } from './types';
 import { Modal } from './components';
 import { api } from './api';
-import { findDuplicate, type MbAlbum } from './music';
+import { findDuplicate, listsClash, type MbAlbum } from './music';
 import { normName } from './status';
 import { BarcodeScanner, looksLikeBarcode } from './BarcodeScanner';
 import { Cover } from './MusicPage';
@@ -13,11 +13,13 @@ import { ALBUM_STATUS_LABEL } from './MusicLabels';
 const digits = (s?: string | null) => (s ?? '').replace(/\D/g, '');
 
 /** Where an album stands in the library, in words. */
+/** Every entry for the album, one per list it is on. */
+const findLists = (albums: Album[], artist: string, title: string): Album[] => albums.filter(a => findDuplicate([a], artist, title));
 export const standing = (a: Album) => `${ALBUM_STATUS_LABEL[a.status]}${a.rating != null ? ` · ${a.rating}/10` : ''}`;
 
 type Outcome =
   | { kind: 'have'; album: Album }
-  | { kind: 'found'; hits: { hit: MbAlbum; have?: Album }[] }
+  | { kind: 'found'; hits: { hit: MbAlbum; have?: Album; /** Every list the album is already on. */ lists: Album[] }[] }
   | { kind: 'none' };
 
 /** Scan a barcode (or type it) and see whether the album is already yours, on a list, or new. */
@@ -50,7 +52,7 @@ export function ScanCheckModal({ albums, onClose, onOpenAlbum, onAdd, onManual }
       const r = await api.music({ kind: 'barcode', code: c });
       const seen = new Set<string>();
       const hits = ('albums' in r ? r.albums : []).filter(h => { const k = `${normName(h.artist ?? '')}\u0000${normName(h.title)}`; if (seen.has(k)) return false; seen.add(k); return true; })
-        .map(hit => ({ hit, have: (hit.artist ? findDuplicate(albums, hit.artist, hit.title) : undefined) ?? albums.find(a => a.mbid && a.mbid === hit.mbid) }));
+        .map(hit => ({ hit, have: (hit.artist ? findDuplicate(albums, hit.artist, hit.title) : undefined) ?? albums.find(a => a.mbid && a.mbid === hit.mbid), lists: hit.artist ? findLists(albums, hit.artist, hit.title) : [] }));
       setOutcome(hits.length ? { kind: 'found', hits } : { kind: 'none' });
     } catch (e) { setNote(e instanceof Error ? e.message : t('Music lookup is not available right now.')); }
     finally { setBusy(false); }
@@ -87,15 +89,18 @@ export function ScanCheckModal({ albums, onClose, onOpenAlbum, onAdd, onManual }
       <button type="button" className="ghost-button" onClick={() => { onClose(); onOpenAlbum(outcome.album); }}>{t('Open')}</button>
     </div>}
 
-    {outcome?.kind === 'found' && outcome.hits.map(({ hit, have }) => <div className={`scan-result ${have ? 'have' : ''}`} key={hit.mbid}>
+    {outcome?.kind === 'found' && outcome.hits.map(({ hit, have, lists }) => <div className={`scan-result ${have ? 'have' : ''}`} key={hit.mbid}>
       <Cover album={{ mbid: hit.mbid, cover_data: have?.cover_data, id: have?.id, has_cover: have?.has_cover, cover_v: have?.cover_v }} size={56}/>
       <span className="pick-text"><strong>{hit.title}</strong><small>{[hit.artist, hit.year].filter(Boolean).join(' · ')}</small>
-        {have ? <em className={`album-tag ${have.status}`}>{t('You have this: {where}', { where: standing(have) })}</em> : <em className="album-tag">{t('Not in your library')}</em>}</span>
-      {have
-        ? <button type="button" className="ghost-button" onClick={() => { onClose(); onOpenAlbum(have); }}>{t('Open')}</button>
-        : <div className="scan-add" role="group" aria-label={t('Add to which list')}>
-          {(['owned', 'buy', 'listen'] as AlbumStatus[]).map(s => <button type="button" key={s} className="ghost-button" disabled={saving || !hit.artist} onClick={() => void add(hit, s)}>{ALBUM_STATUS_LABEL[s]}</button>)}
-        </div>}
+        {lists.length ? lists.map(l => <em key={l.id} className={`album-tag ${l.status}`}>{t('You have this: {where}', { where: standing(l) })}</em>) : have ? <em className={`album-tag ${have.status}`}>{t('You have this: {where}', { where: standing(have) })}</em> : <em className="album-tag">{t('Not in your library')}</em>}</span>
+      {have && <button type="button" className="ghost-button" onClick={() => { onClose(); onOpenAlbum(have); }}>{t('Open')}</button>}
+      {/* An album you own or plan to buy can still go on the to-hear list, and the other way round. */}
+      {(() => {
+        const open = (['owned', 'buy', 'listen'] as AlbumStatus[]).filter(s => !lists.some(l => listsClash(l.status, s)));
+        return open.length > 0 && <div className="scan-add" role="group" aria-label={t('Add to which list')}>
+          {open.map(s => <button type="button" key={s} className="ghost-button" disabled={saving || !hit.artist} onClick={() => void add(hit, s)}>{ALBUM_STATUS_LABEL[s]}</button>)}
+        </div>;
+      })()}
     </div>)}
     {nameless && <p className="muted-note small">{t('This release has no band name. Add it by hand instead.')}</p>}
 

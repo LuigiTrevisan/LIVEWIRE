@@ -185,3 +185,41 @@ describe('album cover source', () => {
     expect(albumCover({ id: 'x' })).toBeNull();
   });
 });
+
+describe('one album on several lists', () => {
+  const a = (o: Partial<Album>): Album => ({ id: o.id ?? 'x', artist: 'Sepultura', title: 'Roots', status: 'owned', ...o });
+  it('lets the to-hear queue sit beside any other list, but not beside itself', async () => {
+    const { listsClash } = await import('../src/music');
+    expect(listsClash('listen', 'owned')).toBe(false);
+    expect(listsClash('buy', 'listen')).toBe(false);
+    expect(listsClash('heard', 'listen')).toBe(false);
+    expect(listsClash('listen', 'listen')).toBe(true);
+    expect(listsClash('owned', 'owned')).toBe(true);
+    expect(listsClash('owned', 'buy')).toBe(true);        // you cannot own it and plan to buy it
+    expect(listsClash('heard', 'owned')).toBe(true);
+  });
+  it('findDuplicate looks at the target list when given one', () => {
+    const lib = [a({ id: '1', status: 'owned' }), a({ id: '2', artist: 'Other', status: 'buy' })];
+    expect(findDuplicate(lib, 'sepultura', 'roots')?.id).toBe('1');
+    expect(findDuplicate(lib, 'sepultura', 'roots', undefined, 'listen')).toBeUndefined();
+    expect(findDuplicate(lib, 'sepultura', 'roots', undefined, 'buy')?.id).toBe('1');
+  });
+  it('bulk adding skips only the clashing lists, and repeats in the same batch', async () => {
+    const { planBulkAlbums } = await import('../src/music');
+    const existing = [{ artist: 'Sepultura', title: 'Roots', status: 'owned' as const }];
+    const r = planBulkAlbums([
+      { artist: 'Sepultura', title: 'Roots', status: 'listen' },
+      { artist: 'Sepultura', title: 'Roots', status: 'listen' },
+      { artist: 'Sepultura', title: 'Roots', status: 'buy' },
+      { artist: 'Mastodon', title: 'Leviathan', status: 'buy' },
+    ], existing);
+    expect(r.ok && r.fields.map(f => `${f.title}:${f.status}`)).toEqual(['Roots:listen', 'Leviathan:buy']);
+    expect(r.ok && r.skipped).toBe(2);
+  });
+  it('findTwin finds the entry a move would run into', async () => {
+    const { findTwin } = await import('../src/music');
+    const queue = a({ id: 'q', status: 'listen' });
+    expect(findTwin([a({ id: 'o', status: 'owned' }), queue], queue, 'heard')?.id).toBe('o');
+    expect(findTwin([queue], queue, 'owned')).toBeUndefined();
+  });
+});

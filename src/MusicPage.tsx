@@ -5,7 +5,7 @@ import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
 import { ActionMenu, FilterChips } from './components';
 import { norm, statusLabel } from './format';
-import { albumCover, bandOfAlbum, musicTotals, sortAlbums, sortByRating } from './music';
+import { albumCover, bandOfAlbum, findDuplicate, musicTotals, sortAlbums, sortByRating } from './music';
 import type { CoverSource } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
@@ -22,7 +22,7 @@ export function Cover({ album, size = 56 }: { album: CoverSource; size?: number 
   </span>;
 }
 
-export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onEdit, onDelete, onMove, onAddBand, onOpenBand }: {
+export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onEdit, onDelete, onMove, onQueue, onAddBand, onOpenBand }: {
   albums: Album[];
   artists: Artist[];
   list: AlbumStatus;
@@ -36,6 +36,8 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   onEdit: (a: Album) => void;
   onDelete: (a: Album) => void;
   onMove: (a: Album, to: AlbumStatus) => void;
+  /** Also put an album you own, or plan to buy, on the to-hear queue (the entry stays where it is). */
+  onQueue: (a: Album) => void;
   onAddBand: (name: string) => void;
   onOpenBand: (a: Artist) => void;
 }) {
@@ -108,6 +110,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
               ...(a.status !== 'owned' ? [{ label: t('Move to collection'), onSelect: () => onMove(a, 'owned') }] : []),
               ...(a.status === 'listen' || a.status === 'heard' ? [{ label: t('Move to to-buy'), onSelect: () => onMove(a, 'buy') }] : []),
               ...(a.status === 'buy' || a.status === 'heard' ? [{ label: t('Move to to-hear'), onSelect: () => onMove(a, 'listen') }] : []),
+              ...((a.status === 'owned' || a.status === 'buy') && !findDuplicate(albums, a.artist, a.title, a.id, 'listen') ? [{ label: t('Also add to to-hear'), onSelect: () => onQueue(a) }] : []),
               { label: t('Edit'), onSelect: () => onEdit(a) },
               { label: t('Delete'), danger: true, onSelect: () => onDelete(a) },
             ]}/>

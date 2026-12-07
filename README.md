@@ -15,7 +15,7 @@ It installs as an app (PWA), works offline from its last saved copy, and speaks 
 - **Share links**: send one show (optionally with chosen files and the ticket link) to someone who has no login. The link is unguessable, read-only, and expires the day after the show (or in a week, if that is less than a day away). The page also saves itself, with its files, on the visitor's phone (its own small service worker, `/s/sw.js`), so tickets open at the venue without a signal until the link expires; turning the link off clears it on their next online visit.
 
 **Music**
-- A library of CDs in four lists: *owned*, *to buy*, *to hear*, *heard*, with covers, ratings, price, edition and where you bought it.
+- A library of CDs in four lists: *owned*, *to buy*, *to hear*, *heard*, with covers, ratings, price, edition and where you bought it. An album can sit on *to hear* at the same time as *owned* or *to buy* (you can buy a CD before hearing it); owned, to buy and heard never overlap.
 - Lookups against MusicBrainz run **in the browser**, not the Worker (MusicBrainz rate-limits shared server addresses), and covers come from the Cover Art Archive or your own photo. Add by barcode scan, discography, or a pasted list.
 
 **Overview and stats**: the wall (next show, tickets, bands seen, posters) and a stats page (nights, bands, venues, cities, spend, ratings, most-seen bands, music totals).

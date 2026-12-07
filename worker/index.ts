@@ -7,8 +7,8 @@ import {
 import type { Snapshot } from '../src/status';
 import { ROLE_ORDER, isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigration, planNightSave, showTypeOf } from '../src/nights';
 import type { NightPlan, ShowType } from '../src/nights';
-import type { Album, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
-import { MB_USER_AGENT, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
+import type { Album, AlbumStatus, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
+import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
 import type { RecentSetlists, SetlistCandidate } from '../src/setlist';
 import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, shareExpiry, shareLang, isShareExpired } from '../src/share';
@@ -250,9 +250,10 @@ const ALBUM_COLUMNS=['artist','title','year','status','mbid','barcode','cover_da
 const ALBUM_INSERT=`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')},cover_v) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')},?)`;
 /** Values for ALBUM_INSERT after the id. A new cover gets a fresh version so browsers fetch it again. */
 const albumValues=(f:Record<string,unknown>)=>[...ALBUM_COLUMNS.map(c=>f[c]),f.cover_data?Date.now():0];
-const dupAlbum=async(db:D1Database,artist:string,title:string,ignoreId?:string)=>{
-  const rows=await db.prepare('SELECT id,artist,title FROM albums').all<{id:string;artist:string;title:string}>();
-  return (rows.results??[]).find(r=>r.id!==ignoreId&&normName(r.artist)===normName(artist)&&normName(r.title)===normName(title));
+/** An entry that would clash with putting this album on this list (the same album on the same list, or on a rival one: see listsClash). */
+const dupAlbum=async(db:D1Database,artist:string,title:string,status:AlbumStatus,ignoreId?:string)=>{
+  const rows=await db.prepare('SELECT id,artist,title,status FROM albums').all<{id:string;artist:string;title:string;status:AlbumStatus}>();
+  return (rows.results??[]).find(r=>r.id!==ignoreId&&normName(r.artist)===normName(artist)&&normName(r.title)===normName(title)&&listsClash(r.status,status));
 };
 
 /* ---------- share links (public: the only part of the app that skips the login) ---------- */
@@ -687,14 +688,14 @@ export default {
     const plan=planAlbum(await readJson(request) as Record<string,unknown>);
     if(!plan.ok) return json({error:plan.error},400);
     const f=plan.fields;
-    if(await dupAlbum(env.DB,f.artist,f.title)) return json({error:`“${f.title}” by ${f.artist} is already in your library.`},409);
+    if(await dupAlbum(env.DB,f.artist,f.title,f.status)) return json({error:`“${f.title}” by ${f.artist} is already in your library.`},409);
     const album={id:id(),...f};
     await env.DB.prepare(ALBUM_INSERT).bind(album.id,...albumValues(f)).run();
     return json({...album,cover_data:undefined,has_cover:!!f.cover_data},201);
    }
    if(url.pathname==='/api/albums/bulk'&&request.method==='POST'){
     const body=await request.json().catch(()=>({})) as {albums?:unknown};
-    const existing=await env.DB.prepare('SELECT artist,title FROM albums').all<{artist:string;title:string}>();
+    const existing=await env.DB.prepare('SELECT artist,title,status FROM albums').all<{artist:string;title:string;status:AlbumStatus}>();
     const plan=planBulkAlbums(body.albums,existing.results??[]);
     if(!plan.ok) return json({error:plan.error},400);
     const insert=env.DB.prepare(ALBUM_INSERT);
@@ -717,7 +718,7 @@ export default {
     const plan=planAlbum(await readJson(request) as Record<string,unknown>,existing);
     if(!plan.ok) return json({error:plan.error},400);
     const f=plan.fields;
-    if(await dupAlbum(env.DB,f.artist,f.title,existing.id)) return json({error:`“${f.title}” by ${f.artist} is already in your library.`},409);
+    if(await dupAlbum(env.DB,f.artist,f.title,f.status,existing.id)) return json({error:`“${f.title}” by ${f.artist} is already in your library.`},409);
     const coverChanged=(f.cover_data??null)!==(existing.cover_data??null);
     const coverV=coverChanged?(f.cover_data?Date.now():0):(existing.cover_v??0);
     await env.DB.prepare(`UPDATE albums SET ${ALBUM_COLUMNS.map(c=>`${c}=?`).join(',')},cover_v=? WHERE id=?`).bind(...ALBUM_COLUMNS.map(c=>f[c]),coverV,existing.id).run();
@@ -765,7 +766,8 @@ export default {
     const eventIds=new Set((haveEvents.results??[]).map(r=>r.id));
     const memoryIds=new Set((haveMemories.results??[]).map(r=>r.id));
     const albumIds=new Set(haveAlbums.map(r=>r.id));
-    const albumKeys=new Set(haveAlbums.map(r=>`${normName(r.artist)}|${normName(r.title)}`));
+    const albumLists=new Map<string,AlbumStatus[]>();
+    for(const r of haveAlbums){ const k=`${normName(r.artist)}|${normName(r.title)}`; albumLists.set(k,[...(albumLists.get(k)??[]),r.status]); }
     const st:D1PreparedStatement[]=[];
 
     // Resolve imported artists to existing records by ID first, then normalized name.
@@ -830,9 +832,9 @@ export default {
       if(!plan.ok||!sourceId){skipped++;continue;}
       const f=plan.fields;
       const key=`${normName(f.artist)}|${normName(f.title)}`;
-      if(albumIds.has(sourceId)||albumKeys.has(key)){skipped++;continue;}
+      if(albumIds.has(sourceId)||(albumLists.get(key)??[]).some(s=>listsClash(s,f.status))){skipped++;continue;}
       st.push(env.DB.prepare(ALBUM_INSERT).bind(sourceId,...albumValues(f)));
-      albumIds.add(sourceId); albumKeys.add(key);
+      albumIds.add(sourceId); albumLists.set(key,[...(albumLists.get(key)??[]),f.status]);
       importedAlbums++;
     }
 

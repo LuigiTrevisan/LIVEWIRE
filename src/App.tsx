@@ -20,7 +20,7 @@ import { MusicPage } from './MusicPage';
 import { HeardModal, type HeardNext } from './HeardModal';
 import { ScanCheckModal } from './ScanCheck';
 import { DiscographyModal, PasteListModal, type BulkSubmit } from './BulkAlbums';
-import { albumsOfBand } from './music';
+import { albumsOfBand, findTwin } from './music';
 import type { Album, AlbumStatus } from './types';
 import { AddPosterModal, Lightbox, PostersPage, buildPosterItems, type PosterItem } from './Posters';
 import { prepareImage } from './images';
@@ -195,12 +195,21 @@ function App() {
         : tn(r.added, '{n} album added.', '{n} albums added.'));
     } finally { setSaving(false); }
   };
+  // Moving an album off the to-hear queue onto a list it is already on (you queued a CD you own, then heard it): the queue
+  // entry just goes away, and what you said about it (the rating) is kept on the entry that was already there.
+  const settleAlbum = async (a: Album, patch: Partial<Album>) => {
+    const twin = a.status === 'listen' && patch.status ? findTwin(albums, a, patch.status) : undefined;
+    if (!twin) return api.updateAlbum(a.id, patch);
+    if (patch.rating != null && String(patch.rating) !== '') await api.updateAlbum(twin.id, { rating: patch.rating } as Partial<Album>);
+    await api.deleteAlbum(a.id);
+    return twin;
+  };
   const submitHeard = async (rating: string, next: HeardNext) => {
     const a = heardAlbum;
     if (!a) return;
     setSaving(true);
     try {
-      await api.updateAlbum(a.id, { rating: rating || null, status: next, bought_on: next === 'owned' ? today() : null } as Partial<Album>);
+      await settleAlbum(a, { rating: rating || null, status: next, bought_on: next === 'owned' ? today() : null } as Partial<Album>);
       await reload();
       setAlbumList(next);
       setHeardAlbum(null);
@@ -212,7 +221,8 @@ function App() {
     await reload();
     setAlbumList(status);
   };
-  const moveAlbum = (a: Album, to: AlbumStatus) => void run(() => api.updateAlbum(a.id, { status: to, bought_on: to === 'owned' ? today() : null }), to === 'owned' ? t('{name} is in your collection.', { name: a.title }) : t('Moved.'));
+  const queueAlbum = (a: Album) => void run(() => api.addAlbum({ artist: a.artist, title: a.title, year: a.year ?? null, mbid: a.mbid ?? null, barcode: a.barcode ?? null, status: 'listen' }), t('{name} is on your to-hear list too.', { name: a.title }));
+  const moveAlbum = (a: Album, to: AlbumStatus) => void run(() => settleAlbum(a, { status: to, bought_on: to === 'owned' ? today() : null }), to === 'owned' ? t('{name} is in your collection.', { name: a.title }) : t('Moved.'));
   const askDeleteAlbum = (a: Album) => setConfirm({
     title: t('Delete {name}?', { name: a.title }), message: t('This album will be removed from your library. This cannot be undone.'), confirmLabel: t('Delete album'),
     action: async () => { setConfirm(null); setAlbumForm({ open: false, album: null }); await run(() => api.deleteAlbum(a.id), t('Album deleted.')); },
@@ -432,7 +442,7 @@ function App() {
         />}
         {tab === 'music' && <MusicPage albums={albums} artists={data.artists} list={albumList} onList={setAlbumList} query={albumQuery} onQuery={setAlbumQuery}
           onAdd={() => setAlbumForm({ open: true, album: null, status: albumList })} onDiscography={() => setBulk({ kind: 'discography', status: albumList })} onPaste={() => setBulk({ kind: 'paste', status: albumList })} onScan={() => setScanCheck(true)} onHeard={setHeardAlbum} onEdit={a => setAlbumForm({ open: true, album: a })} onDelete={askDeleteAlbum}
-          onMove={moveAlbum} onAddBand={addBandFromAlbum} onOpenBand={setSelectedArtist}/>}
+          onMove={moveAlbum} onQueue={queueAlbum} onAddBand={addBandFromAlbum} onOpenBand={setSelectedArtist}/>}
         {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} albums={albums} nameOf={nameOf} onOpenEvent={setSelectedEvent} onOpenAlbum={a => setAlbumForm({ open: true, album: a })}/>}
         {tab === 'posters' && <PostersPage items={posters} hasShows={data.events.length > 0} onOpen={(list, i) => setLightbox({ items: list, startId: i.att.id })} onAdd={() => setPosterForm({ open: true })}/>}
         {tab === 'artists' && <BandsPage

@@ -107,8 +107,8 @@ export function DiscographyModal({ artists, albums, initialBands = [], initialSt
 
   const rows = useMemo(() => bands.map(b => {
     const c = catalogs[b.mbid];
-    return { band: b, catalog: c, items: c?.state === 'ready' ? c.albums.map(a => ({ a, have: findDuplicate(albums, b.name, a.title) })) : [] };
-  }), [bands, catalogs, albums]);
+    return { band: b, catalog: c, items: c?.state === 'ready' ? c.albums.map(a => ({ a, have: findDuplicate(albums, b.name, a.title, undefined, status) })) : [] };
+  }), [bands, catalogs, albums, status]);
   const newCount = rows.reduce((n, r) => n + r.items.filter(i => !i.have).length, 0);
   const chosen = rows.flatMap(r => r.items.filter(i => picked.has(`${r.band.mbid}:${i.a.mbid}`) && !i.have).map(i => ({ band: r.band, a: i.a })));
   const untracked = bands.filter(b => !artists.some(x => normName(x.name) === normName(b.name)));
@@ -247,12 +247,12 @@ export function PasteListModal({ artists, albums, initialStatus = 'owned', onClo
       const artist = e.match?.artist || e.line.artist;
       const title = e.match?.title ?? e.line.title!;
       const key = dupKey(artist, title);
-      const inLibrary = findDuplicate(albums, artist, title);
+      const inLibrary = findDuplicate(albums, artist, title, undefined, status);
       const repeated = !inLibrary && seen.has(key);
       seen.add(key);
       return { e, artist, title, inLibrary, repeated };
     });
-  }, [entries, albums]);
+  }, [entries, albums, status]);
   const waiting = entries.filter(e => e.state === 'waiting').length;
   const chosen = resolved.filter(r => !r.e.skip && !r.inLibrary && !r.repeated && r.e.state !== 'waiting');
   const untracked = [...new Map(chosen.filter(r => !artists.some(a => normName(a.name) === normName(r.artist))).map(r => [normName(r.artist), r.artist])).values()];
