@@ -816,3 +816,4 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .track-time { padding-right: 8px; color: var(--muted); font: 400 var(--t-small) var(--mono); }
 .track-bar { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--red-text); transition: width .25s linear; }
 .album-sheet a:not(.ghost-button) { color: var(--acid); }
+.share-tag { color: var(--acid); font: 600 var(--t-label) var(--mono); letter-spacing: .08em; margin-right: 4px; }

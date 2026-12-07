@@ -275,11 +275,19 @@ function shareScript(name:string):Response|null{
   if(body===null) return null;
   return new Response(body,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','service-worker-allowed':'/s/'}});
 }
+/** The show's own record and the other bands' records on the same night: a poster can sit on any of them. */
+async function nightEventIds(db:D1Database,eventId:string):Promise<string[]>{
+  const own=await db.prepare('SELECT night_id FROM events WHERE id=?').bind(eventId).first<{night_id:string|null}>();
+  if(!own?.night_id) return [eventId];
+  const r=await db.prepare('SELECT id FROM events WHERE night_id=?').bind(own.night_id).all<{id:string}>();
+  const ids=(r.results??[]).map(x=>x.id);
+  return ids.includes(eventId)?ids:[eventId,...ids];
+}
 type ShareRow={token:string;event_id:string;expires_at:string;file_ids:string;show_link:number};
 const shareFileIds=(raw:string):string[]=>{try{const v=JSON.parse(raw);return Array.isArray(v)?v.map(String).slice(0,20):[];}catch{return [];}};
 const toShareInfo=(r:ShareRow):ShareInfo=>({token:r.token,expires_at:r.expires_at,file_ids:shareFileIds(r.file_ids),show_link:!!r.show_link});
 
-async function handleShare(request:Request,env:Env,token:string,fileId?:string):Promise<Response>{
+async function handleShare(request:Request,env:Env,token:string,fileId?:string,posterId?:string,thumb=false):Promise<Response>{
   const lang=shareLang(request.headers.get('accept-language'));
   const unavailable=()=>new Response(renderUnavailablePage(lang),{status:404,headers:{...SHARE_HEADERS,'content-type':'text/html; charset=utf-8','content-security-policy':SHARE_PAGE_CSP}});
   if(request.method!=='GET'&&request.method!=='HEAD') return new Response('Method not allowed',{status:405,headers:{...SHARE_HEADERS,allow:'GET, HEAD'}});
@@ -295,6 +303,22 @@ async function handleShare(request:Request,env:Env,token:string,fileId?:string):
     const r=await env.DB.prepare(`SELECT id,key,filename,content_type,size FROM attachments WHERE event_id=? AND COALESCE(kind,'file')<>'poster' AND id IN (${allowedIds.map(()=>'?').join(',')}) ORDER BY created_at`).bind(share.event_id,...allowedIds).all<{id:string;key:string;filename:string;content_type:string;size:number}>();
     return r.results??[];
   };
+  type PosterRow={id:string;key:string;thumb_key:string|null;filename:string;content_type:string;width:number|null;height:number|null};
+  const posterRows=async()=>{
+    if(!allowedIds.length) return [] as PosterRow[];
+    const night=await nightEventIds(env.DB,share.event_id);
+    const r=await env.DB.prepare(`SELECT id,key,thumb_key,filename,content_type,width,height FROM attachments WHERE kind='poster' AND event_id IN (${night.map(()=>'?').join(',')}) AND id IN (${allowedIds.map(()=>'?').join(',')}) ORDER BY created_at DESC`).bind(...night,...allowedIds).all<PosterRow>();
+    return r.results??[];
+  };
+  if(posterId!==undefined){
+    if(!allowedIds.includes(posterId)) return unavailable();
+    const row=(await posterRows()).find(p=>p.id===posterId);
+    const objectKey=row?(thumb?row.thumb_key:row.key):null;
+    if(!row||!objectKey) return unavailable();
+    const obj=await env.MEDIA.get(objectKey);
+    if(!obj) return unavailable();
+    return new Response(request.method==='HEAD'?null:obj.body,{headers:{...SHARE_HEADERS,'x-share-expires':share.expires_at,'content-type':thumb?(obj.httpMetadata?.contentType??'image/webp'):row.content_type,'content-disposition':contentDisposition(row.filename),'content-security-policy':"default-src 'none'; sandbox"}});
+  }
   if(fileId!==undefined){
     if(!allowedIds.includes(fileId)) return unavailable();
     const row=(await fileRows()).find(f=>f.id===fileId);
@@ -317,6 +341,7 @@ async function handleShare(request:Request,env:Env,token:string,fileId?:string):
     place:[ev.city,ev.state,ev.country].filter(Boolean).join(', ')||null,bill,
     ticketUrl:share.show_link?ev.ticket_url:null,
     files:(await fileRows()).map(f=>({id:f.id,filename:f.filename,contentType:f.content_type,size:f.size})),
+    posters:(await posterRows()).filter(p=>p.thumb_key).map(p=>({id:p.id,width:p.width,height:p.height})),
     expiresAt:share.expires_at,
   },lang);
   return new Response(request.method==='HEAD'?null:html,{headers:{...SHARE_HEADERS,'x-share-expires':share.expires_at,'content-type':'text/html; charset=utf-8','content-security-policy':SHARE_PAGE_CSP}});
@@ -329,8 +354,8 @@ export default {
   if(shareAsset&&request.method==='GET') return shareScript(`${shareAsset[1]}.js`) as Response;
   const viewerFile=url.pathname.match(/^\/s\/v\/(pdf\.min\.mjs|pdf\.worker\.min\.mjs)$/);
   if(viewerFile&&(request.method==='GET'||request.method==='HEAD')) return shareViewerFile(env,request,viewerFile[1]);
-  const sharePath=url.pathname.match(/^\/s\/([^/]+)(?:\/file\/([^/]+))?\/?$/);
-  if(sharePath) return handleShare(request,env,sharePath[1],sharePath[2]);
+  const sharePath=url.pathname.match(/^\/s\/([^/]+)(?:\/file\/([^/]+)|\/poster\/([^/]+?)(\/thumb)?)?\/?$/);
+  if(sharePath) return handleShare(request,env,sharePath[1],sharePath[2],sharePath[3],!!sharePath[4]);
   if(!url.pathname.startsWith('/api/')) return new Response('Not found',{status:404});
   if(request.method==='OPTIONS') return new Response(null,{status:204,headers:{'access-control-allow-origin':url.origin,'access-control-allow-methods':'GET,POST,PATCH,DELETE,OPTIONS','access-control-allow-headers':'content-type'}});
   if(!await authenticate(request,env)) return json({error:'Unauthorized. Sign in through the private application gateway.'},401);
@@ -679,7 +704,9 @@ export default {
      const wanted=Array.isArray(b.file_ids)?[...new Set(b.file_ids.map(String))]:[];
      if(wanted.length>20) return json({error:'Pick files that belong to this show.'},400);
      if(wanted.length){
-      const ok=await env.DB.prepare(`SELECT id FROM attachments WHERE event_id=? AND COALESCE(kind,'file')<>'poster' AND id IN (${wanted.map(()=>'?').join(',')})`).bind(ev.id,...wanted).all<{id:string}>();
+      // A file belongs to this show; a poster can belong to any band on its night.
+      const night=await nightEventIds(env.DB,ev.id);
+      const ok=await env.DB.prepare(`SELECT id FROM attachments WHERE id IN (${wanted.map(()=>'?').join(',')}) AND ((COALESCE(kind,'file')<>'poster' AND event_id=?) OR (kind='poster' AND event_id IN (${night.map(()=>'?').join(',')})))`).bind(...wanted,ev.id,...night).all<{id:string}>();
       if((ok.results??[]).length!==wanted.length) return json({error:'Pick files that belong to this show.'},400);
      }
      const share:ShareInfo={token:makeShareToken(),expires_at:shareExpiry(ev.event_date),file_ids:wanted,show_link:b.show_link!==false};

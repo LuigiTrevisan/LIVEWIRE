@@ -110,12 +110,12 @@ describe('PDFs on a shared page', () => {
     const html = page([{ id: 'f1', filename: 'Ticket "A".pdf', contentType: 'application/pdf', size: 2048 }, { id: 'f2', filename: 'photo.jpg', contentType: 'image/jpeg', size: 1024 }]);
     expect(html).toContain(`href="/s/${'a'.repeat(43)}/file/f1" data-pdf data-title="Ticket &quot;A&quot;.pdf"`);
     expect(html.match(/data-pdf/g)?.length).toBe(1);
-    expect(html).toContain('id="pdf-words" hidden');
+    expect(html).toContain('id="share-words" hidden');
     expect(html).toContain('data-close="Close"');
     expect(html.match(/<script/g)?.length).toBe(1);
   });
   it('has no viewer words when there is no PDF, and speaks Portuguese when asked', () => {
-    expect(page([{ id: 'f2', filename: 'photo.jpg', contentType: 'image/jpeg', size: 1024 }])).not.toContain('pdf-words');
+    expect(page([{ id: 'f2', filename: 'photo.jpg', contentType: 'image/jpeg', size: 1024 }])).not.toContain('share-words');
     const pt = renderSharePage({ token: 'a'.repeat(43), artist: 'Band', eventName: null, date: '2027-01-10', venue: null, place: null, bill: [], ticketUrl: null, files: [{ id: 'f1', filename: 'a.pdf', contentType: 'application/pdf', size: 10 }], expiresAt: '2027-01-12T03:00:00.000Z' }, 'pt');
     expect(pt).toContain('data-close="Fechar"');
     expect(pt).toContain('data-download="Baixar"');
@@ -128,6 +128,51 @@ describe('PDFs on a shared page', () => {
     expect(SHARE_PAGE_JS).toContain("a[data-pdf]");
     expect(SHARE_SW_JS).toContain('VIEWER');
     expect(SHARE_SW_JS).toContain('function sweep');
+  });
+});
+
+describe('the poster on a shared page', () => {
+  const tok = 'a'.repeat(43);
+  const page = (posters: { id: string; width: number | null; height: number | null }[], lang: 'en' | 'pt' = 'en') => renderSharePage({ token: tok, artist: 'Band <3', eventName: null, date: '2027-01-10', venue: null, place: null, bill: [], ticketUrl: null, files: [], posters, expiresAt: '2027-01-12T03:00:00.000Z' }, lang);
+  it('puts the poster at the top, glowing behind the page, linking the full picture and showing the small one', () => {
+    const html = page([{ id: 'p1', width: 1200, height: 1800 }]);
+    expect(html.indexOf('class="posters one"')).toBeGreaterThan(-1);
+    expect(html.indexOf('class="posters one"')).toBeLessThan(html.indexOf('class="kicker"'));
+    expect(html).toContain(`href="/s/${tok}/poster/p1" data-poster`);
+    expect(html).toContain(`src="/s/${tok}/poster/p1/thumb"`);
+    expect(html).toContain(`url(/s/${tok}/poster/p1/thumb)`);
+    expect(html).toContain('aspect-ratio:1200 / 1800');
+    expect(html).toContain('alt="Poster · Band &lt;3"');
+    expect(html).toContain('id="share-words" hidden');
+    expect(html.match(/<script/g)?.length).toBe(1);
+  });
+  it('carries several posters as a row, and none as nothing at all', () => {
+    const html = page([{ id: 'p1', width: 100, height: 200 }, { id: 'p2', width: null, height: null }]);
+    expect(html).toContain('class="posters"');
+    expect(html.match(/data-poster/g)?.length).toBe(2);
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain('style="--i:1;"');
+    const none = page([]);
+    expect(none).not.toContain('class="posters');
+    expect(none).not.toContain('class="glow"');
+    expect(none).not.toContain('share-words');
+  });
+  it('ignores sizes that are not sane, and speaks Portuguese', () => {
+    expect(page([{ id: 'p1', width: -5, height: 1e9 }])).not.toContain('aspect-ratio');
+    expect(page([{ id: 'p1', width: 1, height: 2 }], 'pt')).toContain('alt="Pôster · Band &lt;3"');
+  });
+  it('the script tilts only for a mouse, respects reduced motion, and the service worker keeps posters but not the full size ahead of time', async () => {
+    const { SHARE_PAGE_JS, SHARE_SW_JS } = await import('../src/shareOffline');
+    expect(() => new Function(SHARE_PAGE_JS)).not.toThrow();
+    expect(SHARE_PAGE_JS).toContain("pointerType === 'touch'");
+    expect(SHARE_PAGE_JS).toContain('prefers-reduced-motion');
+    expect(SHARE_PAGE_JS).toContain(':not([data-poster])');
+    expect(SHARE_SW_JS).toContain('(?:file|poster)');
+    const PAGE = new RegExp(SHARE_SW_JS.match(/var PAGE = \/(.*)\/;/)![1].replace(/\\\\/g, '\\'));
+    expect(PAGE.test(`/s/${tok}/poster/p1/thumb`)).toBe(true);
+    expect(PAGE.test(`/s/${tok}/poster/p1`)).toBe(true);
+    expect(PAGE.test(`/s/${tok}/file/f1`)).toBe(true);
+    expect(PAGE.test(`/s/${tok}/poster/p1/other`)).toBe(false);
   });
 });
 

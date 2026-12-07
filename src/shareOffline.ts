@@ -8,8 +8,9 @@
 const KEEP_JS = `(function () {
   if (!('serviceWorker' in navigator)) return;
   var urls = [location.pathname, '/s/offline.js'];
-  Array.prototype.forEach.call(document.querySelectorAll('a[href^="/s/"]'), function (a) {
-    var p = new URL(a.href).pathname;
+  // Files and posters' small pictures are kept; a poster's full-size picture only once it has been opened.
+  Array.prototype.forEach.call(document.querySelectorAll('a[href^="/s/"]:not([data-poster]), img[src^="/s/"]'), function (n) {
+    var p = new URL(n.href || n.src).pathname;
     if (urls.indexOf(p) < 0) urls.push(p);
   });
   if (document.querySelector('a[data-pdf]')) urls.push('/s/v/pdf.min.mjs', '/s/v/pdf.worker.min.mjs');
@@ -28,12 +29,112 @@ const KEEP_JS = `(function () {
 })();
 `;
 
-/** Shows a shared PDF on the page, as pictures of its pages (Android Chrome has no PDF viewer of its own). */
-const VIEWER_JS = `(function () {
-  var words = document.getElementById('pdf-words');
-  var links = document.querySelectorAll('a[data-pdf]');
-  if (!words || !links.length) return;
+/** What the page does with what it shows: a poster tilts and opens full screen, a PDF is drawn page by page (Android Chrome has no PDF viewer of its own). */
+const UI_JS = `(function () {
+  var words = document.getElementById('share-words');
+  if (!words) return;
   var W = words.dataset;
+  var pdfLinks = document.querySelectorAll('a[data-pdf]');
+  var posterLinks = document.querySelectorAll('a[data-poster]');
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text) n.textContent = text;
+    return n;
+  }
+  function fill(s, vars) {
+    return s.replace(/\\{(\\w+)\\}/g, function (_, k) { return vars[k]; });
+  }
+  function plain(e) { return e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey; }
+
+  // A full-screen layer over the page, with the file's name, Download and Close. The page behind is out of reach until it closes.
+  function frame(title, href, withZoom, onClose) {
+    var opener = document.activeElement;
+    var main = document.querySelector('main');
+    var overlay = el('div', 'pv');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', title);
+    var bar = el('div', 'pv-bar');
+    bar.appendChild(el('span', 'pv-name', title));
+    var zoomBtn = null;
+    if (withZoom) {
+      zoomBtn = el('button', 'pv-btn', W.zoom);
+      zoomBtn.type = 'button';
+      zoomBtn.setAttribute('aria-pressed', 'false');
+      bar.appendChild(zoomBtn);
+    }
+    var dl = el('a', 'pv-btn', W.download);
+    dl.href = href;
+    dl.setAttribute('download', '');
+    var closeBtn = el('button', 'pv-btn', W.close);
+    closeBtn.type = 'button';
+    bar.appendChild(dl); bar.appendChild(closeBtn);
+    var scroll = el('div', 'pv-scroll');
+    overlay.appendChild(bar); overlay.appendChild(scroll);
+    document.body.appendChild(overlay);
+    var prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    if (main) main.inert = true;
+    closeBtn.focus();
+    var closed = false;
+    function close() {
+      if (closed) return;
+      closed = true;
+      if (onClose) onClose();
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      document.body.style.overflow = prevOverflow;
+      if (main) main.inert = false;
+      if (opener && opener.focus) opener.focus();
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    closeBtn.addEventListener('click', close);
+    return { scroll: scroll, zoomBtn: zoomBtn, close: close };
+  }
+
+  /* ---------- posters: tilt and shine for a mouse, full screen on tap ---------- */
+  function openPoster(a) {
+    var img = a.querySelector('img');
+    var f = frame(a.getAttribute('data-title') || '', a.getAttribute('href'), false);
+    f.scroll.className = 'pv-scroll pv-center';
+    var big = el('img', 'pv-poster');
+    big.alt = img ? img.alt : '';
+    // The small picture is already here; the full one replaces it when it has arrived.
+    if (img) big.src = img.currentSrc || img.src;
+    f.scroll.appendChild(big);
+    var full = new Image();
+    full.onload = function () { big.src = full.src; };
+    full.src = a.getAttribute('href');
+  }
+  Array.prototype.forEach.call(posterLinks, function (a) {
+    if (!reduce) {
+      a.addEventListener('pointermove', function (e) {
+        if (e.pointerType === 'touch') return;
+        var r = a.getBoundingClientRect();
+        var x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+        a.style.setProperty('--ry', ((x - 0.5) * 14).toFixed(2) + 'deg');
+        a.style.setProperty('--rx', ((0.5 - y) * 14).toFixed(2) + 'deg');
+        a.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
+        a.style.setProperty('--my', (y * 100).toFixed(1) + '%');
+        a.classList.add('live');
+      });
+      a.addEventListener('pointerleave', function () {
+        a.classList.remove('live');
+        a.style.setProperty('--rx', '0deg');
+        a.style.setProperty('--ry', '0deg');
+      });
+    }
+    a.addEventListener('click', function (e) {
+      if (plain(e)) return;
+      e.preventDefault();
+      openPoster(a);
+    });
+  });
+
+  /* ---------- PDFs: drawn page by page (Android Chrome has no viewer of its own) ---------- */
   var MAX_PAGES = 40, MAX_PIXELS = 12000000;
   var lib = null;
   // pdf.js is large, so it is only fetched the first time a PDF is opened.
@@ -44,48 +145,21 @@ const VIEWER_JS = `(function () {
     }).catch(function (e) { lib = null; throw e; });
     return lib;
   }
-  function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text) n.textContent = text;
-    return n;
-  }
-  function fill(s, vars) {
-    return s.replace(/\\{(\\w+)\\}/g, function (_, k) { return vars[k]; });
-  }
 
-  function open(a) {
+  function openPdf(a) {
     var href = a.getAttribute('href');
-    var title = a.getAttribute('data-title') || '';
-    var opener = document.activeElement;
-    var main = document.querySelector('main');
-    var overlay = el('div', 'pv');
-    overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', title);
-    var bar = el('div', 'pv-bar');
-    var name = el('span', 'pv-name', title);
-    var zoomBtn = el('button', 'pv-btn', W.zoom);
-    zoomBtn.type = 'button';
-    zoomBtn.setAttribute('aria-pressed', 'false');
-    var dl = el('a', 'pv-btn', W.download);
-    dl.href = href;
-    dl.setAttribute('download', '');
-    var closeBtn = el('button', 'pv-btn', W.close);
-    closeBtn.type = 'button';
-    bar.appendChild(name); bar.appendChild(zoomBtn); bar.appendChild(dl); bar.appendChild(closeBtn);
-    var scroll = el('div', 'pv-scroll');
+    var cancelled = false, doc = null, tasks = [], canvases = [], zoom = false, gen = 0, timer = 0;
+    var f = frame(a.getAttribute('data-title') || '', href, true, function () {
+      cancelled = true; gen++;
+      clearTimeout(timer);
+      window.removeEventListener('resize', onResize);
+      tasks.forEach(function (t) { try { t.cancel(); } catch (e) {} });
+      if (doc) { try { doc.destroy(); } catch (e) {} }
+    });
+    var scroll = f.scroll;
     var note = el('p', 'pv-note', W.loading);
     note.setAttribute('role', 'status');
     scroll.appendChild(note);
-    overlay.appendChild(bar); overlay.appendChild(scroll);
-    document.body.appendChild(overlay);
-    var prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    if (main) main.inert = true;
-    closeBtn.focus();
-
-    var cancelled = false, doc = null, tasks = [], canvases = [], zoom = false, gen = 0, timer = 0;
 
     function fail() {
       cancelled = true; gen++;
@@ -132,27 +206,11 @@ const VIEWER_JS = `(function () {
         if (mine === gen && !cancelled) fail();
       });
     }
-
-    function close() {
-      cancelled = true; gen++;
-      clearTimeout(timer);
-      tasks.forEach(function (t) { try { t.cancel(); } catch (e) {} });
-      if (doc) { try { doc.destroy(); } catch (e) {} }
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onResize);
-      overlay.remove();
-      document.body.style.overflow = prevOverflow;
-      if (main) main.inert = false;
-      if (opener && opener.focus) opener.focus();
-    }
-    function onKey(e) { if (e.key === 'Escape') close(); }
     function onResize() { clearTimeout(timer); timer = setTimeout(renderAll, 150); }
-    document.addEventListener('keydown', onKey);
     window.addEventListener('resize', onResize);
-    closeBtn.addEventListener('click', close);
-    zoomBtn.addEventListener('click', function () {
+    f.zoomBtn.addEventListener('click', function () {
       zoom = !zoom;
-      zoomBtn.setAttribute('aria-pressed', zoom ? 'true' : 'false');
+      f.zoomBtn.setAttribute('aria-pressed', zoom ? 'true' : 'false');
       renderAll();
     });
 
@@ -176,23 +234,22 @@ const VIEWER_JS = `(function () {
       renderAll();
     }).catch(function () { if (!cancelled) fail(); });
   }
-
-  Array.prototype.forEach.call(links, function (a) {
+  Array.prototype.forEach.call(pdfLinks, function (a) {
     a.addEventListener('click', function (e) {
-      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (plain(e)) return;
       e.preventDefault();
-      open(a);
+      openPdf(a);
     });
   });
 })();
 `;
 
 /** The share page's one script. */
-export const SHARE_PAGE_JS = KEEP_JS + VIEWER_JS;
+export const SHARE_PAGE_JS = KEEP_JS + UI_JS;
 
 /** The share worker: keeps a visited share page and its files, and serves them when there is no signal, until the link expires. */
 export const SHARE_SW_JS = `var CACHE = 'livewire-share-v1';
-var PAGE = /^\\/s\\/([A-Za-z0-9_-]{43})(\\/file\\/[^/]+)?$/;
+var PAGE = /^\\/s\\/([A-Za-z0-9_-]{43})(\\/(?:file|poster)\\/[^/]+(?:\\/thumb)?)?$/;
 // The PDF viewer (pdf.js) is public and the same for every link, so it is kept once and dropped with the last page.
 var VIEWER = /^\\/s\\/v\\/pdf(\\.worker)?\\.min\\.mjs$/;
 // The page's own script (it draws the PDFs) has to be there offline too. It can change, so the network is asked first.

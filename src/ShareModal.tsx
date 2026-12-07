@@ -12,15 +12,17 @@ import type { Attachment, ConcertEvent } from './types';
  * A link that shows this one show to someone going with you: the date, the place, the other bands,
  * and only the files you pick. It never shows prices, notes, reviews, your setlist or other shows.
  */
-export function ShareModal({ event, artistName, files, onClose }: {
+export function ShareModal({ event, artistName, files, posters, onClose }: {
   event: ConcertEvent;
   artistName: string;
   /** The show's files (posters excluded) that can go on the page. */
   files: Attachment[];
+  /** The show's posters, and those of the other bands that night: they can go at the top of the page. */
+  posters: Attachment[];
   onClose: () => void;
 }) {
   const [share, setShare] = useState<ShareInfo | null | undefined>(undefined);
-  const [picked, setPicked] = useState<Set<string>>(new Set(files.map(f => f.id)));
+  const [picked, setPicked] = useState<Set<string>>(new Set([...posters, ...files].map(f => f.id)));
   const [showLink, setShowLink] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -37,7 +39,7 @@ export function ShareModal({ event, artistName, files, onClose }: {
 
   const create = async () => {
     setBusy(true); setError(''); setCopied(false);
-    try { setShare(await api.createShare(event.id, { file_ids: files.filter(f => picked.has(f.id)).map(f => f.id), show_link: showLink })); }
+    try { setShare(await api.createShare(event.id, { file_ids: [...posters, ...files].filter(f => picked.has(f.id)).map(f => f.id), show_link: showLink })); }
     catch (err) { setError(err instanceof Error ? err.message : t('Operation failed')); }
     finally { setBusy(false); }
   };
@@ -60,7 +62,7 @@ export function ShareModal({ event, artistName, files, onClose }: {
     <div className="modal-form">
       <h2 className="modal-title">{t('Share this show')}</h2>
       <div className="modal-sub">{[artistName, event.event_date ? fmtDate(event.event_date) : null].filter(Boolean).join(' · ')}</div>
-      <p className="muted-note">{t('Anyone with the link can see this one show: the date, the place, the other bands, and the files you pick. Never prices, notes, reviews, your setlist or your other shows. It stops working the day after the show.')}</p>
+      <p className="muted-note">{t('Anyone with the link can see this one show: the date, the place, the other bands, and the posters and files you pick. Never prices, notes, reviews, your setlist or your other shows. It stops working the day after the show.')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
 
       {share === undefined && <p className="muted-note">{t('Loading…')}</p>}
@@ -79,8 +81,11 @@ export function ShareModal({ event, artistName, files, onClose }: {
 
       {share !== undefined && <>
         <div className="form-label">{share ? t('MAKE A NEW LINK (the old one stops working)') : t('WHAT TO INCLUDE')}</div>
-        {files.length > 0
-          ? <ul className="share-files">{files.map(f => <li key={f.id}><label><input type="checkbox" checked={picked.has(f.id)} onChange={() => toggle(f.id)}/> <span>{f.filename}</span></label></li>)}</ul>
+        {files.length + posters.length > 0
+          ? <ul className="share-files">
+            {posters.map(f => <li key={f.id}><label><input type="checkbox" checked={picked.has(f.id)} onChange={() => toggle(f.id)}/> <span><b className="share-tag">{t('POSTER')}</b> {f.filename}</span></label></li>)}
+            {files.map(f => <li key={f.id}><label><input type="checkbox" checked={picked.has(f.id)} onChange={() => toggle(f.id)}/> <span>{f.filename}</span></label></li>)}
+          </ul>
           : <p className="muted-note">{t('No files attached to this show yet. The link will show the date, the place and the bill.')}</p>}
         {event.ticket_url && <label className="share-check"><input type="checkbox" checked={showLink} onChange={e => setShowLink(e.target.checked)}/> <span>{t('Include the ticket link')}</span></label>}
         <button type="button" className={share ? 'ghost-button' : 'primary-button full'} onClick={() => void create()} disabled={busy}><Link2 size={14}/> {busy ? t('Working…') : share ? t('Make a new link') : t('CREATE LINK')}</button>
