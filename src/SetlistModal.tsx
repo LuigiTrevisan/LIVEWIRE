@@ -3,9 +3,9 @@ import { Check, ExternalLink, Search } from 'lucide-react';
 import { t, tn } from './i18n';
 import { Modal } from './components';
 import { api } from './api';
-import { fmtDate } from './format';
+import { fmtDate, today } from './format';
 import { formatSetlistText, parseSetlistText, planSetlist, setlistSongCount } from './setlist';
-import type { SetlistCandidate, SetlistSet } from './setlist';
+import type { RecentSetlists, SetlistCandidate, SetlistSet } from './setlist';
 import type { ConcertEvent } from './types';
 
 /** setlist.fm asks to be credited wherever its data is used. */
@@ -23,6 +23,37 @@ export function SetlistView({ sets, source }: { sets: SetlistSet[]; source?: str
     </div>)}
     {fromSetlistFm(source) && <a className="setlist-credit" href={source ?? undefined} target="_blank" rel="noreferrer">{t('via setlist.fm')} <ExternalLink size={11}/></a>}
   </div>;
+}
+
+const where = (c: SetlistCandidate) => [c.venue, c.city, c.country].filter(Boolean).join(', ') || c.artist;
+const songsIn = (sets: SetlistSet[]) => sets.reduce((a, x) => a + x.songs.length, 0);
+
+/** What to offer when the night itself has no setlist yet: the likely list, then the shows it comes from. */
+function RecentBlock({ recent, upcoming, onPick, onPickLikely }: {
+  recent: RecentSetlists; upcoming: boolean;
+  onPick: (c: SetlistCandidate) => void; onPickLikely: () => void;
+}) {
+  if (!recent.recent.length) return <p className="muted-note">{t('No recent setlists found for this band. You can type it in below.')}</p>;
+  const likely = recent.likely;
+  return <>
+    <p className="muted-note">{upcoming ? t('Setlists are added after a show, so here is what the band has been playing lately.') : t('That night has no setlist on setlist.fm yet. Here is what the band has been playing lately.')}</p>
+    {likely && <>
+      <div className="form-label">{t('LIKELY SETLIST')}</div>
+      <ul className="setlist-found"><li>
+        <button type="button" onClick={onPickLikely} aria-label={t('Use the likely setlist')}>
+          <strong>{t('Use the likely setlist')} · {tn(songsIn(likely.sets), '{n} song', '{n} songs')}</strong>
+          <small>{[recent.tour, tn(likely.basedOn, 'worked out from {n} recent show', 'worked out from {n} recent shows')].filter(Boolean).join(' · ')}</small>
+        </button>
+      </li></ul>
+    </>}
+    <div className="form-label">{recent.tour ? t('RECENT SHOWS ON {tour}', { tour: recent.tour.toUpperCase() }) : t('RECENT SHOWS')}</div>
+    <ul className="setlist-found">{recent.recent.map(c => <li key={c.id}>
+      <button type="button" onClick={() => onPick(c)} aria-label={t('Use this setlist: {name}', { name: where(c) })}>
+        <strong>{where(c)}</strong>
+        <small>{[c.date ? fmtDate(c.date) : null, tn(songsIn(c.sets), '{n} song', '{n} songs')].filter(Boolean).join(' · ')}</small>
+      </button>
+    </li>)}</ul>
+  </>;
 }
 
 /**
@@ -45,16 +76,25 @@ export function SetlistModal({ event, artistName, onClose, onSave, busy }: {
   const [error, setError] = useState('');
   const canSearch = !!event.event_date && !!artistName;
 
+  const [recent, setRecent] = useState<RecentSetlists | null>(null);
+  // Setlists are only written up after a show, so for one that hasn't happened the band's latest nights are the best guide.
+  const upcoming = !!event.event_date && event.event_date > today();
+
   const search = async () => {
     if (!event.event_date || searching) return;
-    setSearching(true); setLookupError(''); setFound(null);
-    try { setFound(await api.findSetlists(artistName, event.event_date)); }
+    setSearching(true); setLookupError(''); setFound(null); setRecent(null);
+    try {
+      const exact = upcoming ? [] : await api.findSetlists(artistName, event.event_date);
+      setFound(exact);
+      if (exact.length === 0) setRecent(await api.findRecentSetlists(artistName));
+    }
     catch (err) { setLookupError(err instanceof Error ? err.message : t('Setlist lookup is not available right now.')); }
     finally { setSearching(false); }
   };
   useEffect(() => { if (!had && canSearch) void search(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (c: SetlistCandidate) => { setText(formatSetlistText(c.sets)); setSource(c.url); setError(''); };
+  const pickLikely = () => { if (!recent?.likely) return; setText(formatSetlistText(recent.likely.sets)); setSource(recent.artistUrl); setError(''); };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,7 +117,8 @@ export function SetlistModal({ event, artistName, onClose, onSave, busy }: {
         ? <button type="button" className="ghost-button" onClick={() => void search()} disabled={searching}><Search size={14}/> {searching ? t('Looking…') : had || found ? t('Look up again') : t('Find on setlist.fm')}</button>
         : <p className="muted-note">{t('Add the date of the show to look its setlist up.')}</p>}
       {lookupError && <p className="form-error" role="alert">{lookupError}</p>}
-      {found && found.length === 0 && <p className="muted-note">{t('No setlist found for that night yet. You can type it in below.')}</p>}
+      {found && found.length === 0 && recent === null && !searching && <p className="muted-note">{t('No setlist found for that night yet. You can type it in below.')}</p>}
+      {recent && <RecentBlock recent={recent} upcoming={upcoming} onPick={pick} onPickLikely={pickLikely}/>}
       {found && found.length > 0 && <>
         <div className="form-label">{t('FOUND ON SETLIST.FM')}</div>
         <ul className="setlist-found">{found.map(c => <li key={c.id}>

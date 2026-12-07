@@ -21,7 +21,26 @@ export interface SetlistCandidate {
   venue: string | null;
   city: string | null;
   country: string | null;
+  /** The tour the night belonged to, when setlist.fm knows it. */
+  tour?: string | null;
   sets: SetlistSet[];
+}
+
+/** What the band has been playing lately, and the list worked out from it. */
+export interface LikelySetlist {
+  sets: SetlistSet[];
+  /** How many recent shows it was worked out from. */
+  basedOn: number;
+  from: string | null;
+  to: string | null;
+}
+
+export interface RecentSetlists {
+  /** The band's page on setlist.fm, credited as the source of the likely list. */
+  artistUrl: string | null;
+  tour: string | null;
+  recent: SetlistCandidate[];
+  likely: LikelySetlist | null;
 }
 
 export const MAX_SETS = 12;
@@ -150,8 +169,105 @@ export function parseSetlistFm(json: unknown): SetlistCandidate[] {
       venue: text(venue.name),
       city: text(city.name),
       country: text(obj(city.country).name),
+      tour: text(obj(s.tour).name),
       sets: plan.value,
     });
   }
   return out;
+}
+
+/* ---------- the band's recent shows, and a likely setlist ---------- */
+
+const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const plain = (v: string) => v.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+export function artistSearchUrl(base: string, artist: string): string | null {
+  const name = artist.trim();
+  if (!name) return null;
+  return `${base}/1.0/search/artists?${new URLSearchParams({ artistName: name, sort: 'relevance', p: '1' })}`;
+}
+
+/** Their search is loose ("Acid Bath" also finds "Acid Bathroom"), so only an exact name counts. */
+export function pickSetlistArtist(json: unknown, wanted: string): { mbid: string; name: string; url: string | null } | null {
+  const want = plain(wanted);
+  if (!want) return null;
+  for (const raw of list(obj(json).artist)) {
+    const a = obj(raw);
+    const mbid = text(a.mbid);
+    const name = text(a.name);
+    if (mbid && MBID.test(mbid) && name && plain(name) === want) return { mbid, name, url: text(a.url) };
+  }
+  return null;
+}
+
+export function artistSetlistsUrl(base: string, mbid: string, page = 1): string | null {
+  if (!MBID.test(mbid)) return null;
+  return `${base}/1.0/artist/${mbid}/setlists?p=${Math.max(1, Math.floor(page))}`;
+}
+
+/** Fewer shows than this say nothing about what a night will be like. */
+export const MIN_FOR_LIKELY = 3;
+
+const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
+
+/**
+ * The band's latest nights that already have a setlist, newest first. If most of them belong to one
+ * tour, only that tour counts; with too few from it, the last year of shows stands in.
+ */
+export function recentShows(found: SetlistCandidate[], today: string, max = 10): { tour: string | null; shows: SetlistCandidate[] } {
+  // The same night can turn up on two pages when setlists are added while we read them.
+  const unique = [...new Map(found.map(c => [c.id || `${c.date}|${c.venue}`, c])).values()];
+  const played = unique
+    .filter(c => c.date && c.date <= today && c.sets.length > 0)
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  if (!played.length) return { tour: null, shows: [] };
+  const newest = played[0];
+  if (newest.tour) {
+    const sameTour = played.filter(c => c.tour === newest.tour);
+    if (sameTour.length >= MIN_FOR_LIKELY) return { tour: newest.tour, shows: sameTour.slice(0, max) };
+  }
+  const lately = played.filter(c => daysBetween(c.date as string, newest.date as string) <= 365);
+  return { tour: null, shows: lately.slice(0, max) };
+}
+
+
+/**
+ * A guess at the night: the songs played at most of the recent shows, in the order they usually come.
+ * Needs a few shows to mean anything. Encore songs stay in an encore.
+ */
+export function predictSetlist(shows: SetlistCandidate[]): LikelySetlist | null {
+  const n = shows.length;
+  if (n < MIN_FOR_LIKELY) return null;
+  interface Tally { name: string; shows: number; main: number; encore: number; pos: Record<'main' | 'encore', number>; }
+  const tally = new Map<string, Tally>();
+  for (const show of shows) {
+    const seen = new Set<string>();
+    for (const group of ['main', 'encore'] as const) {
+      const songs = show.sets.filter(s => (/^encore/i.test(s.name ?? '') ? 'encore' : 'main') === group).flatMap(s => s.songs);
+      songs.forEach((song, i) => {
+        const key = plain(song.replace(/\s*\([^)]*cover\)\s*$/i, ''));
+        if (!key) return;
+        let t = tally.get(key);
+        if (!t) { t = { name: song, shows: 0, main: 0, encore: 0, pos: { main: 0, encore: 0 } }; tally.set(key, t); }
+        if (!seen.has(key)) { t.shows++; seen.add(key); }
+        t[group]++;
+        t.pos[group] += songs.length > 1 ? i / (songs.length - 1) : 0;
+      });
+    }
+  }
+  const need = Math.ceil(n / 2);
+  const picked = [...tally.values()].filter(t => t.shows >= need);
+  const order = (group: 'main' | 'encore') => picked
+    .filter(t => (t.encore > t.main ? 'encore' : 'main') === group)
+    .sort((a, b) => a.pos[group] / a[group] - b.pos[group] / b[group] || b.shows - a.shows || a.name.localeCompare(b.name))
+    .map(t => t.name);
+  const sets: SetlistSet[] = [];
+  const main = order('main');
+  const encore = order('encore');
+  if (main.length) sets.push({ name: null, songs: main });
+  if (encore.length) sets.push({ name: 'Encore', songs: encore });
+  const plan = planSetlist(sets);
+  if (!plan.ok || !plan.value) return null;
+  const dates = shows.map(s => s.date).filter((d): d is string => !!d).sort();
+  return { sets: plan.value, basedOn: n, from: dates[0] ?? null, to: dates[dates.length - 1] ?? null };
 }

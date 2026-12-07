@@ -10,7 +10,7 @@ import type { PreparedImage } from './images';
 import { findDuplicate, mbFetch, musicLookup, planAlbum, planBulkAlbums } from './music';
 import type { MbAlbum, MbArtist, MusicQuery } from './music';
 import { planSetlist } from './setlist';
-import type { SetlistCandidate } from './setlist';
+import type { RecentSetlists, SetlistCandidate } from './setlist';
 import type { ShareInfo } from './share';
 
 const KEY='livewire-demo-v1';
@@ -257,6 +257,14 @@ export const api={
   try{ return (await request<{setlists:SetlistCandidate[]}>(`/api/setlist?${new URLSearchParams({artist,date})}`)).setlists; }
   catch(err){
     // Demo mode has no server behind it, so the lookup cannot work there.
+    if(local()) throw new Error(t('Setlist lookup only works in the deployed app.'));
+    throw err;
+  }
+ },
+ /** The band's latest shows on setlist.fm and the list worked out from them. For a night that has no setlist yet. */
+ async findRecentSetlists(artist:string):Promise<RecentSetlists>{
+  try{ return await request<RecentSetlists>(`/api/setlist/recent?${new URLSearchParams({artist})}`); }
+  catch(err){
     if(local()) throw new Error(t('Setlist lookup only works in the deployed app.'));
     throw err;
   }

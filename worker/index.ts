@@ -9,8 +9,8 @@ import { isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigration, planNig
 import type { NightPlan, ShowType } from '../src/nights';
 import type { Album, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
 import { MB_USER_AGENT, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
-import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl } from '../src/setlist';
-import type { SetlistCandidate } from '../src/setlist';
+import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist } from '../src/setlist';
+import type { RecentSetlists, SetlistCandidate } from '../src/setlist';
 import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, shareExpiry, shareLang, isShareExpired } from '../src/share';
 import type { ShareInfo } from '../src/share';
 import { ROLE_ORDER } from '../src/nights';
@@ -555,6 +555,50 @@ export default {
     const want=normName(artistName);
     found.sort((x,y)=>Number(normName(y.artist)===want)-Number(normName(x.artist)===want));
     const body=JSON.stringify({setlists:found.slice(0,10)});
+    if(cache) await cache.put(cacheKey,new Response(body,{headers:{'content-type':'application/json','cache-control':'public, max-age=600'}}));
+    return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+   }
+
+   /* ---------- the band's recent shows + a likely setlist (setlist.fm) ---------- */
+   if(url.pathname==='/api/setlist/recent'&&request.method==='GET'){
+    const artistName=(url.searchParams.get('artist')??'').trim();
+    const base=(env.SETLIST_API_BASE||SETLIST_API).replace(/\/+$/,'');
+    const searchUrl=artistSearchUrl(base,artistName);
+    if(!searchUrl) return json({error:'A band is needed to look up its recent shows.'},400);
+    if(!env.SETLIST_API_KEY) return json({error:'Setlist lookup is not set up yet.'},503);
+    // Same rule as above: setlist.fm data is only kept for a few minutes.
+    const cache=(globalThis as unknown as {caches?:{default:Cache}}).caches?.default;
+    const cacheKey=new Request(`https://livewire.cache/setlist-recent?${new URLSearchParams({a:normName(artistName),d:new Date().toISOString().slice(0,10)})}`);
+    const hit=cache?await cache.match(cacheKey):undefined;
+    if(hit) return new Response(hit.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
+    const headers={accept:'application/json','x-api-key':env.SETLIST_API_KEY,'accept-language':'en'};
+    const ask=async(u:string)=>{
+     const r=await fetch(u,{headers});
+     if(r.status===429) throw new Response(JSON.stringify({error:'Setlist.fm is busy. Try again in a moment.'}),{status:429,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
+     if(r.status===404) return null;
+     if(!r.ok) throw new Response(JSON.stringify({error:'Setlist lookup is not available right now.'}),{status:502,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
+     return r.json();
+    };
+    let result:RecentSetlists={artistUrl:null,tour:null,recent:[],likely:null};
+    try{
+     const artist=pickSetlistArtist(await ask(searchUrl),artistName);
+     if(artist){
+      const today=new Date().toISOString().slice(0,10);
+      let found:SetlistCandidate[]=[];
+      let picked=recentShows([],today);
+      // Upcoming dates are listed too (empty), so a second page is sometimes needed to reach the shows already played.
+      for(let page=1;page<=2;page++){
+       const u=artistSetlistsUrl(base,artist.mbid,page) as string;
+       const page_=await ask(u);
+       if(!page_) break;
+       found=found.concat(parseSetlistFm(page_));
+       picked=recentShows(found,today);
+       if(picked.shows.length>=5) break;
+      }
+      result={artistUrl:artist.url,tour:picked.tour,recent:picked.shows.slice(0,5),likely:predictSetlist(picked.shows)};
+     }
+    }catch(err){ if(err instanceof Response) return err; throw err; }
+    const body=JSON.stringify(result);
     if(cache) await cache.put(cacheKey,new Response(body,{headers:{'content-type':'application/json','cache-control':'public, max-age=600'}}));
     return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
    }
