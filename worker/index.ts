@@ -9,8 +9,13 @@ import { isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigration, planNig
 import type { NightPlan, ShowType } from '../src/nights';
 import type { Album, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
 import { MB_USER_AGENT, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
+import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl } from '../src/setlist';
+import type { SetlistCandidate } from '../src/setlist';
+import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, shareExpiry, shareLang, isShareExpired } from '../src/share';
+import type { ShareInfo } from '../src/share';
+import { ROLE_ORDER } from '../src/nights';
 
-interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; }
+interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
 function contentDisposition(filename:string):string{
   const clean=filename.replace(/[\r\n"\\]/g,'');
@@ -101,7 +106,7 @@ const parseLineup=(v:unknown):string[]|null=>{
   if(typeof v!=='string') return null;
   try{ const arr=JSON.parse(v); return Array.isArray(arr)?arr.map(String):null; }catch{ return null; }
 };
-const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null});
+const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null,setlist:parseSetlistColumn(e.setlist)});
 
 async function getArtist(db:D1Database,artistId:string){
   return db.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists WHERE id=?').bind(artistId).first<{id:string;name:string;genre:string;status:ArtistStatus;priority:number;notes:string|null;status_source:'manual'|'derived'}>();
@@ -125,14 +130,14 @@ async function syncStatuses(db:D1Database,before:Snapshot){
   }
 }
 type Row=Record<string,unknown>;
-const rowToEvent=(r:Row):ConcertEvent=>({...r,lineup:parseLineup(r.lineup)}) as unknown as ConcertEvent;
+const rowToEvent=(r:Row):ConcertEvent=>({...r,lineup:parseLineup(r.lineup),setlist:parseSetlistColumn(r.setlist)}) as unknown as ConcertEvent;
 const isShowType=(v:unknown):v is ShowType=>v==='support'||v==='cobill'||v==='festival';
 const genreMap=(v:unknown):Record<string,string>=>{
   const out:Record<string,string>={};
   if(v&&typeof v==='object'&&!Array.isArray(v)) for(const [k,g] of Object.entries(v as Row)) out[k]=String(g??'');
   return out;
 };
-const EVENT_COLS=['artist_id','event_name','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','night_id','role'];
+const EVENT_COLS=['artist_id','event_name','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role'];
 
 /** Everything the night planner needs: bands, shows, and which shows hold memories or files. */
 async function loadArchive(db:D1Database){
@@ -214,9 +219,62 @@ const dupAlbum=async(db:D1Database,artist:string,title:string,ignoreId?:string)=
   return (rows.results??[]).find(r=>r.id!==ignoreId&&normName(r.artist)===normName(artist)&&normName(r.title)===normName(title));
 };
 
+/* ---------- share links (public: the only part of the app that skips the login) ---------- */
+
+const SHARE_HEADERS={'cache-control':'no-store','x-robots-tag':'noindex, nofollow','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
+const SHARE_PAGE_CSP="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+type ShareRow={token:string;event_id:string;expires_at:string;file_ids:string;show_link:number};
+const shareFileIds=(raw:string):string[]=>{try{const v=JSON.parse(raw);return Array.isArray(v)?v.map(String).slice(0,20):[];}catch{return [];}};
+const toShareInfo=(r:ShareRow):ShareInfo=>({token:r.token,expires_at:r.expires_at,file_ids:shareFileIds(r.file_ids),show_link:!!r.show_link});
+
+async function handleShare(request:Request,env:Env,token:string,fileId?:string):Promise<Response>{
+  const lang=shareLang(request.headers.get('accept-language'));
+  const unavailable=()=>new Response(renderUnavailablePage(lang),{status:404,headers:{...SHARE_HEADERS,'content-type':'text/html; charset=utf-8','content-security-policy':SHARE_PAGE_CSP}});
+  if(request.method!=='GET'&&request.method!=='HEAD') return new Response('Method not allowed',{status:405,headers:{...SHARE_HEADERS,allow:'GET, HEAD'}});
+  if(!isShareToken(token)) return unavailable();
+  let share:ShareRow|null=null;
+  try{ share=await env.DB.prepare('SELECT token,event_id,expires_at,file_ids,show_link FROM shares WHERE token=?').bind(token).first<ShareRow>(); }
+  catch(err){ console.warn('[share] unavailable:',err instanceof Error?err.message:err); return unavailable(); }
+  if(!share) return unavailable();
+  if(isShareExpired(share.expires_at)){ await env.DB.prepare('DELETE FROM shares WHERE token=?').bind(token).run().catch(()=>undefined); return unavailable(); }
+  const allowedIds=shareFileIds(share.file_ids);
+  const fileRows=async()=>{
+    if(!allowedIds.length) return [] as {id:string;key:string;filename:string;content_type:string;size:number}[];
+    const r=await env.DB.prepare(`SELECT id,key,filename,content_type,size FROM attachments WHERE event_id=? AND COALESCE(kind,'file')<>'poster' AND id IN (${allowedIds.map(()=>'?').join(',')}) ORDER BY created_at`).bind(share.event_id,...allowedIds).all<{id:string;key:string;filename:string;content_type:string;size:number}>();
+    return r.results??[];
+  };
+  if(fileId!==undefined){
+    if(!allowedIds.includes(fileId)) return unavailable();
+    const row=(await fileRows()).find(f=>f.id===fileId);
+    if(!row) return unavailable();
+    const obj=await env.MEDIA.get(row.key);
+    if(!obj) return unavailable();
+    const headers:Record<string,string>={...SHARE_HEADERS,'content-type':row.content_type,'content-disposition':contentDisposition(row.filename)};
+    if(row.content_type!=='application/pdf') headers['content-security-policy']="default-src 'none'; sandbox";
+    return new Response(request.method==='HEAD'?null:obj.body,{headers});
+  }
+  const ev=await env.DB.prepare('SELECT e.night_id,e.event_name,e.event_date,e.venue,e.city,e.state,e.country,e.ticket_url,a.name AS artist FROM events e JOIN artists a ON a.id=e.artist_id WHERE e.id=?').bind(share.event_id).first<{night_id:string|null;event_name:string|null;event_date:string|null;venue:string|null;city:string|null;state:string|null;country:string|null;ticket_url:string|null;artist:string}>();
+  if(!ev) return unavailable();
+  let bill:string[]=[];
+  if(ev.night_id){
+    const mates=await env.DB.prepare('SELECT a.name AS name,e.role AS role FROM events e JOIN artists a ON a.id=e.artist_id WHERE e.night_id=? AND e.id<>?').bind(ev.night_id,share.event_id).all<{name:string;role:string|null}>();
+    bill=(mates.results??[]).sort((x,y)=>(ROLE_ORDER[x.role as keyof typeof ROLE_ORDER]??9)-(ROLE_ORDER[y.role as keyof typeof ROLE_ORDER]??9)||x.name.localeCompare(y.name)).map(m=>m.name);
+  }
+  const html=renderSharePage({
+    token,artist:ev.artist,eventName:ev.event_name,date:ev.event_date,venue:ev.venue,
+    place:[ev.city,ev.state,ev.country].filter(Boolean).join(', ')||null,bill,
+    ticketUrl:share.show_link?ev.ticket_url:null,
+    files:(await fileRows()).map(f=>({id:f.id,filename:f.filename,contentType:f.content_type,size:f.size})),
+    expiresAt:share.expires_at,
+  },lang);
+  return new Response(request.method==='HEAD'?null:html,{headers:{...SHARE_HEADERS,'content-type':'text/html; charset=utf-8','content-security-policy':SHARE_PAGE_CSP}});
+}
+
 export default {
  async fetch(request:Request,env:Env):Promise<Response>{
   const url=new URL(request.url);
+  const sharePath=url.pathname.match(/^\/s\/([^/]+)(?:\/file\/([^/]+))?\/?$/);
+  if(sharePath) return handleShare(request,env,sharePath[1],sharePath[2]);
   if(!url.pathname.startsWith('/api/')) return new Response('Not found',{status:404});
   if(request.method==='OPTIONS') return new Response(null,{status:204,headers:{'access-control-allow-origin':url.origin,'access-control-allow-methods':'GET,POST,PATCH,DELETE,OPTIONS','access-control-allow-headers':'content-type'}});
   if(!await authenticate(request,env)) return json({error:'Unauthorized. Sign in through the private application gateway.'},401);
@@ -326,7 +384,7 @@ export default {
     if(!existing) return json({error:'Concert not found.'},404);
     const before=await snapshot(env.DB);
     const b=await request.json() as Record<string,unknown>;
-    const allowed=['event_name','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url'];
+    const allowed=['event_name','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist'];
     const fields:Record<string,unknown>={};
     for(const k of allowed){
       if(!(k in b)) continue;
@@ -336,6 +394,7 @@ export default {
       else if(k==='ticket_price'){const n=numOrNull(value);if(value!==null&&value!==''&&n===null)return json({error:'Ticket price must be a valid number.'},400);if(n!==null&&n<0)return json({error:'Ticket price cannot be negative.'},400);value=n;}
       else if(k==='rating'){value=clampRating(value);}
       else if(k==='ticket_url'||k==='setlist_url'){value=strOrNull(value);if(value&&!isUrl(value as string))return json({error:'URL must start with http:// or https://.'},400);}
+      else if(k==='setlist'){const p=planSetlist(value);if(!p.ok)return json({error:p.error},400);value=p.value?JSON.stringify(p.value):null;}
       else value=strOrNull(value);
       fields[k]=value;
     }
@@ -474,6 +533,62 @@ export default {
       return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, max-age=3600','x-content-type-options':'nosniff'}});
     }catch(err){return json({error:err instanceof Error?err.message:'Music lookup is not available right now.'},502);}
    }
+   /* ---------- setlist lookup (setlist.fm) ---------- */
+   if(url.pathname==='/api/setlist'&&request.method==='GET'){
+    const artistName=(url.searchParams.get('artist')??'').trim();
+    const api=setlistSearchUrl((env.SETLIST_API_BASE||SETLIST_API).replace(/\/+$/,''),artistName,(url.searchParams.get('date')??'').trim());
+    if(!api) return json({error:'Both a band and a date are needed to look up a setlist.'},400);
+    if(!env.SETLIST_API_KEY) return json({error:'Setlist lookup is not set up yet.'},503);
+    // setlist.fm only allows keeping its data for short periods, so answers are cached for ten minutes at most.
+    const cache=(globalThis as unknown as {caches?:{default:Cache}}).caches?.default;
+    const cacheKey=new Request(`https://livewire.cache/setlist?${new URLSearchParams({a:normName(artistName),d:url.searchParams.get('date')??''})}`);
+    const hit=cache?await cache.match(cacheKey):undefined;
+    if(hit) return new Response(hit.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
+    let found:SetlistCandidate[]=[];
+    const res=await fetch(api,{headers:{accept:'application/json','x-api-key':env.SETLIST_API_KEY,'accept-language':'en'}});
+    if(res.status===429) return json({error:'Setlist.fm is busy. Try again in a moment.'},429);
+    if(res.status!==404){
+      if(!res.ok) return json({error:'Setlist lookup is not available right now.'},502);
+      found=parseSetlistFm(await res.json());
+    }
+    // Exact band-name matches first: the search is by name and can be loose.
+    const want=normName(artistName);
+    found.sort((x,y)=>Number(normName(y.artist)===want)-Number(normName(x.artist)===want));
+    const body=JSON.stringify({setlists:found.slice(0,10)});
+    if(cache) await cache.put(cacheKey,new Response(body,{headers:{'content-type':'application/json','cache-control':'public, max-age=600'}}));
+    return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+   }
+
+   /* ---------- share link for one show ---------- */
+   const shareOwner=url.pathname.match(/^\/api\/events\/([^/]+)\/share$/);
+   if(shareOwner){
+    const ev=await env.DB.prepare('SELECT id,event_date FROM events WHERE id=?').bind(shareOwner[1]).first<{id:string;event_date:string|null}>();
+    if(!ev) return json({error:'Concert not found.'},404);
+    if(request.method==='GET'){
+     const row=await env.DB.prepare('SELECT token,event_id,expires_at,file_ids,show_link FROM shares WHERE event_id=? AND expires_at>? ORDER BY created_at DESC LIMIT 1').bind(ev.id,new Date().toISOString()).first<ShareRow>();
+     return json({share:row?toShareInfo(row):null});
+    }
+    if(request.method==='POST'){
+     const b=await request.json().catch(()=>({})) as {file_ids?:unknown;show_link?:unknown};
+     const wanted=Array.isArray(b.file_ids)?[...new Set(b.file_ids.map(String))]:[];
+     if(wanted.length>20) return json({error:'Pick files that belong to this show.'},400);
+     if(wanted.length){
+      const ok=await env.DB.prepare(`SELECT id FROM attachments WHERE event_id=? AND COALESCE(kind,'file')<>'poster' AND id IN (${wanted.map(()=>'?').join(',')})`).bind(ev.id,...wanted).all<{id:string}>();
+      if((ok.results??[]).length!==wanted.length) return json({error:'Pick files that belong to this show.'},400);
+     }
+     const share:ShareInfo={token:makeShareToken(),expires_at:shareExpiry(ev.event_date),file_ids:wanted,show_link:b.show_link!==false};
+     await env.DB.batch([
+      env.DB.prepare('DELETE FROM shares WHERE expires_at<=? OR event_id=?').bind(new Date().toISOString(),ev.id),
+      env.DB.prepare('INSERT INTO shares(token,event_id,expires_at,file_ids,show_link) VALUES(?,?,?,?,?)').bind(share.token,ev.id,share.expires_at,JSON.stringify(share.file_ids),share.show_link?1:0),
+     ]);
+     return json({share},201);
+    }
+    if(request.method==='DELETE'){
+     await env.DB.prepare('DELETE FROM shares WHERE event_id=?').bind(ev.id).run();
+     return json({ok:true});
+    }
+   }
+
    if(url.pathname==='/api/albums'&&request.method==='POST'){
     const plan=planAlbum(await request.json() as Record<string,unknown>);
     if(!plan.ok) return json({error:plan.error},400);
@@ -570,8 +685,9 @@ export default {
       const ticketUrl=strOrNull(e.ticket_url),setlistUrl=strOrNull(e.setlist_url);
       if((ticketUrl&&!isUrl(ticketUrl))||(setlistUrl&&!isUrl(setlistUrl))){skipped++;continue;}
       const ticketStatus=isTicketStatus(e.ticket_status)?e.ticket_status:'none';
-      await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup,night_id,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null).run();
+      const importedSetlist=parseSetlistColumn(e.setlist);
+      await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null).run();
       eventMap.set(sourceEventId,sourceEventId);
       importedEvents++;
     }
