@@ -16,18 +16,20 @@ const cardStyle: CSSProperties = {
   bottom: 'calc(env(safe-area-inset-bottom, 0px) + 82px)',
   width: 'min(340px, calc(100vw - 32px))',
   padding: 15,
-  border: '1px solid #5a554a',
-  background: '#1b1b18',
-  color: '#eee9dc',
-  boxShadow: '0 12px 36px #000b',
+  border: '1px solid var(--edge)',
+  borderRadius: 'var(--r-menu)',
+  background: 'var(--panel-raised)',
+  color: 'var(--bone)',
+  boxShadow: '0 12px 36px var(--shadow-c)',
   fontFamily: "'Space Grotesk', sans-serif",
 };
 const buttonStyle: React.CSSProperties = {
   minHeight: 40,
   padding: '0 14px',
-  border: '1px solid #e43b2f',
-  background: '#e43b2f',
-  color: '#fff4e8',
+  border: '1px solid var(--accent)',
+  borderRadius: 'var(--r-btn)',
+  background: 'var(--accent)',
+  color: 'var(--on-accent)',
   font: '700 10px "IBM Plex Mono", monospace',
   letterSpacing: '.06em',
   textTransform: 'uppercase',
@@ -96,24 +98,24 @@ export default function InstallPrompt() {
   return (
     <aside style={cardStyle} aria-label={t('Install LIVEWIRE')}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-        <img src="/icon-512.svg" alt="" width="38" height="38" style={{ flex: '0 0 auto', background: '#11110f' }} />
+        <img src="/icon-512.svg" alt="" width="38" height="38" style={{ flex: '0 0 auto', borderRadius: 9 }} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ color: '#e43b2f', font: '700 9px "IBM Plex Mono", monospace', letterSpacing: '.1em' }}>{t('TAKE IT OFF THE BROWSER')}</div>
+          <div style={{ color: 'var(--accent-text)', font: '700 9px "IBM Plex Mono", monospace', letterSpacing: '.1em' }}>{t('TAKE IT OFF THE BROWSER')}</div>
           <div style={{ marginTop: 3, fontSize: 14, fontWeight: 700 }}>{t('Install LIVEWIRE')}</div>
         </div>
         <div style={{ display: 'flex', gap: 4, flex: '0 0 auto' }}>
-          <button type="button" onClick={() => setShowHelp(value => !value)} aria-label={t('Installation help')} style={{ border: 0, background: 'transparent', color: '#aaa498', fontSize: 18, cursor: 'pointer' }}>⋯</button>
-          <button type="button" onClick={dismiss} aria-label={t('Dismiss installation prompt')} title={t("Don't show this again")} style={{ border: 0, background: 'transparent', color: '#aaa498', cursor: 'pointer', padding: 4 }}><X size={16}/></button>
+          <button type="button" onClick={() => setShowHelp(value => !value)} aria-label={t('Installation help')} style={{ border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 18, cursor: 'pointer' }}>⋯</button>
+          <button type="button" onClick={dismiss} aria-label={t('Dismiss installation prompt')} title={t("Don't show this again")} style={{ border: 0, background: 'transparent', color: 'var(--muted)', cursor: 'pointer', padding: 4 }}><X size={16}/></button>
         </div>
       </div>
       <button type="button" onClick={() => void install()} disabled={busy} style={{ ...buttonStyle, width: '100%', marginTop: 12, opacity: busy ? .6 : 1 }}>
         {busy ? t('OPENING INSTALL…') : promptEvent ? t('INSTALL APP') : isFirefox ? t('FIREFOX INSTALL STEPS') : t('HOW TO INSTALL')}
       </button>
       {showHelp && (
-        <p style={{ margin: '11px 0 0', color: '#c5beb0', fontSize: 11, lineHeight: 1.55 }}>
+        <p style={{ margin: '11px 0 0', color: 'var(--bone-dim)', fontSize: 11, lineHeight: 1.55 }}>
           {isFirefox
-            ? rich('Open the ⋮ menu and choose **Install**.', undefined, x => <strong style={{ color: '#eee9dc' }}>{x}</strong>)
-            : rich('Open the ⋮ menu and choose **Install app**.', undefined, x => <strong style={{ color: '#eee9dc' }}>{x}</strong>)}
+            ? rich('Open the ⋮ menu and choose **Install**.', undefined, x => <strong style={{ color: 'var(--bone)' }}>{x}</strong>)
+            : rich('Open the ⋮ menu and choose **Install app**.', undefined, x => <strong style={{ color: 'var(--bone)' }}>{x}</strong>)}
         </p>
       )}
     </aside>

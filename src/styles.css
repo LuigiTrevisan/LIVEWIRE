@@ -48,7 +48,7 @@
   --attended: var(--bone);
   --hero-bg: var(--accent);
   --hero-a: #ffffff;
-  --hero-b: #ffc4d0;
+  --hero-b: #ffffff;
   --danger: #d9482b;
   --on-danger: #ffffff;
   --shadow-c: #000;
@@ -78,7 +78,7 @@
   --bone: #f4f4ee; --bone-dim: #c9c9c0; --muted: #999990; --rule: #262624; --edge: #40403c;
   --accent: #d4ff3a; --accent-dark: #5c7500; --accent-text: #d4ff3a; --second: #ff4fa3; --cool: #7fe9ff;
   --on-accent: #0d0d0a; --halftone: #9ec21c; --paper: #f1f1e6; --ink: #0d0d0a; --dashed: #8b8b72;
-  --hero-a: #0d0d0a; --hero-b: #2f3d00; --danger: #ff4d4d; --on-danger: #1a0505;
+  --hero-a: #0d0d0a; --hero-b: #0d0d0a; --danger: #ff4d4d; --on-danger: #1a0505;
 }
 
 :root[data-theme='daylight'] {
