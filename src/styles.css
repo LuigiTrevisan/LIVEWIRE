@@ -274,7 +274,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 
 /* ------------------------------------------------------------------ the wall */
 .hero-slab { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); margin-bottom: 30px; }
-.hero-slab h1 { margin: 0; padding: 22px 28px; font: 900 clamp(84px, 11vw, 130px)/.72 var(--display); letter-spacing: .015em; color: var(--hero-a); background: var(--hero-bg); }
+.hero-slab h1 { margin: 0; padding: 22px 28px 44px; font: 900 clamp(84px, 11vw, 130px)/.72 var(--display); letter-spacing: .015em; color: var(--hero-a); background: var(--hero-bg); }
 .hero-slab h1 em { color: var(--hero-b); font-style: normal; }
 .hero-slab h1 { position: relative; isolation: isolate; overflow: hidden; 
   clip-path: polygon(0 0, 100% 0, 100% 92%, 96% 97%, 91% 92%, 85% 98%, 79% 93%, 72% 98%, 65% 92%, 58% 97%, 50% 92%, 43% 98%, 35% 93%, 27% 98%, 20% 92%, 13% 97%, 6% 93%, 0 97%); }
@@ -323,7 +323,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 }
 .tix small { font-family: var(--mono); font-size: var(--t-label); text-transform: uppercase; letter-spacing: .06em; }
 .tix-main { display: flex; flex-direction: column; min-width: 0; padding: 16px 14px 15px 18px; }
-.tix-date { color: var(--paper-mute); }
+.tix-date { color: var(--paper-mute); letter-spacing: .08em; }
 .bill { display: block; margin-top: 10px; }
 .bill .one { display: block; font: 900 clamp(38px, 11vw, 50px)/.86 var(--display); text-transform: uppercase; overflow-wrap: anywhere; hyphens: auto; }
 .bill .co { display: block; font: 800 clamp(28px, 8vw, 33px)/.95 var(--display); text-transform: uppercase; overflow-wrap: anywhere; }
@@ -335,8 +335,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .tix-stub { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 8px 12px; border-left: 2px dashed var(--dashed); text-align: center; }
 .tix-when { display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .tix-when .m, .tix-when .w { font: 500 var(--t-label)/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--paper-mute); }
-.tix-when .d { margin: 2px 0 0; font: 800 44px/.85 var(--display); }
-.tix-when .d.word { font-size: 22px; line-height: 1; letter-spacing: .02em; text-transform: uppercase; }
+.tix-when .d { margin: 7px 0 6px; font: 800 44px/1 var(--display); }
+.tix-when .d.word { margin: 10px 0 0; font-size: 22px; line-height: 1; letter-spacing: .02em; text-transform: uppercase; }
 .tix-stub .bar { width: 100%; height: 30px; }
 .tix-stub .bar rect { fill: var(--ink); }
 .tix.soon .tix-stub { background: var(--accent); border-left-color: var(--paper-line); color: var(--on-accent); }
@@ -489,7 +489,7 @@ button.attachment-name { padding: 0; border: 0; background: none; font: inherit;
   .primary-button { padding: 0 14px; }
 
   .hero-slab { grid-template-columns: 1fr; margin-bottom: 22px; }
-  .hero-slab h1 { padding: 16px 18px 26px; font-size: 80px; }
+  .hero-slab h1 { padding: 16px 18px 38px; font-size: 80px; }
   .hero-stats { grid-template-columns: repeat(3, 1fr); border: 0; border-top: 1px solid var(--rule); }
   .hero-stats button { flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border-bottom: 0; border-right: 1px solid var(--rule); }
   .hero-stats button:last-child { border-right: 0; }

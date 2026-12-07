@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { t, tn } from './i18n';
-import { dateParts, daysBetween, fmtDate, weekdayShort } from './format';
+import { dateParts, daysBetween, weekdayShort } from './format';
 
 function bars(seed: string): { x: number; w: number }[] {
   let h = 7;
@@ -38,7 +38,7 @@ export function Ticket({ id, date, now, top, withNames, venue, hot, hint, onOpen
   return <div className="tixw">
     <button type="button" className={`tix${counting ? ' soon' : ''}`} onClick={onOpen}>
       <span className="tix-main">
-        <small className="tix-date">{date ? `${weekdayShort(date)} · ${fmtDate(date)}` : t('Date to confirm')}</small>
+        <small className="tix-date">{parts ? `${weekdayShort(date!)} · ${parts.day} ${parts.month} ${parts.year}` : t('Date to confirm')}</small>
         <span className="bill">
           {top.length > 1
             ? top.map(n => <span key={n} className="co">{n}</span>)
