@@ -15,9 +15,7 @@ import type { Attachment, ConcertEvent } from './types';
 export function ShareModal({ event, artistName, files, posters, onClose }: {
   event: ConcertEvent;
   artistName: string;
-  /** The show's files (posters excluded) that can go on the page. */
   files: Attachment[];
-  /** The show's posters, and those of the other bands that night: they can go at the top of the page. */
   posters: Attachment[];
   onClose: () => void;
 }) {

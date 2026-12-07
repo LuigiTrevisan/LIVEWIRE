@@ -124,7 +124,6 @@ export function ActionMenu({ items, label }:{ items:ActionMenuItem[]; label:stri
 
 export function Combobox({ value, onChange, options, placeholder, allowFree, id, required, onCreate, createLabel }:{
   value:string; onChange:(v:string)=>void; options:string[]; placeholder?:string; allowFree?:boolean; id?:string; required?:boolean;
-  /** When set, typing a name that isn't in `options` offers to create it. */
   onCreate?:(name:string)=>void; createLabel?:string;
 }){
   const [open,setOpen]=useState(false);
@@ -188,7 +187,7 @@ export function Combobox({ value, onChange, options, placeholder, allowFree, id,
       {creatable&&<button id={`${listId}-${filtered.length}`} type="button" role="option" aria-selected={false} className={`combobox-create${active===filtered.length?' active':''}`} onMouseEnter={()=>setActive(filtered.length)} onClick={()=>create(creatable)}>
         <Plus size={14}/>{createLabel??t('Add')} <b>“{creatable}”</b>
       </button>}
-      {count===0&&<div className="combobox-empty">{allowFree?t('Keep typing to use a new value.'):t('No match.')}</div>}
+      {count===0&&!allowFree&&<div className="combobox-empty">{t('No match.')}</div>}
     </div>}
   </div>;
 }
@@ -197,7 +196,6 @@ export function Combobox({ value, onChange, options, placeholder, allowFree, id,
 
 export function ChipInput({ values, onChange, suggestions, placeholder, label, isNew, id }:{
   id?:string; values:string[]; onChange:(v:string[])=>void; suggestions?:string[]; placeholder?:string; label:string;
-  /** Marks names that aren't tracked yet; they'll be added to The Bands on save. */
   isNew?:(name:string)=>boolean;
 }){
   const [draft,setDraft]=useState('');

@@ -37,7 +37,6 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   onEdit: (a: Album) => void;
   onDelete: (a: Album) => void;
   onMove: (a: Album, to: AlbumStatus) => void;
-  /** Also put an album you own, or plan to buy, on the to-hear queue (the entry stays where it is). */
   onQueue: (a: Album) => void;
   onAddBand: (name: string) => void;
   onOpenBand: (a: Artist) => void;
@@ -120,7 +119,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
       </section>;
     })}
     {shown.length === 0 && (albums.length === 0
-      ? <div className="empty-state-card"><h2>{t('Your music starts here')}</h2><p>{t('Add the CDs you own, the ones you want to buy and the albums you want to hear.')}</p><button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add your first album')}</button></div>
+      ? <div className="empty-state-card"><h2>{t('No albums yet.')}</h2><button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add your first album')}</button></div>
       : <p className="empty-state">{query ? t('No albums match.') : list === 'owned' ? t('No CDs in the collection yet.') : list === 'buy' ? t('Nothing on the to-buy list.') : list === 'heard' ? t('Nothing heard yet. Use “I heard it…” on an album in the to-hear queue.') : t('Nothing in the to-hear queue.')}</p>)}
   </section>;
 }

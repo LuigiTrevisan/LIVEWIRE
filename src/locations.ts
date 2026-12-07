@@ -66,7 +66,6 @@ export const COUNTRIES: CountryOption[] = [
 
 export const DEFAULT_COUNTRY = 'Brazil';
 
-/** All 26 Brazilian states + the Federal District. */
 export const BRAZILIAN_STATES: string[] = [
   'Acre', 'Alagoas', 'Amapá', 'Amazonas', 'Bahia', 'Ceará',
   'Distrito Federal', 'Espírito Santo', 'Goiás', 'Maranhão',

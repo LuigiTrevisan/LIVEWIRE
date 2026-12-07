@@ -26,11 +26,9 @@ async function currentShell() {
   return shellName;
 }
 const hashOf = text => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0; return h.toString(36); };
-// Hashed file names look like name-AbC12xYz.js. Pages, scripts and styles mention each other by them.
 const ASSET_NAME = /["'(/]((?:[\w.]+-)+[A-Za-z0-9_-]{6,12}\.(?:js|mjs|css|woff2?))/g;
 const isAssetResponse = r => r.ok && r.status === 200 && !(r.headers.get('content-type') || '').includes('text/html');
 
-// Make sure the cache for the build that index.html belongs to is complete, and drop the older ones.
 async function syncShell(indexResponse) {
   const html = await indexResponse.clone().text();
   const core = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1]))].sort();
@@ -44,7 +42,7 @@ async function syncShell(indexResponse) {
     const u = queue.shift();
     if (seen.has(u)) continue;
     seen.add(u);
-    let res = old ? await old.match(u) : undefined;   // same name = same content: reuse what we already hold
+    let res = old ? await old.match(u) : undefined;
     if (!res) { try { res = await fetch(u); } catch { continue; } }
     if (!isAssetResponse(res)) continue;
     await next.put(u, res.clone());
@@ -72,7 +70,6 @@ self.addEventListener('activate', event => {
   })());
 });
 
-// The page: network first (so a new build shows up as soon as there is a signal), the saved copy otherwise.
 async function page(event) {
   try {
     const response = await fetch(event.request);
@@ -85,7 +82,6 @@ async function page(event) {
     throw err;
   }
 }
-// Hashed files never change at one address: the saved one wins, and a new one is kept for next time.
 async function asset(request) {
   const name = await currentShell();
   const cache = name ? await caches.open(name) : null;
@@ -100,7 +96,6 @@ async function asset(request) {
 
 const isJson = response => (response.headers.get('content-type') || '').includes('application/json');
 
-// The archive: network first, and the last good copy when there is no signal.
 async function bootstrap(request) {
   const saved = async reason => {
     const hit = await (await caches.open(DATA)).match('/api/bootstrap');
@@ -148,8 +143,6 @@ async function media(request) {
   return response;
 }
 
-// The page names the files that matter most (tickets for shows you still have to go to). Hold on to them and
-// fetch any that are missing now, while there is a signal, so they open at the venue with none.
 async function pin(urls) {
   const paths = urls.filter(u => typeof u === 'string' && /^\/api\/attachments\/[^/]+\/download$/.test(u)).slice(0, 60);
   await (await caches.open(META)).put('/pinned', new Response(JSON.stringify(paths)));
@@ -158,9 +151,9 @@ async function pin(urls) {
     if (await cache.match(path)) continue;
     try {
       const res = await fetch(path, { redirect: 'manual' });
-      if (res.type === 'opaqueredirect') return;   // signed out: nothing more to fetch
+      if (res.type === 'opaqueredirect') return;
       if (res.status === 200) await cache.put(path, res);
-    } catch { return; }   // no signal: try again next time the page sends the list
+    } catch { return; }
   }
   await trimMedia(cache);
 }
@@ -169,7 +162,6 @@ self.addEventListener('message', event => {
   if (d && d.type === 'pin' && Array.isArray(d.urls)) event.waitUntil(pin(d.urls));
 });
 
-// Album covers come from the Cover Art Archive. Keep each one after the first view: instant next time, and visible offline.
 // Only a real picture is kept (a 404 or an outage is not), and the oldest go once there are too many.
 async function covers(request) {
   const cache = await caches.open(COVERS);

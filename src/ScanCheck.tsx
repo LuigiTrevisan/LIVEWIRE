@@ -12,17 +12,14 @@ import { ALBUM_STATUS_LABEL } from './MusicLabels';
 
 const digits = (s?: string | null) => (s ?? '').replace(/\D/g, '');
 
-/** Where an album stands in the library, in words. */
-/** Every entry for the album, one per list it is on. */
 const findLists = (albums: Album[], artist: string, title: string): Album[] => albums.filter(a => findDuplicate([a], artist, title));
 export const standing = (a: Album) => `${ALBUM_STATUS_LABEL[a.status]}${a.rating != null ? ` · ${a.rating}/10` : ''}`;
 
 type Outcome =
   | { kind: 'have'; album: Album }
-  | { kind: 'found'; hits: { hit: MbAlbum; have?: Album; /** Every list the album is already on. */ lists: Album[] }[] }
+  | { kind: 'found'; hits: { hit: MbAlbum; have?: Album; lists: Album[] }[] }
   | { kind: 'none' };
 
-/** Scan a barcode (or type it) and see whether the album is already yours, on a list, or new. */
 export function ScanCheckModal({ albums, onClose, onOpenAlbum, onAdd, onManual }: {
   albums: Album[];
   onClose: () => void;
@@ -72,7 +69,6 @@ export function ScanCheckModal({ albums, onClose, onOpenAlbum, onAdd, onManual }
 
   return <Modal title={t('Scan to check')} kicker={t('MUSIC / SCAN TO CHECK')} onClose={onClose}>
     <h2 className="modal-title">{t('Scan to check')}</h2>
-    <p className="muted-note">{t('In a store, scan the barcode to see if you already have the album, or if it is on one of your lists.')}</p>
     <div className="barcode-row">
       <input value={typed} onChange={e => setTyped(e.target.value)} inputMode="numeric" placeholder={t('Numbers under the barcode')} aria-label={t('Barcode')} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void check(typed); } }}/>
       <button type="button" className="ghost-button" onClick={() => setScanning(true)}><ScanLine size={14}/> {t('Scan')}</button>

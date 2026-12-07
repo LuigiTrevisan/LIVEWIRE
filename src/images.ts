@@ -4,7 +4,6 @@ export interface PreparedImage { width: number; height: number; thumb: Blob }
 export const POSTER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export const POSTER_MAX_BYTES = 40 * 1024 * 1024;
 
-/** Read the real size of a poster and make a small preview for the grid. The original is never altered. */
 export async function prepareImage(file: File, longSide = 720): Promise<PreparedImage> {
   let bitmap: ImageBitmap;
   try { bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
@@ -30,7 +29,6 @@ export function checkPoster(file: File): string | null {
   return null;
 }
 
-/** A square, centre-cropped cover small enough to keep with the album (about 15 KB). */
 export async function coverFromFile(file: File, side = 300): Promise<string> {
   if (!file.type.startsWith('image/')) throw new Error(t('This image could not be read. Try a JPG, PNG or WebP.'));
   let bitmap: ImageBitmap;

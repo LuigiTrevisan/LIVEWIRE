@@ -87,7 +87,7 @@ describe('editing a night', () => {
     save(d, { targetId: eventId, fields: {}, bill: ['Newcomer'], type: 'support' });
     expect(d.events.map(e => e.artist_id)).not.toContain('fuz');
     expect(d.events).toHaveLength(2);
-    expect(statusOf(d, 'Fuzzly')).toBe('want'); // released when taken off the night
+    expect(statusOf(d, 'Fuzzly')).toBe('want');
     expect(statusOf(d, 'Newcomer')).toBe('ticketed');
   });
 

@@ -46,7 +46,6 @@ export function t(text: string, vars?: Vars): string {
   return fill(current === 'pt' ? pt[text] ?? text : text, vars);
 }
 
-/** Picks the singular or plural English phrase by count, then translates it. `{n}` is filled in. */
 export function tn(n: number, one: string, other: string, vars?: Vars): string {
   return t(n === 1 ? one : other, { n, ...vars });
 }

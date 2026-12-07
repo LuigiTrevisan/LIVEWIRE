@@ -6,10 +6,8 @@ import { useDialogLayer } from './components';
 const FORMATS = ['ean_13', 'upc_a', 'ean_8', 'upc_e'];
 interface NativeDetector { detect(src: CanvasImageSource): Promise<{ rawValue: string }[]> }
 
-/** Accepts only what looks like a product barcode (EAN-13, UPC-A, EAN-8, UPC-E). */
 export const looksLikeBarcode = (v: string) => /^\d{8}$|^\d{12,13}$/.test(v);
 
-/** Full-screen camera scanner. Uses the browser's own barcode reader when it has one, and a bundled reader otherwise. */
 export function BarcodeScanner({ onDetect, onClose }: { onDetect: (code: string) => void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const isTop = useDialogLayer();

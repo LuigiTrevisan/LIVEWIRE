@@ -195,7 +195,7 @@ describe('one album on several lists', () => {
     expect(listsClash('heard', 'listen')).toBe(false);
     expect(listsClash('listen', 'listen')).toBe(true);
     expect(listsClash('owned', 'owned')).toBe(true);
-    expect(listsClash('owned', 'buy')).toBe(true);        // you cannot own it and plan to buy it
+    expect(listsClash('owned', 'buy')).toBe(true);
     expect(listsClash('heard', 'owned')).toBe(true);
   });
   it('findDuplicate looks at the target list when given one', () => {

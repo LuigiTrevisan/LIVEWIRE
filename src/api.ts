@@ -19,10 +19,8 @@ const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(
 
 interface LocalData extends Bootstrap { memories:Memory[]; attachments:Attachment[]; albums:Album[]; }
 
-/** Form payload for a show: show fields plus the bill (band names) and how the night is billed. */
 export type EventInput=Partial<ConcertEvent>&{lineup_genres?:Record<string,string>;show_type?:ShowType};
 
-/** Records saved before nights existed get a night_id, a role, and a record per band on the bill. */
 function migrateNights(d:LocalData):LocalData{
   const plan=planNightMigration(d.events,d.artists,()=>crypto.randomUUID());
   if(isEmptyPlan(plan)) return d;
@@ -30,7 +28,6 @@ function migrateNights(d:LocalData):LocalData{
   try{writeLocal(d);}catch{}
   return d;
 }
-/** Local demo mode: forget the poster images of attachments that are going away. */
 const dropLocalBlobs=(list:Attachment[])=>{for(const a of list) if(a.kind==='poster'){void deleteBlob(`${a.id}:full`).catch(()=>undefined);void deleteBlob(`${a.id}:thumb`).catch(()=>undefined);}};
 const keepSet=(d:LocalData)=>new Set([...d.memories.map(m=>m.event_id),...d.attachments.map(a=>a.event_id)]);
 
@@ -70,14 +67,12 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
   return r.json() as Promise<T>;
 }
 
-/** Same flow as the Worker: snapshot, change shows, then sync only the bands whose shows changed. */
 const snapshotOf=(d:LocalData):Snapshot=>({artists:d.artists.map(a=>({...a})),events:d.events.map(e=>({...e}))});
 function syncStatuses(d:LocalData,before:Snapshot){
   for(const u of planStatusSync(before,snapshotOf(d))){
     d.artists=d.artists.map(a=>a.id===u.id?{...a,status:u.status,status_source:u.status_source}:a);
   }
 }
-/** Normalise a lineup against tracked bands and add any that are missing (as "on the list"). */
 function prepareLineup(d:LocalData,names:unknown,mainArtistId:string,genres?:Record<string,string>):string[]|null{
   const {lineup,create}=resolveLineup(names,d.artists,mainArtistId);
   for(const name of create) d.artists.push({id:crypto.randomUUID(),name,genre:genres?.[normName(name)]?.trim()||'Unclassified',status:'want',priority:3,notes:null,status_source:'derived'});
@@ -102,7 +97,6 @@ export const api={
     throw new Error(named?t('An artist named “{name}” already exists.',{name:named[1]}):raw?t(raw):t('Request failed'));
   }
   const data=await r.json() as Bootstrap;
-  // The service worker answers with its last saved copy when there is no signal (or the sign-in has expired).
   const saved=r.headers.get('x-livewire-offline');
   return saved==='expired'?{...data,offline:true,expired:true}:saved==='1'?{...data,offline:true}:data;
  },
@@ -119,7 +113,6 @@ export const api={
   }
   return request('/api/albums',{method:'POST',body:JSON.stringify(input)});
  },
- /** Adds many albums at once. Ones already in the library are skipped, not errors. */
  async addAlbums(items:Partial<Album>[]):Promise<{added:number;skipped:number}>{
   if(local()){
     const d=readLocal();
@@ -152,7 +145,6 @@ export const api={
   }
   await request(`/api/albums/${id}`,{method:'DELETE'});
  },
- /** Looks things up on MusicBrainz: through the Worker when deployed, straight from the browser in demo mode. */
  async music(q:MusicQuery):Promise<{artists:MbArtist[]}|{albums:MbAlbum[]}>{
   // The browser asks MusicBrainz itself: it has your own address, which is rarely throttled. The Worker's shared address often is.
   try{ return await musicLookup(q,mbFetch,{},{retries:2}); }
@@ -263,7 +255,6 @@ export const api={
   }
   return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
  },
- /** Setlists that setlist.fm has for a band on a night. They are proposals: nothing is saved until you confirm. */
  async findSetlists(artist:string,date:string):Promise<SetlistCandidate[]>{
   try{ return (await request<{setlists:SetlistCandidate[]}>(`/api/setlist?${new URLSearchParams({artist,date})}`)).setlists; }
   catch(err){
@@ -272,7 +263,6 @@ export const api={
     throw err;
   }
  },
- /** The band's latest shows on setlist.fm and the list worked out from them. For a night that has no setlist yet. */
  async findRecentSetlists(artist:string,tour?:string|null):Promise<RecentSetlists>{
   try{ return await request<RecentSetlists>(`/api/setlist/recent?${new URLSearchParams({artist,today:localToday(),...(tour?{tour}:{})})}`); }
   catch(err){
@@ -293,7 +283,6 @@ export const api={
   if(local()) throw new Error(t('Share links only work in the deployed app.'));
   await request(`/api/events/${eventId}/share`,{method:'DELETE'});
  },
- /** `wholeNight` also deletes every other band logged on the same night. */
  async deleteEvent(id:string,wholeNight=false):Promise<void>{
   if(local()){
     const d=readLocal();
@@ -358,7 +347,6 @@ export const api={
   if(!r.ok){const e=await r.json().catch(()=>({error:r.statusText}));throw new Error((e as {error?:string}).error??t('Upload failed'));}
   return r.json() as Promise<Attachment>;
  },
- /** A poster or banner for the collection: the original is kept as-is, with a small preview for the grid. */
  async addPoster(eventId:string,file:File,prepared:PreparedImage):Promise<Attachment>{
   if(local()){
     const d=readLocal();
@@ -392,13 +380,11 @@ export const api={
  },
 
  /* ---------- export / import ---------- */
- /** The bytes of an uploaded file, or null when this device does not hold them. */
  async attachmentBlob(a:Attachment,variant:'full'|'thumb'='full'):Promise<Blob|null>{
   if(a.key.startsWith('local-')) return a.kind==='poster'?getBlob(`${a.id}:${variant}`).catch(()=>null):null;
   const r=await fetch(`/api/attachments/${a.id}/${variant==='thumb'?'thumb':'download'}`);
   return r.ok?r.blob():null;
  },
- /** Put a file from a backup back onto its show (skips files the show already has). */
  async restoreAttachment(meta:Attachment,file:Uint8Array,thumb?:Uint8Array):Promise<boolean>{
   if(local()){
     if(meta.kind!=='poster'||!thumb) return false;

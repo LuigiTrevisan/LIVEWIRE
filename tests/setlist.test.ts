@@ -88,7 +88,7 @@ describe('setlist.fm', () => {
 
   it('turns an answer into candidates with named encores and covers', () => {
     const [c, ...rest] = parseSetlistFm(answer);
-    expect(rest).toEqual([]); // the one with no songs is dropped
+    expect(rest).toEqual([]);
     expect(c).toMatchObject({ id: 'abc', date: '2026-03-07', artist: 'Acid Bath', venue: 'Hangar 110', city: 'São Paulo', country: 'Brazil', url: 'https://www.setlist.fm/setlist/x/1.html' });
     expect(c.sets).toEqual([
       { name: null, songs: ['Scream of the Butterfly', 'Bleed Me an Ocean', 'Black Sabbath Thing (Black Sabbath cover)'] },

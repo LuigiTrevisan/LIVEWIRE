@@ -27,7 +27,6 @@ export function PdfPages({ url, title, zoom }: { url: string; title: string; zoo
   const box = useRef<HTMLDivElement>(null);
   const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
 
-  // Load the file.
   useEffect(() => {
     let cancelled = false;
     let task: PDFDocumentLoadingTask | null = null;
@@ -46,7 +45,6 @@ export function PdfPages({ url, title, zoom }: { url: string; title: string; zoo
     return () => { cancelled = true; if (task) void task.destroy(); };
   }, [url]);
 
-  // Follow the width of the screen (turning a phone, resizing a window).
   useEffect(() => {
     const el = box.current;
     if (!el) return;

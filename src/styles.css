@@ -12,17 +12,17 @@
   --well: #151513;
   --bone: #eee9dc;
   --bone-dim: #cbc5b7;
-  --muted: #a39d90;      /* 7:1 on --black; was #8e897e at 5–8px */
+  --muted: #a39d90;      /* 7:1 on --black */
   --rule: #393832;
   --edge: #4d4a41;
-  --red: #e43b2f;        /* actions + the one active thing */
+  --red: #e43b2f;
   --red-dark: #a62923;
   --red-text: #f26a5e;   /* red for small text: passes AA on --black */
-  --acid: #c7d63b;       /* status: secured / attended */
+  --acid: #c7d63b;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --display: 'Barlow Condensed', Impact, sans-serif;
 
-  --t-label: 11px;       /* smallest text anywhere */
+  --t-label: 11px;
   --t-small: 12px;
   --t-body: 14px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -41,7 +41,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 ::-webkit-scrollbar-track { background: var(--black); }
 ::-webkit-scrollbar-thumb { background: #4b4940; border: 2px solid var(--black); }
 
-/* Mono label voice, used for every small caption. */
 .breadcrumb, .next-chip, .page-kicker, .group-head, .status, .form-label, .modal-head, .chip-row button,
 .date-block small, .hero-stats span, .next-when small, .ticket-body small, .ticket-stub, .band-status,
 .detail-stats span, .detail-cell span, .lineup-strip span, .export-button, .mobile-nav span, .nav-count,
@@ -205,17 +204,16 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .hero-slab { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); margin-bottom: 30px; background: var(--red); }
 .hero-slab h1 { margin: 0; padding: 22px 28px; font: 900 clamp(84px, 11vw, 130px)/.72 var(--display); letter-spacing: .015em; color: #171613; }
 .hero-slab h1 em { color: var(--bone); font-style: normal; }
-/* Printed-poster texture, drawn over the lettering like ink on paper. No images: SVG noise + CSS dots. */
 .hero-slab h1 { position: relative; isolation: isolate; overflow: hidden; }
 .hero-slab h1::before, .hero-slab h1::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
-.hero-slab h1::before { /* halftone, coarse in the bottom-right corner and fading out toward the top-left */
+.hero-slab h1::before {
   z-index: 1;
   background-image: radial-gradient(circle at center, rgba(23, 22, 19, .62) 0 1.4px, transparent 1.9px);
   background-size: 8px 8px;
   -webkit-mask-image: linear-gradient(118deg, transparent 42%, #000 100%);
   mask-image: linear-gradient(118deg, transparent 42%, #000 100%);
 }
-.hero-slab h1::after { /* grain */
+.hero-slab h1::after {
   z-index: 2; opacity: .55; mix-blend-mode: multiply;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .09 0 0 0 0 .08 0 0 0 0 .07 0 0 0 1.25 -.4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 180px 180px;

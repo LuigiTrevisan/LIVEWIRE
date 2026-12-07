@@ -29,17 +29,6 @@ export function statusFromEvents(events: Pick<ConcertEvent, 'ticket_status'>[]):
   return status;
 }
 
-/**
- * Compute the artist status after a change to one of its concerts.
- * `remaining` = the artist's concerts AFTER the change (create/update/delete).
- * `current`   = the artist's status BEFORE the change.
- * `source`    = whether the current status was set manually or derived from concerts.
- *
- * - Derived statuses are recomputed freely (they follow the concerts).
- * - Manual statuses are preserved unless the derived evidence is *stronger*
- *   (higher on the ladder). A manual 'attended' is never silently downgraded
- *   just because a concert was deleted or edited.
- */
 export function reconcileAfterEventChange(
   current: ArtistStatus,
   remaining: Pick<ConcertEvent, 'ticket_status'>[],
@@ -52,7 +41,6 @@ export function reconcileAfterEventChange(
   return derived;
 }
 
-/** Status the artist should have right after creating/updating a concert. */
 export function statusAfterUpsert(
   current: ArtistStatus,
   ticketStatus: TicketStatus,
@@ -78,7 +66,6 @@ export function clampPriority(v: unknown, fallback = 3): number {
 
 export function clampRating(v: unknown): number | null {
   if (v === null || v === undefined || v === '') return null;
-  // Accept "8.5", "8,5", "8.50" etc. — normalize comma decimal separator.
   const n = Number(String(v).trim().replace(',', '.'));
   if (!Number.isFinite(n)) return null;
   return Math.min(10, Math.max(1, n));
@@ -97,7 +84,6 @@ export function artistWithReconciledStatus(
  * exact same rules.
  */
 
-/** Case- and accent-insensitive key for matching band names. */
 export const normName = (s: string): string =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -106,7 +92,6 @@ export interface SyncEvent { id: string; artist_id: string; ticket_status: Ticke
 export interface Snapshot { artists: SyncArtist[]; events: SyncEvent[] }
 export interface StatusUpdate { id: string; status: ArtistStatus; status_source: 'manual' | 'derived' }
 
-/** Shows where this band plays, as the main act or on the bill. */
 export function featuringEvents<E extends Pick<SyncEvent, 'artist_id' | 'lineup'>>(
   artist: Pick<Artist, 'id' | 'name'>,
   events: E[],
@@ -115,15 +100,10 @@ export function featuringEvents<E extends Pick<SyncEvent, 'artist_id' | 'lineup'
   return events.filter(e => e.artist_id === artist.id || (e.lineup ?? []).some(n => normName(n) === key));
 }
 
-/** The status a show's ticket implies for a band that is on its bill. */
 export function statusForTicket(t: TicketStatus): ArtistStatus {
   return t === 'attended' ? 'attended' : t === 'purchased' ? 'ticketed' : 'want';
 }
 
-/**
- * Clean up a lineup: trim, drop duplicates and the main band itself, and use the
- * spelling of bands you already track. `create` lists names with no band yet.
- */
 export function resolveLineup(
   names: unknown,
   artists: Pick<Artist, 'id' | 'name'>[],
@@ -146,7 +126,6 @@ export function resolveLineup(
   return { lineup, create };
 }
 
-/** After a band is renamed, keep the lineups that name it in step. Returns null if unchanged. */
 export function renameInLineup(lineup: string[] | null | undefined, oldName: string, newName: string): string[] | null {
   if (!lineup?.length) return null;
   const key = normName(oldName);
@@ -176,10 +155,6 @@ function statusAfterShowChange(
   return { status, status_source: 'derived' };
 }
 
-/**
- * Compare the archive before and after a change to shows and say which bands
- * need a new status. Only bands whose set of shows actually changed are touched.
- */
 export function planStatusSync(before: Snapshot, after: Snapshot): StatusUpdate[] {
   const sig = (evs: SyncEvent[]) => evs.map(e => `${e.id}:${e.ticket_status}`).sort().join('|');
   const out: StatusUpdate[] = [];

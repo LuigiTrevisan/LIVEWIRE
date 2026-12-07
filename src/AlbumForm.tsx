@@ -56,7 +56,6 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
   const [scanning, setScanning] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // What was typed by hand (as opposed to picked from a list) triggers a lookup.
   const typedArtist = useRef(isEdit || Boolean(defaults?.artist));
   const typedTitle = useRef(false);
   const [mbArtists, setMbArtists] = useState<MbArtist[]>([]);
@@ -74,7 +73,6 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
     api.music({ kind: 'artists', q: qArtist }).then(r => {
       if (!live || !('artists' in r)) return;
       setMbArtists(r.artists); setLookupNote('');
-      // A band you already picked (or typed in full) is matched to MusicBrainz quietly, so its albums are offered too.
       const exact = r.artists.find(a => norm(a.name) === norm(qArtist));
       if (exact) { setArtistMbid(cur => cur || exact.mbid); setBandGenre(cur => cur || exact.genre || ''); }
     })
@@ -167,7 +165,7 @@ export function AlbumFormModal({ album, defaults, artists, onClose, onSubmit, bu
   return <Modal title={isEdit ? t('Edit album') : t('Add an album')} kicker={t('THE MUSIC')} onClose={onClose}>
     <form className="modal-form" onSubmit={e => { void submit(e); }} noValidate>
       <h2 className="modal-title">{isEdit ? t('Edit album') : t('Add an album')}</h2>
-      <p className="modal-sub">{t('Type a band and an album and we look them up. Or fill it in by hand.')}</p>
+      <p className="modal-sub">{t('Type a band and an album to look them up.')}</p>
 
       <div className="form-label">{t('LIST')}
         <div className="status-choices">

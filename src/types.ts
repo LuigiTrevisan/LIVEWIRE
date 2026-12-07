@@ -14,14 +14,12 @@ export interface Artist {
   status_source?: 'manual' | 'derived';
 }
 
-/** What a band is on a given night. Each band keeps its own show record (status, rating, notes). */
 export type Role = 'headliner' | 'cohead' | 'opener' | 'act';
 
 export interface ConcertEvent {
   id: string;
   artist_id: string;
   artist_name?: string;
-  /** Shows that happened on the same night share a night_id. */
   night_id?: string | null;
   role?: Role | null;
   /** Legacy: bill names stored as text. Migrated into one show per band; kept null afterwards. */
@@ -42,7 +40,6 @@ export interface ConcertEvent {
   rating?: number | null;
   review?: string | null;
   setlist_url?: string | null;
-  /** What was played, as sets of songs. Your own note; setlist.fm only proposes it. */
   setlist?: SetlistSet[] | null;
 }
 
@@ -69,14 +66,12 @@ export interface Attachment {
 
 export type AlbumStatus = 'owned' | 'buy' | 'listen' | 'heard';
 
-/** A CD in the collection, on the to-buy list, or in the to-hear queue. Tied to a band by name. */
 export interface Album {
   id: string;
   artist: string;
   title: string;
   year?: number | null;
   status: AlbumStatus;
-  /** MusicBrainz release-group id: finds the cover art. */
   mbid?: string | null;
   barcode?: string | null;
   /** A cover you added yourself (small data URL); wins over the MusicBrainz one. */
@@ -87,7 +82,6 @@ export interface Album {
   /** 1 to 10, like the shows. Not used on the to-buy list. */
   rating?: number | null;
   label?: string | null;
-  /** e.g. "2019 remaster", "digipak". */
   edition?: string | null;
   /** Paid (owned) or target price (to buy). */
   price?: number | null;
@@ -123,7 +117,6 @@ export interface ArchiveExport {
 }
 
 export interface ImportResult {
-  /** Files restored from a .zip backup. */
   files?: number;
   artists: number;
   events: number;

@@ -15,10 +15,8 @@ export interface ConcertFormValues {
   /** Set instead of artist_id when the band doesn't exist yet; it's created on save. */
   new_band_name: string;
   new_band_genre: string;
-  /** The other bands on the night, by name. Each gets a show record of its own. */
   lineup: string[];
   show_type: ShowType;
-  /** Optional genres for new bands added through the lineup field, keyed by normalized band name. */
   lineup_genres: Record<string, string>;
   event_name: string;
   /** This band's own tour: not shared with the other bands on the night. */
@@ -74,14 +72,10 @@ function toValues(event: ConcertEvent | null, prefill: Partial<ConcertEvent> | u
 export function ConcertFormModal({ event, prefill, billNames = [], initialType = 'support', join, artists, events, preselectedArtistId, onClose, onSubmit, onSetlist, setlistSongs, busy }: {
   event: ConcertEvent | null;
   prefill?: Partial<ConcertEvent>;
-  /** Editing: the other bands on this show's night. */
   billNames?: string[];
   initialType?: ShowType;
-  /** Adding a band to a night that already exists. */
   join?: { id: string; title: string; type: ShowType };
-  /** Editing: open the setlist editor for this show. */
   onSetlist?: () => void;
-  /** Songs in the saved setlist, for the summary line. */
   setlistSongs?: number;
   artists: Artist[];
   events: ConcertEvent[];
@@ -94,7 +88,6 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
   const [v, setV] = useState<ConcertFormValues>(initial);
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  // Once the person touches these, stop helping.
   const [statusTouched, setStatusTouched] = useState(Boolean(event || prefill?.ticket_status));
   const [placeTouched, setPlaceTouched] = useState(Boolean(event));
   const set = (patch: Partial<ConcertFormValues>) => setV(prev => ({ ...prev, ...patch }));
@@ -110,7 +103,6 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
   const artistName = artists.find(a => a.id === v.artist_id)?.name ?? '';
   const isUntracked = (name: string) => !artists.some(a => norm(a.name) === norm(name));
 
-  // Most recent place we've seen for each venue, so picking a venue fills in where it is.
   const venueIndex = useMemo(() => {
     const m = new Map<string, { venue: string; city: string; state: string; country: string; date: string }>();
     for (const e of events) {
@@ -157,7 +149,7 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
   return <Modal title={isEdit ? t('Edit show') : t('Log a show')} kicker={isEdit ? t('EDIT SHOW') : t('NEW SHOW')} onClose={requestClose} wide>
     <form className="modal-form" onSubmit={e => { void submit(e); }} noValidate>
       <h2 className="modal-title">{isEdit ? t('Edit show') : t('Log a show')}</h2>
-      <p className="modal-sub">{isEdit ? t('Update this record.') : t('Only the band is required. Add the rest now or later.')}</p>
+      
 
       <fieldset className="form-section">
         <legend>{t('The show')}</legend>
@@ -185,7 +177,7 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
               className={v.ticket_status === s.value ? 'chosen' : ''}
               onClick={() => { setStatusTouched(true); set({ ticket_status: s.value }); }}>{s.label}</button>)}
           </div>
-          {!statusTouched && v.event_date && <small className="hint">{t('Picked from the date. Tap another option to change it.')}</small>}
+          
         </div>
         {!joining && <div className="form-label" role="group" aria-labelledby="type-label">
           <span id="type-label">{t('Show type')}</span>
@@ -208,7 +200,6 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
         </p> : <div className="form-label">
           <label htmlFor="show-lineup">{billLabel}</label>
           <ChipInput id="show-lineup" label={billLabel} values={v.lineup} onChange={lineup => {
-            // A band can't be on its own bill.
             const self = norm(artistName || v.new_band_name);
             const normalized = lineup.filter(n => !self || norm(n) !== self).map(n => artists.find(a => norm(a.name) === norm(n))?.name ?? n);
             const keep = new Set(normalized.filter(isUntracked).map(norm));

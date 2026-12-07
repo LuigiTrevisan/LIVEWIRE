@@ -8,7 +8,6 @@ import { ROLE_LABEL, SHOW_TYPES } from '../src/nights';
 
 afterEach(() => setLang('en'));
 
-/** Every English phrase passed to t(), tn() or rich() in the source (string literals only). */
 function sourceKeys(): Set<string> {
   const dir = join(__dirname, '..', 'src');
   const keys = new Set<string>();
@@ -28,7 +27,7 @@ const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
 
 describe('portuguese dictionary', () => {
   it('has a translation for every phrase used in the app', () => {
-    expect(sourceKeys().size).toBeGreaterThan(300); // the scan itself works
+    expect(sourceKeys().size).toBeGreaterThan(300);
     const missing = [...sourceKeys()].filter(k => !(k in pt));
     expect(missing).toEqual([]);
   });

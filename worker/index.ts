@@ -15,7 +15,7 @@ import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, s
 import type { ShareInfo } from '../src/share';
 import { SHARE_PAGE_JS, SHARE_SW_JS } from '../src/shareOffline';
 
-interface Env { DB:D1Database; MEDIA:R2Bucket; /** The built app's static files (the Worker serves a few of them itself, under /s/). */ ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; }
+interface Env { DB:D1Database; MEDIA:R2Bucket; ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
 function contentDisposition(filename:string):string{
   const clean=filename.replace(/[\r\n"\\]/g,'');
@@ -24,7 +24,6 @@ function contentDisposition(filename:string):string{
 }
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const id=()=>crypto.randomUUID();
-/** Every setlist.fm call goes through one spaced-out, retrying client (see makeFmClient). The key is set per request. */
 let fmKey='';
 const fmFetch=makeFmClient(u=>fetch(u,{headers:{accept:'application/json','x-api-key':fmKey,'accept-language':'en'}}));
 /** An error whose message is meant for the person (everything else is logged and answered generically). */
@@ -153,7 +152,6 @@ const genreMap=(v:unknown):Record<string,string>=>{
 };
 const EVENT_COLS=['artist_id','event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role'];
 
-/** Everything the night planner needs: bands, shows, and which shows hold memories or files. */
 async function loadArchive(db:D1Database){
   const [a,e,m,f]=await Promise.all([
     db.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists').all<Row>(),
@@ -248,9 +246,7 @@ async function listAlbums(db:D1Database,withCovers=false):Promise<Album[]>{
 }
 const ALBUM_COLUMNS=['artist','title','year','status','mbid','barcode','cover_data','rating','label','edition','price','currency','bought_on','link','notes'] as const;
 const ALBUM_INSERT=`INSERT INTO albums(id,${ALBUM_COLUMNS.join(',')},cover_v) VALUES(?,${ALBUM_COLUMNS.map(()=>'?').join(',')},?)`;
-/** Values for ALBUM_INSERT after the id. A new cover gets a fresh version so browsers fetch it again. */
 const albumValues=(f:Record<string,unknown>)=>[...ALBUM_COLUMNS.map(c=>f[c]),f.cover_data?Date.now():0];
-/** An entry that would clash with putting this album on this list (the same album on the same list, or on a rival one: see listsClash). */
 const dupAlbum=async(db:D1Database,artist:string,title:string,status:AlbumStatus,ignoreId?:string)=>{
   const rows=await db.prepare('SELECT id,artist,title,status FROM albums').all<{id:string;artist:string;title:string;status:AlbumStatus}>();
   return (rows.results??[]).find(r=>r.id!==ignoreId&&normName(r.artist)===normName(artist)&&normName(r.title)===normName(title)&&listsClash(r.status,status));
@@ -261,7 +257,6 @@ const dupAlbum=async(db:D1Database,artist:string,title:string,status:AlbumStatus
 const SHARE_HEADERS={'cache-control':'no-store','x-robots-tag':'noindex, nofollow','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
 // Same-origin only: the page's script fetches its own files and draws a PDF (a module worker, pictures, fonts built from the file).
 const SHARE_PAGE_CSP="default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self'; font-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-/** pdf.js for the shared page's PDF viewer: built into the app's static files, and public like the page (it holds nothing private). */
 async function shareViewerFile(env:Env,request:Request,name:string):Promise<Response>{
   const res=await env.ASSETS.fetch(new Request(new URL(`/s-viewer/${name}`,request.url)));
   const type=res.headers.get('content-type')??'';
@@ -269,13 +264,11 @@ async function shareViewerFile(env:Env,request:Request,name:string):Promise<Resp
   if(!res.ok||type.includes('html')) return new Response('Not found',{status:404});
   return new Response(request.method==='HEAD'?null:res.body,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'public, max-age=86400','x-content-type-options':'nosniff'}});
 }
-/** The two small scripts that let a shared page work offline. Public, like the page: they hold nothing private. */
 function shareScript(name:string):Response|null{
   const body=name==='sw.js'?SHARE_SW_JS:name==='offline.js'?SHARE_PAGE_JS:null;
   if(body===null) return null;
   return new Response(body,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','service-worker-allowed':'/s/'}});
 }
-/** The show's own record and the other bands' records on the same night: a poster can sit on any of them. */
 async function nightEventIds(db:D1Database,eventId:string):Promise<string[]>{
   const own=await db.prepare('SELECT night_id FROM events WHERE id=?').bind(eventId).first<{night_id:string|null}>();
   if(!own?.night_id) return [eventId];
@@ -488,7 +481,6 @@ export default {
     }
     let plan:NightPlan;
     if('lineup' in b||'show_type' in b){
-      // A save from the form: keep the whole night in step (shared fields, bill, roles).
       const night=nightRows(arch.events,existing.night_id);
       const type=isShowType(b.show_type)?b.show_type:showTypeOf(night.length?night:[existing]);
       plan=planNightSave({artists:arch.artists,events:arch.events,keep:arch.keep,targetId:existing.id,fields:fields as Partial<ConcertEvent>,bill:Array.isArray(b.lineup)?b.lineup.map(String):[],genres:genreMap(b.lineup_genres),type,newId:id}).plan;
@@ -497,7 +489,6 @@ export default {
       plan={newArtists:[],insert:[],update:[{id:existing.id,patch:fields as Partial<ConcertEvent>}],remove:[]};
     }
     await applyPlanD1(env.DB,env.MEDIA,plan);
-    // Bands follow their shows: promoted when ticketed/attended, released when edited back.
     await syncStatuses(env.DB,before);
     const saved=await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(existing.id).first<Row>();
     return json(saved?rowToEvent(saved):saved);
@@ -634,7 +625,6 @@ export default {
       if(!res.ok) return json({error:'Setlist lookup is not available right now.'},502);
       found=parseSetlistFm(await res.json());
     }
-    // Exact band-name matches first: the search is by name and can be loose.
     const want=normName(artistName);
     found.sort((x,y)=>Number(normName(y.artist)===want)-Number(normName(x.artist)===want));
     const body=JSON.stringify({setlists:found.slice(0,10)});
@@ -652,7 +642,6 @@ export default {
     if(!env.SETLIST_API_KEY) return json({error:'Setlist lookup is not set up yet.'},503);
     // Same rule as above: setlist.fm data is only kept for a few minutes.
     const cache=(globalThis as unknown as {caches?:{default:Cache}}).caches?.default;
-    // The person's own "today" decides what counts as upcoming; fall back to UTC if it is missing or odd.
     const askedToday=(url.searchParams.get('today')??'').trim();
     const today=isDate(askedToday)?askedToday:new Date().toISOString().slice(0,10);
     const cacheKey=new Request(`https://livewire.cache/setlist-recent?${new URLSearchParams({a:normName(artistName),t:normName(tourHint??''),d:today})}`);
@@ -704,7 +693,6 @@ export default {
      const wanted=Array.isArray(b.file_ids)?[...new Set(b.file_ids.map(String))]:[];
      if(wanted.length>20) return json({error:'Pick files that belong to this show.'},400);
      if(wanted.length){
-      // A file belongs to this show; a poster can belong to any band on its night.
       const night=await nightEventIds(env.DB,ev.id);
       const ok=await env.DB.prepare(`SELECT id FROM attachments WHERE id IN (${wanted.map(()=>'?').join(',')}) AND ((COALESCE(kind,'file')<>'poster' AND event_id=?) OR (kind='poster' AND event_id IN (${night.map(()=>'?').join(',')})))`).bind(...wanted,ev.id,...night).all<{id:string}>();
       if((ok.results??[]).length!==wanted.length) return json({error:'Pick files that belong to this show.'},400);
@@ -808,7 +796,6 @@ export default {
     for(const r of haveAlbums){ const k=`${normName(r.artist)}|${normName(r.title)}`; albumLists.set(k,[...(albumLists.get(k)??[]),r.status]); }
     const st:D1PreparedStatement[]=[];
 
-    // Resolve imported artists to existing records by ID first, then normalized name.
     for(const a of b.artists){
       const sourceId=String(a.id??'').trim();
       const name=String(a.name??'').trim();

@@ -39,7 +39,6 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
     return [...m.entries()];
   }, [list]);
 
-  // The date that matters most for each band: when you'll see them, or when you last did.
   const whenFor = (a: Artist): string | null => {
     const mine = featuringEvents(a, events);
     if (a.status === 'ticketed') {

@@ -10,7 +10,6 @@ const PdfPages = lazy(() => import('./PdfPages').then(m => ({ default: m.PdfPage
 export const isPdf = (a: Attachment) => a.content_type === 'application/pdf';
 export const fileUrl = (a: Attachment) => `/api/attachments/${a.id}/download`;
 
-/** Opens an attached ticket or file inside the app: images fit the screen (tap to zoom), PDFs show in a frame. */
 export function FileViewer({ files, startId, onClose }: { files: Attachment[]; startId: string; onClose: () => void }) {
   const [index, setIndex] = useState(() => Math.max(0, files.findIndex(f => f.id === startId)));
   const [zoom, setZoom] = useState(false);

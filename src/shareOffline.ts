@@ -4,11 +4,9 @@
  * Both scripts are served by the Worker as plain JavaScript (no template literals inside: they are kept as text here).
  */
 
-/** Registers the worker and asks it to keep this page and its files (and the PDF viewer, when there is a PDF). */
 const KEEP_JS = `(function () {
   if (!('serviceWorker' in navigator)) return;
   var urls = [location.pathname, '/s/offline.js'];
-  // Files and posters' small pictures are kept; a poster's full-size picture only once it has been opened.
   Array.prototype.forEach.call(document.querySelectorAll('a[href^="/s/"]:not([data-poster]), img[src^="/s/"]'), function (n) {
     var p = new URL(n.href || n.src).pathname;
     if (urls.indexOf(p) < 0) urls.push(p);
@@ -20,8 +18,7 @@ const KEEP_JS = `(function () {
       if (!reg.active) return;
       var channel = new MessageChannel();
       channel.port1.onmessage = function (e) {
-        var note = document.getElementById('offline-note');
-        if (note && e.data && e.data.ok) note.hidden = false;
+        if (e.data && e.data.ok) document.body.setAttribute('data-saved', '1');
       };
       reg.active.postMessage({ type: 'keep', urls: urls }, [channel.port2]);
     })
@@ -29,7 +26,6 @@ const KEEP_JS = `(function () {
 })();
 `;
 
-/** What the page does with what it shows: a poster tilts and opens full screen, a PDF is drawn page by page (Android Chrome has no PDF viewer of its own). */
 const UI_JS = `(function () {
   var words = document.getElementById('share-words');
   if (!words) return;
@@ -48,7 +44,6 @@ const UI_JS = `(function () {
   }
   function plain(e) { return e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey; }
 
-  // A full-screen layer over the page, with the file's name, Download and Close. The page behind is out of reach until it closes.
   function frame(title, href, withZoom, onClose) {
     var opener = document.activeElement;
     var main = document.querySelector('main');
@@ -102,7 +97,6 @@ const UI_JS = `(function () {
     f.scroll.className = 'pv-scroll pv-center';
     var big = el('img', 'pv-poster');
     big.alt = img ? img.alt : '';
-    // The small picture is already here; the full one replaces it when it has arrived.
     if (img) big.src = img.currentSrc || img.src;
     f.scroll.appendChild(big);
     var full = new Image();
@@ -137,7 +131,6 @@ const UI_JS = `(function () {
   /* ---------- PDFs: drawn page by page (Android Chrome has no viewer of its own) ---------- */
   var MAX_PAGES = 40, MAX_PIXELS = 12000000;
   var lib = null;
-  // pdf.js is large, so it is only fetched the first time a PDF is opened.
   function load() {
     if (!lib) lib = import('/s/v/pdf.min.mjs').then(function (m) {
       m.GlobalWorkerOptions.workerSrc = '/s/v/pdf.worker.min.mjs';
@@ -244,15 +237,11 @@ const UI_JS = `(function () {
 })();
 `;
 
-/** The share page's one script. */
 export const SHARE_PAGE_JS = KEEP_JS + UI_JS;
 
-/** The share worker: keeps a visited share page and its files, and serves them when there is no signal, until the link expires. */
 export const SHARE_SW_JS = `var CACHE = 'livewire-share-v1';
 var PAGE = /^\\/s\\/([A-Za-z0-9_-]{43})(\\/(?:file|poster)\\/[^/]+(?:\\/thumb)?)?$/;
-// The PDF viewer (pdf.js) is public and the same for every link, so it is kept once and dropped with the last page.
 var VIEWER = /^\\/s\\/v\\/pdf(\\.worker)?\\.min\\.mjs$/;
-// The page's own script (it draws the PDFs) has to be there offline too. It can change, so the network is asked first.
 var SCRIPT = /^\\/s\\/offline\\.js$/;
 
 self.addEventListener('install', function (e) { e.waitUntil(self.skipWaiting()); });
@@ -347,7 +336,6 @@ function serve(req, key, token, isFile) {
   });
 }
 
-// The page names what to keep; reply when done so it can say so.
 self.addEventListener('message', function (event) {
   var d = event.data;
   if (!d || d.type !== 'keep' || !Array.isArray(d.urls)) return;

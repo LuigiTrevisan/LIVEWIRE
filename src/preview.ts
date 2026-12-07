@@ -15,7 +15,6 @@ const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {}
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-/** Opens Spotify's own search for the album: the app on a phone that has it, the web player otherwise. */
 export const spotifyUrl = (a: Pick<AlbumRef, 'artist' | 'title'>): string =>
   `https://open.spotify.com/search/${encodeURIComponent(`${a.artist} ${a.title}`.trim())}`;
 
@@ -34,25 +33,20 @@ export const searchUrl = (a: AlbumRef, country: string): string =>
 /** Matches the album's own title only, so the band's other releases cannot crowd it out of the results. */
 export const titleSearchUrl = (a: AlbumRef, country: string): string =>
   `${ITUNES}/search?${new URLSearchParams({ term: plain(a.title), media: 'music', entity: 'album', attribute: 'albumTerm', limit: '50', country })}`;
-/** Finds the band itself, for when no album result gave away its id. */
 export const artistSearchUrl = (a: AlbumRef, country: string): string =>
   `${ITUNES}/search?${new URLSearchParams({ term: plain(a.artist), media: 'music', entity: 'musicArtist', limit: '5', country })}`;
-/** Every album Apple lists for a band, by the band's id. */
 export const catalogueUrl = (artistId: number, country: string): string =>
   `${ITUNES}/lookup?${new URLSearchParams({ id: String(artistId), entity: 'album', limit: '200', country })}`;
 export const lookupIdUrl = (collectionId: number, country: string): string =>
   `${ITUNES}/lookup?${new URLSearchParams({ id: String(collectionId), entity: 'song', country })}`;
-/** Apple Music's own search page, for when the lookup finds nothing. */
 export const appleSearchUrl = (a: Pick<AlbumRef, 'artist' | 'title'>): string =>
   `https://music.apple.com/search?${new URLSearchParams({ term: `${a.artist} ${a.title}` })}`;
 export const lookupUpcUrl = (upc: string, country: string): string =>
   `${ITUNES}/lookup?${new URLSearchParams({ upc, entity: 'song', country })}`;
 
-/** Names compared the way a person would: no accents, case, punctuation (curly or straight quotes), "&" is "and", no leading "the". */
 export const fold = (s: string): string =>
   normName(s).replace(/&/g, ' and ').replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim().replace(/^the /, '');
 
-/** "Nevermind (Deluxe Edition)" and "Nevermind - Remastered" are both "nevermind". */
 const baseTitle = (s: string): string => fold(s.replace(/\s*[([].*?[)\]]/g, '').replace(/\s+[-\u2013\u2014]\s+.*$/, ''));
 
 /** Same band: equal names, or one is the other's whole words ("Soundgarden" in "Soundgarden & Friends"), never a few letters ("FA" in "Failure"). */
@@ -61,13 +55,11 @@ const sameArtist = (a: string, b: string): boolean => {
   return !!x && !!y && (x === y || ` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `));
 };
 
-/** What a title carries besides its name: "(Deluxe Edition)" and "- Single" both count. */
 const extrasOf = (s: string): string => [...(s.match(/[([].*?[)\]]/g) ?? []), s.match(/\s[-\u2013\u2014]\s+(.*)$/)?.[1] ?? ''].join(' ');
 /** Releases that share an album's name but are another thing: its singles, remixes, live and demo versions, tributes. */
 const OTHER_RELEASE = /\b(singles?|ep|mix(es)?|remix(es|ed)?|live|demos?|instrumentals?|karaoke|tribute|sessions?|acoustic|rarities|outtakes?|sampler|lullaby|covers?)\b/i;
 const SAME_ALBUM_AGAIN = /\b(remaster(ed)?|anniversary|deluxe|expanded|edition|reissue|bonus|version|stereo|mono)\b/i;
 
-/** How well an Apple album name is this album: 0 the plain title, 1 a remaster or deluxe of it, 2 something else with its name; `null` not it. */
 function rankOf(collectionName: string, a: AlbumRef): number | null {
   if (baseTitle(collectionName) !== baseTitle(a.title)) return null;
   if (fold(collectionName) === fold(a.title)) return 0;
@@ -76,7 +68,6 @@ function rankOf(collectionName: string, a: AlbumRef): number | null {
   return SAME_ALBUM_AGAIN.test(extra) ? 1 : 2;
 }
 
-/** The search result that is this album: same band, same title once edition notes are ignored. The plain edition wins, then a remaster. */
 export function pickAlbum(json: unknown, a: AlbumRef): number | null {
   if (!baseTitle(a.title)) return null;
   const hits = (Array.isArray(obj(json).results) ? (obj(json).results as unknown[]) : [])
@@ -87,7 +78,6 @@ export function pickAlbum(json: unknown, a: AlbumRef): number | null {
   return hits.length ? (num(hits[0].r.collectionId) ?? null) : null;
 }
 
-/** Apple's id for the band, read off any result that is theirs. */
 export function artistIdOf(json: unknown, a: AlbumRef): number | null {
   const results = Array.isArray(obj(json).results) ? (obj(json).results as unknown[]) : [];
   const hit = results.map(obj).find(r => num(r.artistId) != null && sameArtist(str(r.artistName) ?? '', a.artist));
@@ -128,7 +118,6 @@ async function getJson(url: string, doFetch: typeof fetch): Promise<unknown> {
   return res.json();
 }
 
-/** Finds an album's tracks and their 30-second clips: by barcode first, then by band and title. `null` when Apple has no match. */
 export async function findPreview(a: AlbumRef, doFetch: typeof fetch = (i, n) => fetch(i, n)): Promise<AlbumPreview | null> {
   const upc = upcOf(a.barcode);
   for (const country of STOREFRONTS) {
@@ -161,7 +150,6 @@ export async function findPreview(a: AlbumRef, doFetch: typeof fetch = (i, n) =>
 }
 
 const remembered = new Map<string, Promise<AlbumPreview | null>>();
-/** Like `findPreview`, but asks Apple once per album while the app is open. A failed try is not remembered. */
 export function previewFor(a: AlbumRef, doFetch?: typeof fetch): Promise<AlbumPreview | null> {
   const key = `${normName(a.artist)}|${normName(a.title)}|${a.barcode ?? ''}`;
   const hit = remembered.get(key);

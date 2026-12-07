@@ -11,7 +11,6 @@ import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { useDebounced } from './useDebounced';
 import { dupKey, parseAlbumLines, pickMatch, type Confidence, type ParsedLine } from './bulkMusic';
 
-/** Called with the albums to add, the list they go to and the bands to add to "want to see". */
 export type BulkSubmit = (items: Partial<Album>[], status: AlbumStatus, bands: { name: string; genre: string }[]) => Promise<void>;
 
 const LISTS: AlbumStatus[] = ['owned', 'buy', 'listen'];
@@ -34,7 +33,6 @@ type Catalog = { state: 'loading' } | { state: 'error'; message: string } | { st
 export function DiscographyModal({ artists, albums, initialBands = [], initialStatus = 'owned', onClose, onSubmit, busy }: {
   artists: Artist[];
   albums: Album[];
-  /** Band names to open straight away (a band file, the bands of a show). */
   initialBands?: string[];
   initialStatus?: AlbumStatus;
   onClose: () => void;
@@ -60,7 +58,6 @@ export function DiscographyModal({ artists, albums, initialBands = [], initialSt
   const ownName = (name: string) => artists.find(a => normName(a.name) === normName(name))?.name ?? name;
   const addBand = (b: Band) => setBands(cur => cur.some(x => x.mbid === b.mbid) ? cur : [...cur, { ...b, name: ownName(b.name) }]);
 
-  // Bands handed in by name are matched to MusicBrainz on the exact name; anything unclear is left for you to choose.
   useEffect(() => {
     if (!initialBands.length) return;
     let live = true;
@@ -195,7 +192,6 @@ export function PasteListModal({ artists, albums, initialStatus = 'owned', onClo
   initialStatus?: AlbumStatus;
   onClose: () => void;
   onSubmit: BulkSubmit;
-  /** Lines that name only a band are handed over to the discography picker. */
   onBandsOnly: (names: string[], status: AlbumStatus) => void;
   busy: boolean;
 }) {
@@ -240,7 +236,6 @@ export function PasteListModal({ artists, albums, initialStatus = 'owned', onClo
   };
   const stop = () => { cancelled.current = true; setStep(entries.some(e => e.state !== 'waiting') ? 'review' : 'write'); };
 
-  // What each line becomes: the match when there is one, the text as typed when there is not.
   const resolved = useMemo(() => {
     const seen = new Set<string>();
     return entries.map(e => {
@@ -273,7 +268,7 @@ export function PasteListModal({ artists, albums, initialStatus = 'owned', onClo
   return <Modal title={t('Paste a list')} kicker={t('MUSIC / PASTE A LIST')} onClose={onClose} wide>
     <h2 className="modal-title">{t('Paste a list')}</h2>
     {step === 'write' && <>
-      <p className="muted-note">{t('One album per line, like “Sepultura – Roots”. We look each one up and you check the matches before anything is added.')}</p>
+      <p className="muted-note">{t('One album per line, like “Sepultura – Roots”.')}</p>
       <div className="form-label"><textarea rows={9} value={text} onChange={e => setText(e.target.value)} autoFocus aria-label={t('Albums, one per line')}
         placeholder={'Sepultura – Roots\nMastodon – Leviathan\nAlice in Chains – Dirt'}/></div>
       <p className="muted-note small" role="status">{[

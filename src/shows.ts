@@ -15,7 +15,6 @@ export function phaseOf(e: Pick<ConcertEvent, 'event_date' | 'ticket_status'>, t
   return e.event_date >= today ? 'upcoming' : 'past';
 }
 
-/** A ticket for a show whose date has passed, still not marked attended. */
 export function needsAttendanceCheck(e: ConcertEvent, today = localToday()): boolean {
   return e.ticket_status === 'purchased' && Boolean(e.event_date) && e.event_date! < today;
 }
@@ -27,10 +26,6 @@ export interface Sections {
   past: ConcertEvent[];
 }
 
-/**
- * Upcoming: nearest first. History: newest first. Undated: A–Z.
- * (Everything used to be sorted newest-first, which put Oct 2027 above Dec 2026.)
- */
 export function sectionShows(
   events: ConcertEvent[],
   nameOf: (e: ConcertEvent) => string = e => e.artist_name ?? '',
@@ -94,7 +89,6 @@ export function groupLegacyNights(sorted: ConcertEvent[], nameOf: (e: ConcertEve
     .map(g => ({ first: Math.min(...g.members.map(m => m.i)), members: [...g.members].sort((a, b) => a.i - b.i) }))
     .sort((a, b) => a.first - b.first)
     .map(g => ({ key: `night|${g.members.map(m => m.e.id).sort()[0]}`, events: g.members.map(m => m.e) }));
-  // Lead with the band the tour is named after ("Faith No More South America Tour").
   for (const n of nights) {
     if (n.events.length < 2) continue;
     const headlines = (e: ConcertEvent) => {
@@ -106,7 +100,6 @@ export function groupLegacyNights(sorted: ConcertEvent[], nameOf: (e: ConcertEve
   return nights;
 }
 
-/** Prefill for "add another band to this night". */
 export function nightTemplate(e: ConcertEvent): Partial<ConcertEvent> {
   return {
     event_name: e.event_name, event_date: e.event_date, venue: e.venue,
@@ -126,10 +119,6 @@ export function statusForDate(date: string, now = localToday()): TicketStatus {
   return date >= now ? 'purchased' : 'attended';
 }
 
-/**
- * Everyone on the bill besides the lead act, by name: other logged acts of the
- * same night first, then lineup names. Never summarised as "+ N".
- */
 export function billWith(night: ConcertEvent[], nameOf: (e: ConcertEvent) => string): string[] {
   const [lead, ...rest] = night;
   if (!lead) return [];
@@ -143,10 +132,6 @@ export function billWith(night: ConcertEvent[], nameOf: (e: ConcertEvent) => str
 
 const ROLE_RANK: Record<string, number> = { headliner: 0, cohead: 1, opener: 2, act: 3 };
 
-/**
- * Records that share a night_id are one night. Headliners first, then openers and
- * festival acts, each group A–Z. Records without a night_id stand alone.
- */
 export function groupNights(sorted: ConcertEvent[], nameOf: (e: ConcertEvent) => string = e => e.artist_name ?? ''): Night[] {
   const byKey = new Map<string, Night>();
   const out: Night[] = [];

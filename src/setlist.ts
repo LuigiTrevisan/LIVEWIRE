@@ -10,10 +10,8 @@ export interface SetlistSet {
   songs: string[];
 }
 
-/** A setlist found on setlist.fm, trimmed to what the app shows. */
 export interface SetlistCandidate {
   id: string;
-  /** Page on setlist.fm. Shown as the source wherever the list is used. */
   url: string | null;
   /** YYYY-MM-DD */
   date: string | null;
@@ -21,25 +19,20 @@ export interface SetlistCandidate {
   venue: string | null;
   city: string | null;
   country: string | null;
-  /** The tour the night belonged to, when setlist.fm knows it. */
   tour?: string | null;
   sets: SetlistSet[];
 }
 
-/** What the band has been playing lately, and the list worked out from it. */
 export interface LikelySetlist {
   sets: SetlistSet[];
-  /** How many recent shows it was worked out from. */
   basedOn: number;
   from: string | null;
   to: string | null;
 }
 
 export interface RecentSetlists {
-  /** The band's page on setlist.fm, credited as the source of the likely list. */
   artistUrl: string | null;
   tour: string | null;
-  /** The tour named on the show, when setlist.fm has no nights under it (so another tour is shown). */
   tourAsked?: string | null;
   recent: SetlistCandidate[];
   likely: LikelySetlist | null;
@@ -74,7 +67,6 @@ export function parseSetlistText(text: string): SetlistSet[] {
   return sets.filter(s => s.songs.length > 0);
 }
 
-/** The text a setlist is edited as. Reading it back with parseSetlistText gives the same list. */
 export function formatSetlistText(sets: SetlistSet[] | null | undefined): string {
   const out: string[] = [];
   (sets ?? []).forEach((s, i) => {
@@ -86,7 +78,6 @@ export function formatSetlistText(sets: SetlistSet[] | null | undefined): string
 
 export type SetlistPlan = { ok: true; value: SetlistSet[] | null } | { ok: false; error: string };
 
-/** Checks anything that claims to be a setlist (API body, imported file). Empty means "no setlist". */
 export function planSetlist(v: unknown): SetlistPlan {
   if (v === null || v === undefined || v === '') return { ok: true, value: null };
   if (!Array.isArray(v)) return { ok: false, error: 'Invalid setlist.' };
@@ -139,7 +130,6 @@ const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v ? [v] : []);
 
-/** Turns a setlist.fm search answer into candidates. Entries with no songs are dropped. */
 export function parseSetlistFm(json: unknown): SetlistCandidate[] {
   const out: SetlistCandidate[] = [];
   for (const raw of list(obj(json).setlist)) {
@@ -221,11 +211,6 @@ export function sameTour(a: string | null | undefined, b: string | null | undefi
   return x === y || x.includes(y) || y.includes(x);
 }
 
-/**
- * The band's latest nights that already have a setlist, newest first. If the show names a tour and
- * setlist.fm has nights under it, those are the ones. Otherwise, if most of the newest nights belong
- * to one tour, only that tour counts; with too few from it, the last year of shows stands in.
- */
 export function recentShows(found: SetlistCandidate[], today: string, max = 10, tourHint?: string | null): { tour: string | null; shows: SetlistCandidate[]; hintMatched: boolean } {
   // The same night can turn up on two pages when setlists are added while we read them.
   const unique = [...new Map(found.map(c => [c.id || `${c.date}|${c.venue}`, c])).values()];
@@ -246,10 +231,6 @@ export function recentShows(found: SetlistCandidate[], today: string, max = 10, 
   return { tour: null, shows: lately.slice(0, max), hintMatched: false };
 }
 
-/**
- * A guess at the night: the songs played at most of the recent shows, in the order they usually come.
- * Needs a few shows to mean anything. Encore songs stay in an encore.
- */
 export function predictSetlist(shows: SetlistCandidate[]): LikelySetlist | null {
   const n = shows.length;
   if (n < MIN_FOR_LIKELY) return null;
@@ -292,15 +273,12 @@ export function predictSetlist(shows: SetlistCandidate[]): LikelySetlist | null 
 export interface FmClientOptions {
   /** Pause between calls: setlist.fm allows about two a second per key. */
   gapMs?: number;
-  /** How many times to try again after a 429 before giving up. */
   retries?: number;
-  /** Never wait longer than this for one retry. */
   maxWaitMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
 
-/** Seconds (or an HTTP date) from a Retry-After header, as milliseconds. */
 export function retryAfterMs(header: string | null | undefined, now = Date.now()): number | null {
   if (!header) return null;
   const secs = Number(header);
@@ -309,11 +287,6 @@ export function retryAfterMs(header: string | null | undefined, now = Date.now()
   return Number.isFinite(at) ? Math.max(0, at - now) : null;
 }
 
-/**
- * Wraps fetch for setlist.fm: calls are spaced out (even when several arrive together)
- * and a 429 "busy" answer is retried after the wait the server asks for, instead of
- * being passed straight to the person.
- */
 export function makeFmClient(
   doFetch: (url: string) => Promise<Response>,
   { gapMs = 550, retries = 2, maxWaitMs = 4000, sleep = ms => new Promise<void>(r => setTimeout(r, ms)), now = Date.now }: FmClientOptions = {},

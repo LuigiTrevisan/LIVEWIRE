@@ -13,7 +13,6 @@ const fromSetlistFm = (url: string | null | undefined) => {
   try { return !!url && new URL(url).hostname.replace(/^www\./, '').endsWith('setlist.fm'); } catch { return false; }
 };
 
-/** The saved setlist, numbered per set, with the source credited when it came from setlist.fm. */
 export function SetlistView({ sets, source }: { sets: SetlistSet[]; source?: string | null }) {
   let n = 0;
   return <div className="setlist">
@@ -28,7 +27,6 @@ export function SetlistView({ sets, source }: { sets: SetlistSet[]; source?: str
 const where = (c: SetlistCandidate) => [c.venue, c.city, c.country].filter(Boolean).join(', ') || c.artist;
 const songsIn = (sets: SetlistSet[]) => sets.reduce((a, x) => a + x.songs.length, 0);
 
-/** What to offer when the night itself has no setlist yet: the likely list, then the shows it comes from. */
 function RecentBlock({ recent, upcoming, mentionMiss, onPick, onPickLikely }: {
   recent: RecentSetlists; upcoming: boolean; mentionMiss: boolean;
   onPick: (c: SetlistCandidate) => void; onPickLikely: () => void;
@@ -36,7 +34,7 @@ function RecentBlock({ recent, upcoming, mentionMiss, onPick, onPickLikely }: {
   if (!recent.recent.length) return <p className="muted-note">{t('No recent setlists found for this band. You can type it in below.')}</p>;
   const likely = recent.likely;
   return <>
-    <p className="muted-note">{upcoming ? t('Setlists are added after a show, so here is what the band has been playing lately.') : t('That night has no setlist on setlist.fm yet. Here is what the band has been playing lately.')}</p>
+    <p className="muted-note">{t('Recent shows by this band:')}</p>
     {recent.tourAsked && mentionMiss && <p className="muted-note">{t('No shows of "{tour}" on setlist.fm yet, so these are the band\'s latest shows.', { tour: recent.tourAsked })}</p>}
     {likely && <>
       <div className="form-label">{t('LIKELY SETLIST')}</div>
@@ -57,23 +55,17 @@ function RecentBlock({ recent, upcoming, mentionMiss, onPick, onPickLikely }: {
   </>;
 }
 
-/**
- * Find a setlist on setlist.fm and keep it as your own, or type one in. Looking one up only
- * proposes it: it is saved when you press Save, after you've had the chance to fix it.
- */
 export function SetlistModal({ event, artistName, sharedNight, onClose, onSave, busy }: {
   event: ConcertEvent;
   artistName: string;
   /** Other bands play the same night, so the name on the show may be another band's tour. */
   sharedNight: boolean;
   onClose: () => void;
-  /** sourceUrl is the page the list comes from (setlist.fm or anywhere else), or null for none. */
   onSave: (sets: SetlistSet[] | null, sourceUrl: string | null) => Promise<void>;
   busy: boolean;
 }) {
   const had = !!event.setlist?.length;
   const [text, setText] = useState(formatSetlistText(event.setlist));
-  // Where the list comes from. It starts as the link already saved on the show, and picking a setlist.fm result fills it in.
   const [link, setLink] = useState(event.setlist_url ?? '');
   const [found, setFound] = useState<SetlistCandidate[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -87,7 +79,6 @@ export function SetlistModal({ event, artistName, sharedNight, onClose, onSave, 
   const ownTour = event.tour?.trim() || null;
   const tourHint = ownTour ?? (event.event_name?.trim() || null);
   const mentionMiss = !!ownTour || !sharedNight;
-  // Setlists are only written up after a show, so for one that hasn't happened the band's latest nights are the best guide.
   const upcoming = !!event.event_date && event.event_date > today();
 
   const search = async () => {
@@ -144,7 +135,7 @@ export function SetlistModal({ event, artistName, sharedNight, onClose, onSave, 
       <label className="form-label">{t('SETLIST')}
         <textarea rows={12} value={text} onChange={e => setText(e.target.value)} placeholder={t('One song per line. Start a line with # for a new set, like # Encore.')} aria-label={t('Setlist, one song per line')}/>
       </label>
-      <p className="muted-note small">{songs > 0 ? tn(songs, '{n} song', '{n} songs') + ' · ' : ''}{t('Edit it freely: this is your own note of the night.')}</p>
+      <p className="muted-note small">{songs > 0 ? tn(songs, '{n} song', '{n} songs') + ' · ' : ''}</p>
       <label className="form-label">{t('Source link (optional)')}
         <input type="url" inputMode="url" value={link} onChange={e => setLink(e.target.value)} placeholder={t('https://…')}/>
       </label>

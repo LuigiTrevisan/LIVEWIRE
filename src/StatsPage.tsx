@@ -17,10 +17,8 @@ function money(total: number, currency: string): string {
   catch { return `${currency} ${total.toFixed(2)}`; }
 }
 
-/** A leader only means something when it beats at least one other bar that has a value. */
 const leaders = (bars: { value: number }[], peak: number) => peak > 0 && bars.filter(b => b.value === peak).length < bars.filter(b => b.value > 0).length;
 
-/** Vertical bars; the tallest one is picked out in acid. Values are always printed, so colour is never the only cue. */
 function Columns({ bars, label, unit }: { bars: { key: string; label: string; value: number }[]; label: string; unit?: (b: Bar) => string }) {
   const max = Math.max(1, ...bars.map(b => b.value));
   const peak = Math.max(...bars.map(b => b.value));
@@ -86,7 +84,7 @@ export function StatsPage({ events, artists, albums, nameOf, onOpenEvent, onOpen
 
     {s.nights === 0 ? <div className={`poster-empty${hasMusic ? ' compact' : ''}`}>
       <h2>{t('No nights to count yet')}</h2>
-      <p>{scope === 'all' ? t('Mark a show as attended and your numbers start here.') : t('No shows marked as attended in {year}.', { year: scope })}</p>
+      <p>{scope === 'all' ? t('No attended shows yet.') : t('No shows marked as attended in {year}.', { year: scope })}</p>
     </div> : <>
       <dl className="stat-tiles">
         {tiles.map(([label, value], i) => <div key={label} style={{ animationDelay: `${i * 70}ms` }}><dd>{pad(value)}</dd><dt>{label}</dt></div>)}

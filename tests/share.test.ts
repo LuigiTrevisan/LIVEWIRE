@@ -63,7 +63,7 @@ describe('the public page', () => {
     expect(html).toContain(`/s/${'T'.repeat(43)}/file/f1`);
     expect(html).toContain('<img src="/s/');
     expect(html).toContain('2.9 MB');
-    expect(html).toContain('works until 13 December 2026');
+    expect(html).toContain('Valid until 13 December 2026');
     expect(html).toContain('href="https://tickets.example/e/1"');
     expect(html).toContain('noindex');
   });
@@ -82,7 +82,7 @@ describe('the public page', () => {
     const html = renderSharePage({ ...base, bill: [], ticketUrl: null, files: [], date: null, eventName: null, venue: null, place: null }, 'en');
     expect(html).not.toContain('ALSO ON THE BILL');
     expect(html).toContain('Date to be confirmed');
-    expect(html).toContain('Nothing has been added yet.');
+    expect(html).not.toContain('Nothing has been added yet.');
     expect(html).not.toContain('Open the ticket link');
   });
 
@@ -93,7 +93,7 @@ describe('the public page', () => {
     const html = renderSharePage(base, 'pt');
     expect(html).toContain('SHOW COMPARTILHADO');
     expect(html).toMatch(/sábado,? 12 de dezembro de 2026/);
-    expect(html).toContain('funciona até 13 de dezembro de 2026');
+    expect(html).toContain('Válida até 13 de dezembro de 2026');
     expect(renderUnavailablePage('pt')).toContain('Este link não está disponível');
   });
 
@@ -184,11 +184,11 @@ describe('offline scripts for share links', () => {
     expect(SHARE_SW_JS).toContain('x-share-expires');
     expect(SHARE_SW_JS).toContain('{43}');
   });
-  it('the page loads exactly one script, from its own address, and has a hidden offline note', () => {
+  it('the page loads exactly one script, from its own address, and no offline note', () => {
     const html = renderSharePage({ token: 'a'.repeat(43), artist: 'Band', eventName: null, date: '2027-01-10', venue: null, place: null, bill: [], ticketUrl: null, files: [], expiresAt: '2027-01-12T03:00:00.000Z' }, 'en');
     expect(html.match(/<script/g)?.length).toBe(1);
     expect(html).toContain('<script src="/s/offline.js" defer></script>');
-    expect(html).toContain('id="offline-note" hidden');
+    expect(html).not.toContain('offline-note');
     expect(renderUnavailablePage('en')).not.toContain('<script');
   });
 });

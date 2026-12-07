@@ -30,14 +30,12 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
     attended: artists.filter(a => a.status === 'attended').length,
   }), [artists]);
 
-  // One ticket per night (a shared bill is a single ticket), however many of its bands you are counting.
   const ticketCount = useMemo(() => groupNights(events.filter(e => e.ticket_status === 'purchased'), nameOf).length, [events, artists]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { upcoming, tbd } = useMemo(() => sectionShows(events, nameOf, now), [events, artists, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = upcoming.find(e => e.ticket_status === 'purchased') ?? upcoming[0];
   const nextNight = next ? groupNights(upcoming, nameOf).find(n => n.events.includes(next)) : undefined;
 
-  // Ticketed shows other than the featured one, grouped so a shared bill is one ticket.
   const ticketNights = useMemo(() => {
     const held = [...upcoming, ...tbd].filter(e => e.ticket_status === 'purchased' && !nextNight?.events.includes(e));
     return groupNights(held, nameOf).sort((a, b) => {
@@ -60,7 +58,6 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
   const seen = useMemo(() => {
     const dated = events.filter(e => e.ticket_status === 'attended')
       .sort((a, b) => (b.event_date ?? '').localeCompare(a.event_date ?? ''));
-    // A band that only played the bill still counts as seen: point at the attended show it played.
     const own = new Set(dated.map(e => e.artist_id));
     const bare = artists.filter(a => a.status === 'attended' && !own.has(a.id)).sort((a, b) => a.name.localeCompare(b.name))
       .map(a => ({ artist: a, show: featuringEvents(a, dated)[0] }));
@@ -139,7 +136,7 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
           </button></li>)}
         </ol>
         {seenRows.length > SEEN_LIMIT && <button className="plain-link more" onClick={() => onGoShows('attended')}>{t('+ {n} more', { n: seenRows.length - SEEN_LIMIT })}</button>}
-      </> : <p className="empty-state">{t('Your first show is waiting to be logged.')}</p>}
+      </> : <p className="empty-state">{t('No shows yet.')}</p>}
     </section>
 
     <PosterStrip items={posters} onOpen={i => onOpenPoster(posters, i)} onAll={onGoPosters}/>

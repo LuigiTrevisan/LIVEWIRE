@@ -24,17 +24,17 @@ const events: ConcertEvent[] = [
 
 describe('statistics', () => {
   it('counts a band marked as seen by hand over all time, like the home page does', () => {
-    const withManual = [...artists, artist('m', 'Manual')];       // status attended, no logged show
+    const withManual = [...artists, artist('m', 'Manual')];
     expect(computeStats(events, withManual, 'all', '2026-12-05').bands).toBe(5);
-    expect(computeStats(events, withManual, '2025', '2026-12-05').bands).toBe(3);   // a single year only knows logged shows
+    expect(computeStats(events, withManual, '2025', '2026-12-05').bands).toBe(3);
     expect(computeStats(events, [...artists, { ...artist('w', 'Wish'), status: 'want' as const }], 'all', '2026-12-05').bands).toBe(4);
   });
 
   it('counts nights, bands, venues and cities without double counting', () => {
     const s = computeStats(events, artists, 'all', '2026-12-05');
-    expect(s.nights).toBe(3);                 // the two-band bill and the co-bill count once each
+    expect(s.nights).toBe(3);
     expect(s.bands).toBe(4);
-    expect(s.venues).toBe(2);                 // "Hall One" and "hall one " are the same place
+    expect(s.venues).toBe(2);
     expect(s.cities).toBe(2);
     expect(s.countries).toBe(1);
     expect(s.upcoming).toBe(1);
@@ -69,7 +69,7 @@ describe('statistics', () => {
     expect(genreTokens('Stoner / Doom Metal')).toEqual(['Stoner', 'Doom Metal']);
     expect(genreTokens('Unclassified')).toEqual([]);
     const g = computeStats(events, artists).genres;
-    expect(g.find(x => x.label === 'Doom Metal')?.value).toBe(2); // Alpha and Delta
+    expect(g.find(x => x.label === 'Doom Metal')?.value).toBe(2);
     expect(g.some(x => x.label.toLowerCase() === 'unclassified')).toBe(false);
   });
 
@@ -78,7 +78,7 @@ describe('statistics', () => {
     expect(r.count).toBe(4);
     expect(r.average).toBe(8.1);              // (9 + 7.5 + 10 + 6) / 4 = 8.125
     expect(r.histogram.reduce((a, b) => a + b, 0)).toBe(4);
-    expect(r.histogram[9]).toBe(1);           // the 10
+    expect(r.histogram[9]).toBe(1);
     expect(r.best[0].rating).toBe(10);
   });
 

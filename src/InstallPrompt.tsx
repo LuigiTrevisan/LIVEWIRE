@@ -100,7 +100,6 @@ export default function InstallPrompt() {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ color: '#e43b2f', font: '700 9px "IBM Plex Mono", monospace', letterSpacing: '.1em' }}>{t('TAKE IT OFF THE BROWSER')}</div>
           <div style={{ marginTop: 3, fontSize: 14, fontWeight: 700 }}>{t('Install LIVEWIRE')}</div>
-          <div style={{ marginTop: 2, color: '#aaa498', fontSize: 11 }}>{t('Open it fullscreen like a real app.')}</div>
         </div>
         <div style={{ display: 'flex', gap: 4, flex: '0 0 auto' }}>
           <button type="button" onClick={() => setShowHelp(value => !value)} aria-label={t('Installation help')} style={{ border: 0, background: 'transparent', color: '#aaa498', fontSize: 18, cursor: 'pointer' }}>⋯</button>
@@ -113,8 +112,8 @@ export default function InstallPrompt() {
       {showHelp && (
         <p style={{ margin: '11px 0 0', color: '#c5beb0', fontSize: 11, lineHeight: 1.55 }}>
           {isFirefox
-            ? rich('In Firefox for Android, open the ⋮ menu and look for **Install** (some versions show **Add app to Home screen**). Choose it, then add LIVEWIRE to your home screen. Firefox should launch a manifest-installed app in its own app-style window. If you only see **Add to Home screen**, Firefox is treating it as a regular shortcut; update to the latest Firefox and try again after the LIVEWIRE update is deployed.', undefined, x => <strong style={{ color: '#eee9dc' }}>{x}</strong>)
-            : rich('In Chrome on Android, open the ⋮ menu and choose **Install app** (or **Add to Home screen**). Confirm the install. Launch LIVEWIRE from its new home-screen icon; it opens in its own app window.', undefined, x => <strong style={{ color: '#eee9dc' }}>{x}</strong>)}
+            ? rich('Open the ⋮ menu and choose **Install**.', undefined, x => <strong style={{ color: '#eee9dc' }}>{x}</strong>)
+            : rich('Open the ⋮ menu and choose **Install app**.', undefined, x => <strong style={{ color: '#eee9dc' }}>{x}</strong>)}
         </p>
       )}
     </aside>

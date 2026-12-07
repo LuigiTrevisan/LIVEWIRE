@@ -22,7 +22,6 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onAddDis
   onAddAlbum:()=>void;
   onAddDiscography:()=>void;
   onOpenMusic:()=>void;
-  /** The other bands on the same night as one of this band's shows. */
   nightMates:(e:ConcertEvent)=>string[];
   onClose:()=>void;
   onStatus:(s:ArtistStatus)=>void;
@@ -35,7 +34,6 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onAddDis
   const today=localToday();
   const upcoming=events.filter(e=>e.ticket_status==='purchased'&&(!e.event_date||e.event_date>=today)).sort((a,b)=>(a.event_date??'9999').localeCompare(b.event_date??'9999'));
   const upcomingIds=new Set(upcoming.map(e=>e.id));
-  // One list: what's coming first (nearest first), then everything else, newest first.
   const ordered=[...upcoming,...events.filter(e=>!upcomingIds.has(e.id)).sort((a,b)=>(b.event_date??'').localeCompare(a.event_date??''))];
   return <Modal title={artist.name} kicker={t('BAND FILE / PRIVATE COLLECTION')} onClose={onClose}>
     <h2 className="modal-title">{artist.name}</h2>
@@ -88,11 +86,8 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetl
   artist?:Artist;
   sameNight:{event:ConcertEvent;name:string;role?:Role|null}[];
   onOpenSibling:(e:ConcertEvent)=>void;
-  /** Opens the discography picker for every band of the night, ready to fill the to-hear list. */
   onPrepare:(bands:string[])=>void;
-  /** Opens the setlist lookup and editor. */
   onSetlist:()=>void;
-  /** Opens the one-show share link. */
   onShare:()=>void;
   memories:Memory[];
   attachments:Attachment[];

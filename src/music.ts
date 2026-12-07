@@ -8,13 +8,11 @@ const nap = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 export const ALBUM_STATUSES: AlbumStatus[] = ['owned', 'buy', 'listen', 'heard'];
 export const isAlbumStatus = (v: unknown): v is AlbumStatus => ALBUM_STATUSES.includes(v as AlbumStatus);
 
-/** Albums that belong to a band, matched by name so they follow the band however it was added. */
 export const albumsOfBand = (albums: Album[], band: Pick<Artist, 'name'>): Album[] => {
   const key = normName(band.name);
   return albums.filter(a => normName(a.artist) === key);
 };
 
-/** The tracked band an album is by, if any. */
 export const bandOfAlbum = (album: Pick<Album, 'artist'>, artists: Artist[]): Artist | undefined => {
   const key = normName(album.artist);
   return artists.find(a => normName(a.name) === key);
@@ -30,14 +28,9 @@ export const sortAlbums = (list: Album[]): Album[] =>
  */
 export const listsClash = (a: AlbumStatus, b: AlbumStatus): boolean => a === b || (a !== 'listen' && b !== 'listen');
 
-/**
- * The same record (a band's album) already in the library. With `status`, only an entry that would clash with adding
- * the album to that list counts (see listsClash); without it, an entry on any list does.
- */
 export const findDuplicate = (albums: Album[], artist: string, title: string, ignoreId?: string, status?: AlbumStatus): Album | undefined =>
   albums.find(a => a.id !== ignoreId && normName(a.artist) === normName(artist) && normName(a.title) === normName(title) && (!status || listsClash(a.status, status)));
 
-/** When an album moves to another list: the entry that is already there, if the move would clash with it. */
 export const findTwin = (albums: Album[], album: Album, to: AlbumStatus): Album | undefined =>
   findDuplicate(albums, album.artist, album.title, album.id, to);
 
@@ -54,7 +47,6 @@ export const musicTotals = (albums: Album[]): MusicTotals => {
   return t;
 };
 
-/** Best rated first; unrated ones last, in the usual order. */
 export const sortByRating = (list: Album[]): Album[] =>
   sortAlbums(list).sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
 
@@ -67,12 +59,10 @@ const MB = 'https://musicbrainz.org/ws/2';
 /** MusicBrainz throttles anonymous clients harder, so the contact address matters. */
 export const MB_USER_AGENT = 'LIVEWIRE/1.0 ( https://livewire.trevisan.dev )';
 
-/** What to show as an album's cover: your own picture first, then the Cover Art Archive. */
 export type CoverSource = Partial<Pick<Album, 'id' | 'title' | 'mbid' | 'cover_data' | 'has_cover' | 'cover_v'>>;
 export const albumCover = (a: CoverSource): string | null =>
   a.cover_data || (a.has_cover && a.id ? `/api/albums/${encodeURIComponent(a.id)}/cover?v=${a.cover_v ?? 0}` : null) || (a.mbid ? coverUrl(a.mbid) : null);
 
-/** Cover art, straight from the Cover Art Archive. Missing covers just fail to load and the UI shows a placeholder. */
 export const coverUrl = (mbid: string, size: 250 | 500 = 250) => `https://coverartarchive.org/release-group/${encodeURIComponent(mbid)}/front-${size}`;
 
 const asArray = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
@@ -117,7 +107,6 @@ export function parseReleases(json: unknown): MbAlbum[] {
   });
 }
 
-/** Strip characters that mean something in a Lucene query. */
 const lucene = (s: string) => s.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, ' ').replace(/\s+/g, ' ').trim();
 
 export type MusicQuery =
@@ -173,12 +162,10 @@ export function createThrottledFetch(base: typeof fetch, opts: { gap?: number; k
   }) as typeof fetch;
 }
 
-/** The browser's own connection to MusicBrainz: your address, not a shared one, and never faster than it allows. */
 export const mbFetch: typeof fetch = createThrottledFetch((i, n) => globalThis.fetch(i, n));
 
 export type MusicResult = { artists: MbArtist[] } | { albums: MbAlbum[] };
 
-/** Runs one lookup. `doFetch` is the browser's fetch (demo mode) or the Worker's (with a User-Agent, as MusicBrainz asks). */
 export interface LookupOptions { retries?: number; sleep?: (ms: number) => Promise<void> }
 
 export async function musicLookup(q: MusicQuery, doFetch: typeof fetch = fetch, headers: Record<string, string> = {}, opts: LookupOptions = {}): Promise<MusicResult> {
@@ -216,7 +203,6 @@ export const COVER_MAX_CHARS = 90_000;
 export type AlbumFields = Omit<Album, 'id' | 'created_at'>;
 export type AlbumPlan = { ok: true; fields: AlbumFields } | { ok: false; error: string };
 
-/** Checks a form payload and returns clean fields. `base` is the album being edited, if any. */
 export function planAlbum(input: Record<string, unknown>, base?: Album): AlbumPlan {
   const pick = <K extends keyof Album>(k: K): unknown => (k in input ? input[k] : base?.[k]);
   const artist = text(pick('artist'));
@@ -267,11 +253,9 @@ export function planAlbum(input: Record<string, unknown>, base?: Album): AlbumPl
 export const MAX_BULK_ALBUMS = 200;
 export type BulkPlan = { ok: true; fields: AlbumFields[]; skipped: number } | { ok: false; error: string };
 
-/** Checks a batch of albums. Already-owned and repeated ones are skipped (counted), invalid ones too; the rest come back clean. */
 export function planBulkAlbums(inputs: unknown, existing: { artist: string; title: string; status?: AlbumStatus }[]): BulkPlan {
   if (!Array.isArray(inputs) || inputs.length === 0) return { ok: false, error: 'Nothing to add.' };
   if (inputs.length > MAX_BULK_ALBUMS) return { ok: false, error: 'Too many albums at once.' };
-  // What is already there (and what this batch has added so far), by album: the lists it is on.
   const keyOf = (artist: string, title: string) => `${normName(artist)}\u0000${normName(title)}`;
   const seen = new Map<string, AlbumStatus[]>();
   for (const a of existing) seen.set(keyOf(a.artist, a.title), [...(seen.get(keyOf(a.artist, a.title)) ?? []), (a as { status?: AlbumStatus }).status ?? 'owned']);

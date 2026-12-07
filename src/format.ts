@@ -31,7 +31,6 @@ const parts = (iso: string): [number, number, number] => {
   return [y, m, d];
 };
 
-/** Whole days from `from` to `iso`. Negative when `iso` is in the past. */
 export function daysBetween(iso: string, from: string = today()): number {
   const [y1, m1, d1] = parts(from);
   const [y2, m2, d2] = parts(iso);
@@ -67,7 +66,6 @@ export function dateParts(v: string): { day: string; month: string; year: string
 
 export { normName as norm } from './status';
 
-/** "Venue · City · State", without repeating São Paulo twice. */
 export function place(e: { venue?: string | null; city?: string | null; state?: string | null }): string {
   const city = e.city?.trim() ?? '';
   const state = e.state?.trim() ?? '';

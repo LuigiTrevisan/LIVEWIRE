@@ -13,10 +13,8 @@ import { aspectOf, justifyRows } from './posterLayout';
 export interface PosterItem {
   att: Attachment;
   event?: ConcertEvent;
-  /** Tour or event name, or the band when there is none. */
   title: string;
   band: string;
-  /** Date and place, for the caption. */
   sub: string;
   year: string;
 }
@@ -37,7 +35,6 @@ export function buildPosterItems(attachments: Attachment[], events: ConcertEvent
   }).sort((a, b) => (b.event?.event_date ?? '').localeCompare(a.event?.event_date ?? '') || a.band.localeCompare(b.band));
 }
 
-/** The URL to show an uploaded image from: straight from the API, or from this device in demo mode. */
 export function useImageUrl(att: Attachment | undefined, variant: 'thumb' | 'full'): string | undefined {
   const isLocal = Boolean(att?.key.startsWith('local-'));
   const [local, setLocal] = useState<string>();
@@ -63,7 +60,6 @@ export function PosterImage({ att, alt, variant = 'thumb', className }: { att: A
 
 /* ---------- the collection page ---------- */
 
-/** The wall's width and whether the screen is a phone, kept up to date as the window changes. */
 function useWall(ref: React.RefObject<HTMLElement | null>): { width: number; narrow: boolean } {
   const read = () => ({ width: ref.current?.clientWidth || (typeof window !== 'undefined' ? Math.max(280, window.innerWidth - 32) : 358), narrow: typeof window !== 'undefined' && window.innerWidth <= 760 });
   const [wall, setWall] = useState(read);
@@ -108,9 +104,7 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
     {items.length === 0 ? <div className="poster-empty">
       <Images size={28}/>
       <h2>{t('No posters yet')}</h2>
-      <p>{hasShows
-        ? t('Add the poster or banner of a show and it hangs here at full quality. Originals are kept untouched.')
-        : t('Log a show first, then add its poster here.')}</p>
+      {!hasShows && <p>{t('Log a show first, then add its poster here.')}</p>}
       {hasShows && <button className="primary-button" onClick={onAdd}><ImagePlus size={16}/> {t('Add your first poster')}</button>}
     </div> : <>
       {years.length > 1 && <FilterChips label={t('Filter by year')} value={year} onChange={setYear} options={[
@@ -122,7 +116,6 @@ export function PostersPage({ items, hasShows, onOpen, onAdd }: {
         {rows.map((row, r) => <ul className="poster-line" key={r} style={{ gap }}>
           {row.items.map(i => {
             const ratio = Math.max(0.2, aspectOf(i.att));
-            // Posters in a full row grow in proportion to their shape, which gives them all the same height.
             return <li key={i.att.id} style={row.full ? { flex: `${ratio} ${ratio} 0` } : { flex: `0 1 ${Math.round(ratio * target)}px` }}>
               <button className="poster-card" onClick={() => onOpen(visible, i)} aria-label={t('{title}, {sub}. Open poster', { title: i.title, sub: i.sub })}>
                 <PosterImage att={i.att} alt=""/>
@@ -198,7 +191,6 @@ export function Lightbox({ items, startId, onClose, onOpenShow, onDelete }: {
   const thumb = useImageUrl(item?.att, 'thumb');
   const full = useImageUrl(item?.att, 'full');
   const ready = loaded === item?.att.id;
-  // Warm up the neighbours so paging feels instant.
   useEffect(() => {
     if (count < 2 || item?.att.key.startsWith('local-')) return;
     for (const d of [1, -1]) { const n = items[(safe + d + count) % count]; if (n) new Image().src = `/api/attachments/${n.att.id}/download`; }

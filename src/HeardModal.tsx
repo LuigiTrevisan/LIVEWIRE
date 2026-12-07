@@ -7,7 +7,6 @@ import { Cover } from './MusicPage';
 
 export type HeardNext = Extract<AlbumStatus, 'heard' | 'buy' | 'owned'>;
 
-/** After listening: a rating, then where the album goes next. */
 export function HeardModal({ album, onClose, onSubmit, busy }: {
   album: Album;
   onClose: () => void;
@@ -27,10 +26,10 @@ export function HeardModal({ album, onClose, onSubmit, busy }: {
     catch (err) { setError(err instanceof Error ? err.message : t('Operation failed')); }
   };
 
-  const choices: { value: HeardNext; label: string; hint: string }[] = [
-    { value: 'heard', label: t('Keep it in Heard'), hint: t('Not buying it. It stays in your Heard list with its rating.') },
-    { value: 'buy', label: t('Add to my buying list'), hint: t('You liked it enough to want the CD.') },
-    { value: 'owned', label: t('I own it'), hint: t('Move it to your collection.') },
+  const choices: { value: HeardNext; label: string }[] = [
+    { value: 'heard', label: t('Keep it in Heard') },
+    { value: 'buy', label: t('Add to my buying list') },
+    { value: 'owned', label: t('I own it') },
   ];
 
   return <Modal title={t('I heard it')} kicker={t('THE MUSIC')} onClose={onClose}>
@@ -52,7 +51,7 @@ export function HeardModal({ album, onClose, onSubmit, busy }: {
       <div className="next-choices" role="radiogroup" aria-label={t('What next?')}>
         {choices.map(c => <label key={c.value} className={next === c.value ? 'chosen' : ''}>
           <input type="radio" name="heard-next" checked={next === c.value} onChange={() => setNext(c.value)}/>
-          <span><strong>{c.label}</strong><small>{c.hint}</small></span>
+          <span><strong>{c.label}</strong></span>
         </label>)}
       </div>
 

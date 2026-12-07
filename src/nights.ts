@@ -14,7 +14,7 @@ export type ShowType = 'support' | 'cobill' | 'festival';
 export const SHOW_TYPES: { value: ShowType; label: string; hint: string }[] = [
   { value: 'support', get label() { return t('Headliner + support'); }, get hint() { return t('One headliner, with openers.'); } },
   { value: 'cobill', get label() { return t('Co-bill'); }, get hint() { return t('Several equal headliners on one ticket.'); } },
-  { value: 'festival', get label() { return t('Festival'); }, get hint() { return t('Many acts. Log the ones you saw, like separate shows.'); } },
+  { value: 'festival', get label() { return t('Festival'); }, get hint() { return t('Many acts.'); } },
 ];
 
 export const ROLE_LABEL: Record<Role, string> = {
@@ -24,7 +24,6 @@ export const ROLE_ORDER: Record<Role, number> = { headliner: 0, cohead: 1, opene
 
 export const isRole = (v: unknown): v is Role => v === 'headliner' || v === 'cohead' || v === 'opener' || v === 'act';
 
-/** Fields every record of a night shares. */
 export const SHARED_FIELDS = ['event_name', 'event_date', 'venue', 'city', 'state', 'country'] as const;
 
 export function roleFor(type: ShowType, isMain: boolean): Role {
@@ -55,7 +54,6 @@ const rowDefaults = (): ConcertEvent => ({
   travel_notes: null, rating: null, review: null, setlist_url: null, setlist: null,
 });
 
-/** A complete record from partial fields. */
 export function makeRow(id: string, fields: Partial<ConcertEvent>): ConcertEvent {
   const row = { ...rowDefaults(), ...fields, id } as ConcertEvent;
   row.rating = clampRating(row.rating);
@@ -84,20 +82,15 @@ export interface NightSaveInput {
   events: ConcertEvent[];
   /** Records with memories or attachments: never deleted just because they left a bill. */
   keep: Set<string>;
-  /** The record being edited, or null to create one. */
   targetId: string | null;
-  /** When creating: add this record to an existing night instead of starting one. */
   joinNightId?: string | null;
-  /** Form fields for the target record. Must include artist_id when creating. */
   fields: Partial<ConcertEvent>;
-  /** Names of the other bands on the night. Ignored when joining. */
   bill: string[];
   genres?: Record<string, string>;
   type: ShowType;
   newId: () => string;
 }
 
-/** Save one show and keep its night in step: shared fields, bill, roles. */
 export function planNightSave(i: NightSaveInput): { plan: NightPlan; eventId: string } {
   const plan = emptyPlan();
   const known: Pick<Artist, 'id' | 'name'>[] = [...i.artists];
@@ -119,7 +112,6 @@ export function planNightSave(i: NightSaveInput): { plan: NightPlan; eventId: st
   const others = existing ? nightRows(i.events, existing.night_id).filter(e => e.id !== existing.id) : nightRows(i.events, i.joinNightId);
   const mainArtist = i.fields.artist_id ?? existing?.artist_id ?? '';
 
-  // ---- create
   if (!existing) {
     const joining = Boolean(i.joinNightId) && others.length > 0;
     const shared = joining ? sharedOf(others[0]) : sharedOf(i.fields);
@@ -141,11 +133,10 @@ export function planNightSave(i: NightSaveInput): { plan: NightPlan; eventId: st
     return { plan, eventId: main.id };
   }
 
-  // ---- edit
   const rows = [existing, ...others];
   const typeBefore = showTypeOf(rows);
   const retype = typeBefore !== i.type;
-  const wanted = new Map<string, string>(); // normalized name -> typed name
+  const wanted = new Map<string, string>();
   for (const raw of i.bill) {
     const name = raw.trim().replace(/\s+/g, ' ');
     if (name && normName(name) !== normName(nameOfId(mainArtist))) wanted.set(normName(name), name);
@@ -158,7 +149,6 @@ export function planNightSave(i: NightSaveInput): { plan: NightPlan; eventId: st
     else plan.remove.push(o.id);
   }
 
-  // roles
   const roleOf = new Map<string, Role>();
   if (retype) {
     const lead = isHead(existing) ? existing : (keptOthers.find(isHead) ?? existing);
@@ -188,7 +178,6 @@ export function planNightSave(i: NightSaveInput): { plan: NightPlan; eventId: st
 
 const isHead = (e: ConcertEvent) => e.role === 'headliner' || e.role === 'cohead';
 
-/** Everything on a record's night (just the record when it has no night_id). */
 export function nightIdsOf(events: ConcertEvent[], id: string): string[] {
   const e = events.find(x => x.id === id);
   if (!e) return [];
@@ -235,7 +224,6 @@ export function planNightMigration(events: ConcertEvent[], artists: Artist[], ne
 
 interface PlanTarget { artists: Artist[]; events: ConcertEvent[]; memories?: { event_id: string }[]; attachments?: { event_id: string }[] }
 
-/** Apply a plan to an in-memory archive (the localStorage API and the tests). */
 export function applyPlan<T extends PlanTarget>(d: T, plan: NightPlan): T {
   const nameById = new Map<string, string>(d.artists.map(a => [a.id, a.name]));
   for (const a of plan.newArtists) {

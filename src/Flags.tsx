@@ -1,7 +1,6 @@
 import { useId } from 'react';
 import type { Lang } from './i18n';
 
-/** Small drawn flags: a Union Jack and the Brazilian flag, in one 3:2 frame with a soft gloss. */
 export function Flag({ lang, size = 24 }: { lang: Lang; size?: number }) {
   const id = useId();
   return <svg className="flag" width={size} height={Math.round(size * 2 / 3)} viewBox="0 0 60 40" aria-hidden="true" focusable="false">

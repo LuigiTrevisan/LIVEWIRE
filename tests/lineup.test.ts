@@ -9,7 +9,6 @@ const artist = (id: string, status: SyncArtist['status'] = 'want', source: SyncA
 const show = (id: string, artist_id: string, ticket_status: SyncEvent['ticket_status'], lineup: string[] | null = null): SyncEvent =>
   ({ id, artist_id, ticket_status, lineup });
 
-/** Apply a change the way the Worker does: snapshot, mutate, plan, apply. */
 function change(state: Snapshot, mutate: (s: Snapshot) => Snapshot): Snapshot {
   const before: Snapshot = { artists: state.artists.map(a => ({ ...a })), events: state.events.map(e => ({ ...e })) };
   const after = mutate({ artists: state.artists.map(a => ({ ...a })), events: state.events.map(e => ({ ...e })) });

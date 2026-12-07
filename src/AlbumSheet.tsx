@@ -9,10 +9,8 @@ import { t } from './i18n';
 
 type Load = { state: 'loading' } | { state: 'ready'; preview: AlbumPreview } | { state: 'none' } | { state: 'failed' };
 
-/** One album: its lists, a 30-second preview of every song, and a way to open it in Spotify. */
 export function AlbumSheet({ album, lists, onEdit, onClose }: {
   album: Album;
-  /** Every list this album is on (it can be owned and to-hear at once). */
   lists: Album[];
   onEdit: () => void;
   onClose: () => void;
@@ -34,7 +32,6 @@ export function AlbumSheet({ album, lists, onEdit, onClose }: {
     return () => { live = false; };
   }, [album.id, album.artist, album.title, album.barcode, attempt]);
 
-  // Leaving the sheet stops the music.
   useEffect(() => () => { const a = audio.current; if (a) { a.pause(); a.removeAttribute('src'); a.load(); } }, []);
 
   const tracks = load.state === 'ready' ? load.preview.tracks : [];

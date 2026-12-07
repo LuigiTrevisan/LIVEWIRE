@@ -85,16 +85,13 @@ function App() {
     finally { setBusy(false); }
   };
   useEffect(() => { void reload(); }, []);
-  // Tickets for shows still to come are kept on the device, so they open at the venue without a signal.
   useEffect(() => {
     if (data.offline || !data.attachments) return;
     pinFiles(ticketFilePaths(data.events, data.attachments, today()));
   }, [data.events, data.attachments, data.offline]);
 
-  // Switching tabs should start at the top, not wherever the last list was scrolled to.
   useEffect(() => { window.scrollTo({ top: 0 }); setMobileArchiveOpen(false); }, [tab]);
 
-  // The mobile Archive popover closes on Escape or a tap anywhere outside it.
   useEffect(() => {
     if (!mobileArchiveOpen) return;
     const onPointer = (e: PointerEvent) => {
@@ -121,16 +118,13 @@ function App() {
   const memoriesFor = (eventId: string) => (data.memories ?? []).filter(m => m.event_id === eventId);
   const attachmentsFor = (eventId: string) => (data.attachments ?? []).filter(a => a.event_id === eventId);
   const posters = useMemo(() => buildPosterItems(data.attachments ?? [], data.events, nameOf), [data]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Keep the open viewer in step with the data (a removed poster drops out; an edited show updates its caption).
   const viewerItems = lightbox ? lightbox.items.map(i => posters.find(p => p.att.id === i.att.id)).filter((p): p is PosterItem => Boolean(p)) : [];
 
-  // The one fact worth repeating on every screen: what's coming next.
   const nextShow = useMemo(() => {
     const { upcoming } = sectionShows(data.events, e => e.artist_name ?? '', today());
     return upcoming.find(e => e.ticket_status === 'purchased') ?? upcoming[0];
   }, [data.events]);
 
-  // The other bands logged on the same night, headliners first.
   const sameNight = (e: ConcertEvent) => {
     const night = groupNights(nightRows(data.events, e.night_id), nameOf)[0];
     return (night?.events ?? []).filter(x => x.id !== e.id).map(x => ({ event: x, name: nameOf(x), role: x.role ?? null }));
@@ -259,7 +253,6 @@ function App() {
         let artist_id = values.artist_id;
         let createdNow = false;
         if (!artist_id) {
-          // A band typed into the log form: add it to The Bands first. The show then promotes it.
           const existingBand = data.artists.find(a => norm(a.name) === norm(values.new_band_name));
           if (existingBand) artist_id = existingBand.id;
           else {
@@ -303,7 +296,6 @@ function App() {
   const editMemory = async (id: string, note: string) => { const ok = await run(() => api.updateMemory(id, note), t('Memory updated.')); if (!ok) throw new Error(t('Memory was not saved.')); };
   const deleteMemory = async (id: string) => { await run(() => api.deleteMemory(id), t('Memory deleted.')); };
   const saveSetlist = async (e: ConcertEvent, sets: SetlistSet[] | null, sourceUrl: string | null) => {
-    // The modal shows the show's source link and hands back what it should be now, so saving keeps it, changes it or clears it.
     const patch = { setlist: sets, setlist_url: sourceUrl };
     const ok = await run(() => api.updateEvent(e.id, patch), sets ? t('Setlist saved.') : t('Setlist removed.'));
     if (!ok) throw new Error(t('Setlist was not saved.'));
@@ -391,7 +383,6 @@ function App() {
     } catch (e) { notify(e instanceof Error ? e.message : t('Could not read archive file')); }
   };
 
-  /** Export and import buttons, shared by the sidebar and the mobile Archive menu. */
   const archiveButtons = (afterClick: () => void = () => undefined) => <>
     <button className="export-button" onClick={() => { afterClick(); void exportArchive(false); }}><Download size={14}/> {t('Export data')}</button>
     <button className="export-button" onClick={() => { afterClick(); void exportArchive(true); }}><Download size={14}/> {t('Export with files')}</button>
@@ -434,7 +425,7 @@ function App() {
       {error && <div className="error-banner" role="alert">{error}{error === t('Your sign-in has expired. Reload the page to sign in again.')
         ? <button onClick={() => location.reload()}>{t('Reload')}</button>
         : <button onClick={() => void reload()}>{t('Retry')}</button>}</div>}
-      {busy && data.artists.length === 0 ? <div className="loading">{t('Tuning the archive…')}</div> : <>
+      {busy && data.artists.length === 0 ? <div className="loading">{t('Loading…')}</div> : <>
         {tab === 'overview' && <Wall
           artists={data.artists} events={data.events}
           onOpenEvent={setSelectedEvent} onOpenArtist={setSelectedArtist}

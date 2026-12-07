@@ -7,9 +7,7 @@
 
 export interface ShareInfo {
   token: string;
-  /** ISO time after which the link stops working. */
   expires_at: string;
-  /** Attachment ids included on the page. */
   file_ids: string[];
   show_link: boolean;
 }
@@ -34,7 +32,6 @@ export function shareExpiry(eventDate: string | null | undefined, now: Date = ne
   return new Date(now.getTime() + SHARE_DEFAULT_DAYS * DAY).toISOString();
 }
 
-/** The last day the link works, as YYYY-MM-DD in Brazil time. */
 export const shareLastDay = (expiresAt: string): string => {
   const ms = Date.parse(expiresAt);
   return Number.isFinite(ms) ? new Date(ms - 60_000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : expiresAt.slice(0, 10);
@@ -42,7 +39,6 @@ export const shareLastDay = (expiresAt: string): string => {
 
 export const isShareExpired = (expiresAt: string, now: Date = new Date()) => !(Date.parse(expiresAt) > now.getTime());
 
-/** 32 random bytes, URL-safe: 43 characters. */
 export function makeShareToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -58,15 +54,12 @@ export interface SharePageData {
   token: string;
   artist: string;
   eventName: string | null;
-  /** YYYY-MM-DD */
   date: string | null;
   venue: string | null;
   place: string | null;
-  /** Other bands on the same night. */
   bill: string[];
   ticketUrl: string | null;
   files: { id: string; filename: string; contentType: string; size: number }[];
-  /** The show's posters the owner chose to share, newest first. */
   posters?: { id: string; width: number | null; height: number | null }[];
   expiresAt: string;
 }
@@ -78,19 +71,17 @@ export const shareLang = (acceptLanguage: string | null | undefined): ShareLang 
 const WORDS: Record<ShareLang, Record<string, string>> = {
   en: {
     kicker: 'SHARED SHOW', dateTbc: 'Date to be confirmed', alsoOn: 'ALSO ON THE BILL', tickets: 'TICKETS AND FILES',
-    openLink: 'Open', ticketLink: 'Ticket link', open: 'Open', expires: 'This private page works until {date}.',
-    offlineSaved: 'Saved on this device: it opens without a signal until then.',
+    openLink: 'Open', ticketLink: 'Ticket link', open: 'Open', expires: 'Valid until {date}.',
     poster: 'Poster', close: 'Close', download: 'Download', zoom: 'Zoom', pdfLoading: 'Opening PDF…', pdfFailed: 'Could not show this PDF here. Use Download instead.',
     pdfPage: 'Page {n} of {total}', pdfFirst: 'Showing the first {n} pages. Use Download for the rest.',
-    none: 'Nothing has been added yet.', unavailable: 'This link is not available', unavailableText: 'It may have expired or been turned off. Ask the person who sent it for a new one.',
+    unavailable: 'This link is not available', unavailableText: 'Ask the person who sent it for a new one.',
   },
   pt: {
     kicker: 'SHOW COMPARTILHADO', dateTbc: 'Data a confirmar', alsoOn: 'TAMBÉM NO LINE-UP', tickets: 'INGRESSOS E ARQUIVOS',
-    openLink: 'Abrir', ticketLink: 'Link do ingresso', open: 'Abrir', expires: 'Esta página privada funciona até {date}.',
-    offlineSaved: 'Salvo neste aparelho: abre sem sinal até lá.',
+    openLink: 'Abrir', ticketLink: 'Link do ingresso', open: 'Abrir', expires: 'Válida até {date}.',
     poster: 'Pôster', close: 'Fechar', download: 'Baixar', zoom: 'Zoom', pdfLoading: 'Abrindo PDF…', pdfFailed: 'Não deu para mostrar este PDF aqui. Use Baixar.',
     pdfPage: 'Página {n} de {total}', pdfFirst: 'Mostrando as primeiras {n} páginas. Use Baixar para o resto.',
-    none: 'Nada foi adicionado ainda.', unavailable: 'Este link não está disponível', unavailableText: 'Ele pode ter expirado ou sido desativado. Peça um novo para quem o enviou.',
+    unavailable: 'Este link não está disponível', unavailableText: 'Peça um novo para quem o enviou.',
   },
 };
 
@@ -99,7 +90,6 @@ export const escapeHtml = (v: unknown) =>
 
 const isHttpUrl = (v: string) => { try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; } };
 
-/** A YYYY-MM-DD day, written out in full. */
 const fmtDay = (day: string, lang: ShareLang, weekday: boolean) => {
   const d = new Date(`${day}T00:00:00Z`);
   if (!Number.isFinite(d.getTime())) return day;
@@ -170,7 +160,6 @@ export function renderSharePage(d: SharePageData, lang: ShareLang): string {
   if (d.ticketUrl && isHttpUrl(d.ticketUrl)) items.push(`<li class="card ticket"><div class="stub" aria-hidden="true">↗</div><div class="info"><div class="name">${escapeHtml(w.ticketLink)}</div></div><a class="btn" href="${escapeHtml(d.ticketUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(w.openLink)}</a></li>`);
   for (const f of d.files) {
     const href = `${base}${encodeURIComponent(f.id)}`;
-    // A PDF opens on this page (the script below draws it); with no script it is still a plain link to the file.
     const isPdf = f.contentType.toLowerCase().startsWith('application/pdf');
     const pdf = isPdf ? ` data-pdf data-title="${escapeHtml(f.filename)}"` : '';
     if (f.contentType.startsWith('image/')) {
@@ -180,7 +169,6 @@ export function renderSharePage(d: SharePageData, lang: ShareLang): string {
     const kind = isPdf ? 'PDF' : (f.filename.match(/\.([A-Za-z0-9]{1,4})$/)?.[1] ?? 'FILE').toUpperCase();
     items.push(`<li class="card ticket"><div class="stub" aria-hidden="true">${escapeHtml(kind)}</div><div class="info"><div class="name" title="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</div><div class="meta">${escapeHtml(fmtSize(f.size))}</div></div><a class="btn" href="${escapeHtml(href)}"${pdf}>${escapeHtml(w.open)}</a></li>`);
   }
-  // The poster is the top of the page: its own small picture glows behind everything, and it opens full screen on tap.
   const posters = (d.posters ?? []).slice(0, 8);
   const posterBase = `/s/${encodeURIComponent(d.token)}/poster/`;
   const dim = (n: number | null) => (n && n > 0 && n < 100_000 ? Math.round(n) : null);
@@ -195,10 +183,8 @@ export function renderSharePage(d: SharePageData, lang: ShareLang): string {
 <h1>${escapeHtml(d.artist)}</h1>${d.eventName ? `<p class="sub">${escapeHtml(d.eventName)}</p>` : ''}
 <p class="when">${escapeHtml(when)}</p>${where ? `<p class="where">${escapeHtml(where)}</p>` : ''}
 ${d.bill.length ? `<h2>${escapeHtml(w.alsoOn)}</h2><ul class="bill">${d.bill.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
-<h2>${escapeHtml(w.tickets)}</h2>${items.length ? `<ul>${items.join('')}</ul>` : `<p class="meta">${escapeHtml(w.none)}</p>`}
-<p class="foot">${escapeHtml(w.expires.replace('{date}', fmtDay(shareLastDay(d.expiresAt), lang, false)))}</p>
-<p class="foot" id="offline-note" hidden>${escapeHtml(w.offlineSaved)}</p>${posters.length || d.files.some(f => f.contentType.toLowerCase().startsWith('application/pdf')) ? `
+${items.length ? `<h2>${escapeHtml(w.tickets)}</h2><ul>${items.join('')}</ul>` : ''}
+<p class="foot">${escapeHtml(w.expires.replace('{date}', fmtDay(shareLastDay(d.expiresAt), lang, false)))}</p>${posters.length || d.files.some(f => f.contentType.toLowerCase().startsWith('application/pdf')) ? `
 <div id="share-words" hidden data-close="${escapeHtml(w.close)}" data-download="${escapeHtml(w.download)}" data-zoom="${escapeHtml(w.zoom)}" data-loading="${escapeHtml(w.pdfLoading)}" data-failed="${escapeHtml(w.pdfFailed)}" data-page="${escapeHtml(w.pdfPage)}" data-first="${escapeHtml(w.pdfFirst)}"></div>` : ''}`;
-  // The one script on the page keeps it (and its files) on the visitor's device for offline use.
   return shell(lang, `${d.artist} · LIVEWIRE`, body, '<script src="/s/offline.js" defer></script>', lead);
 }

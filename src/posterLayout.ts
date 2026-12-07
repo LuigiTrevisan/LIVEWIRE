@@ -1,8 +1,7 @@
-/** Width over height of a poster. Posters without a known size count as a 3:4 portrait. */
 export const aspectOf = (a: { width?: number | null; height?: number | null }): number =>
   a.width && a.height ? a.width / a.height : 3 / 4;
 
-export interface PosterRow<T> { items: T[]; /** Whether the row fills the whole width. The last one may not. */ full: boolean }
+export interface PosterRow<T> { items: T[]; full: boolean }
 
 /**
  * Lays items out in rows, in order, left to right and top to bottom. A row takes items until it would be at least as wide

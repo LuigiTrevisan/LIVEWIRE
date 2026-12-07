@@ -5,20 +5,16 @@ import { normName } from './status';
 export interface Bar { key: string; label: string; value: number }
 
 export interface Stats {
-  /** 'all' or a four-digit year. */
   scope: string;
-  /** Distinct nights attended (a festival day or a three-band bill counts once). */
   nights: number;
   /** Distinct bands seen live. Over all time this includes bands marked as seen by hand, like the home page; a single year only counts logged shows. */
   bands: number;
   venues: number;
   cities: number;
   countries: number;
-  /** Nights ahead with a ticket (not scoped to the year). */
   upcoming: number;
   first: string | null;
   last: string | null;
-  /** Days since the most recent show; only for all-time. */
   daysSinceLast: number | null;
   /** Nights per year (all-time) or per month (a year); key is "2026" or "01"–"12". */
   timeline: { kind: 'year' | 'month'; bars: Bar[] };
@@ -26,9 +22,7 @@ export interface Stats {
   topVenues: Bar[];
   topCities: Bar[];
   genres: Bar[];
-  /** Nights by weekday, Sunday first. */
   weekdays: number[];
-  /** Shows seen in each role. */
   roles: Record<Role, number>;
   ratings: { count: number; average: number | null; histogram: number[]; best: { event: ConcertEvent; rating: number }[] };
   spend: { currency: string; total: number; tickets: number }[];
@@ -38,14 +32,12 @@ const yearOf = (e: ConcertEvent) => e.event_date?.slice(0, 4) ?? null;
 const nightOf = (e: ConcertEvent) => e.night_id ?? e.id;
 const clean = (s?: string | null) => (s ?? '').trim();
 
-/** Years that have at least one attended show, newest first. */
 export function statYears(events: ConcertEvent[]): string[] {
   const years = new Set<string>();
   for (const e of events) if (e.ticket_status === 'attended') { const y = yearOf(e); if (y) years.add(y); }
   return [...years].sort().reverse();
 }
 
-/** Counts distinct keys, remembering the first label seen, and returns the biggest. */
 function tally(items: { key: string; label: string; id: string }[], limit: number): Bar[] {
   const groups = new Map<string, { label: string; ids: Set<string> }>();
   for (const i of items) {
@@ -75,7 +67,6 @@ export function computeStats(events: ConcertEvent[], artists: Artist[], scope: s
   const dates = dated.map(e => e.event_date as string).sort();
   const last = dates.length ? dates[dates.length - 1] : null;
 
-  // Timeline: one bar per year (with empty years filled in) or per month.
   let timeline: Stats['timeline'];
   const perPeriod = new Map<string, Set<string>>();
   const add = (k: string, id: string) => { const s = perPeriod.get(k) ?? new Set<string>(); s.add(id); perPeriod.set(k, s); };
@@ -90,7 +81,6 @@ export function computeStats(events: ConcertEvent[], artists: Artist[], scope: s
     timeline = { kind: 'month', bars: Array.from({ length: 12 }, (_, i) => { const k = String(i + 1).padStart(2, '0'); return { key: k, label: k, value: perPeriod.get(k)?.size ?? 0 }; }) };
   }
 
-  // Bands: how many nights each one was seen.
   const topBands = tally(seen.map(e => ({ key: e.artist_id, label: nameOf(e), id: nightOf(e) })), 6);
   const topVenues = tally(seen.map(e => ({ key: normName(clean(e.venue)), label: clean(e.venue), id: nightOf(e) })), 6);
   const topCities = tally(seen.map(e => ({ key: normName(clean(e.city)), label: clean(e.city), id: nightOf(e) })), 6);
@@ -119,7 +109,6 @@ export function computeStats(events: ConcertEvent[], artists: Artist[], scope: s
     .slice(0, 5)
     .map(e => ({ event: e, rating: e.rating as number }));
 
-  // Money: tickets bought or used in scope, grouped by currency.
   const spendBy = new Map<string, { total: number; tickets: number }>();
   for (const e of events) {
     if (!inScope(e) || (e.ticket_status !== 'attended' && e.ticket_status !== 'purchased') || typeof e.ticket_price !== 'number' || e.ticket_price <= 0) continue;

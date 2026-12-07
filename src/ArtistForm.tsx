@@ -29,7 +29,6 @@ export function ArtistFormModal({ artist, onClose, onSubmit, busy }:{
   const [error,setError]=useState('');
   const isEdit=Boolean(artist);
 
-  // Typing a name looks the band up on MusicBrainz; picking one fills in the name and genre. Typing it all by hand still works.
   const typed=useRef(false);
   const [focused,setFocused]=useState(false);
   const [hits,setHits]=useState<MbArtist[]>([]);
@@ -54,7 +53,6 @@ export function ArtistFormModal({ artist, onClose, onSubmit, busy }:{
   return <Modal title={isEdit?t('Edit band'):t('Add a band')} kicker={isEdit?t('EDIT BAND FILE'):t('NEW BAND FILE')} onClose={onClose}>
     <form onSubmit={e=>{void submit(e);}}>
       <h2 className="modal-title">{isEdit?t('Edit band'):t('Add a band')}</h2>
-      <div className="modal-sub">{isEdit?t('Update the band file.'):t('Add a band to your collection.')}</div>
       <label className="form-label">{t('BAND NAME *')}
         <span className="suggest-wrap">
           <input required autoFocus value={name} autoComplete="off" onFocus={()=>setFocused(true)} onBlur={()=>window.setTimeout(()=>setFocused(false),150)}
