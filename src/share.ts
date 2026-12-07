@@ -78,12 +78,16 @@ const WORDS: Record<ShareLang, Record<string, string>> = {
     kicker: 'SHARED SHOW', dateTbc: 'Date to be confirmed', alsoOn: 'ALSO ON THE BILL', tickets: 'TICKETS AND FILES',
     openLink: 'Open the ticket link', open: 'Open', expires: 'This private page works until {date}.',
     offlineSaved: 'Saved on this device: it opens without a signal until then.',
+    close: 'Close', download: 'Download', zoom: 'Zoom', pdfLoading: 'Opening PDF…', pdfFailed: 'Could not show this PDF here. Use Download instead.',
+    pdfPage: 'Page {n} of {total}', pdfFirst: 'Showing the first {n} pages. Use Download for the rest.',
     none: 'Nothing has been added yet.', unavailable: 'This link is not available', unavailableText: 'It may have expired or been turned off. Ask the person who sent it for a new one.',
   },
   pt: {
     kicker: 'SHOW COMPARTILHADO', dateTbc: 'Data a confirmar', alsoOn: 'TAMBÉM NO LINE-UP', tickets: 'INGRESSOS E ARQUIVOS',
     openLink: 'Abrir o link do ingresso', open: 'Abrir', expires: 'Esta página privada funciona até {date}.',
     offlineSaved: 'Salvo neste aparelho: abre sem sinal até lá.',
+    close: 'Fechar', download: 'Baixar', zoom: 'Zoom', pdfLoading: 'Abrindo PDF…', pdfFailed: 'Não deu para mostrar este PDF aqui. Use Baixar.',
+    pdfPage: 'Página {n} de {total}', pdfFirst: 'Mostrando as primeiras {n} páginas. Use Baixar para o resto.',
     none: 'Nada foi adicionado ainda.', unavailable: 'Este link não está disponível', unavailableText: 'Ele pode ter expirado ou sido desativado. Peça um novo para quem o enviou.',
   },
 };
@@ -117,6 +121,14 @@ ul{list-style:none;padding:0;margin:0}li{margin:0 0 12px}
 a.btn{display:inline-block;margin-top:8px;padding:11px 16px;border:1px solid #eee9dc;color:#11110f;background:#eee9dc;text-decoration:none;font-weight:600}
 .name{word-break:break-word}.meta{color:#a39d90;font-size:13px}
 .foot{margin-top:34px;color:#a39d90;font-size:13px}
+.pv{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:#11110f}
+.pv-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #393832;background:#1b1b18}
+.pv-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.pv-btn{padding:8px 12px;border:1px solid #4d4a41;background:none;color:#eee9dc;font:600 14px system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.pv-btn[aria-pressed=true]{background:#eee9dc;color:#11110f}
+.pv-scroll{flex:1;overflow:auto;padding:12px;-webkit-overflow-scrolling:touch}
+.pv-page{display:block;margin:0 auto 12px;background:#fff;max-width:none}
+.pv-note{color:#cbc5b7;text-align:center;margin:24px 0}
 `;
 
 const shell = (lang: ShareLang, title: string, body: string, script = '') =>
@@ -137,7 +149,9 @@ export function renderSharePage(d: SharePageData, lang: ShareLang): string {
   for (const f of d.files) {
     const href = `${base}${encodeURIComponent(f.id)}`;
     const img = f.contentType.startsWith('image/') ? `<a href="${escapeHtml(href)}"><img src="${escapeHtml(href)}" alt="${escapeHtml(f.filename)}"></a>` : '';
-    items.push(`<li class="card"><div class="name">${escapeHtml(f.filename)} <span class="meta">· ${escapeHtml(fmtSize(f.size))}</span></div>${img}<a class="btn" href="${escapeHtml(href)}">${escapeHtml(w.open)}</a></li>`);
+    // A PDF opens on this page (the script below draws it); with no script it is still a plain link to the file.
+    const pdf = f.contentType.toLowerCase().startsWith('application/pdf') ? ` data-pdf data-title="${escapeHtml(f.filename)}"` : '';
+    items.push(`<li class="card"><div class="name">${escapeHtml(f.filename)} <span class="meta">· ${escapeHtml(fmtSize(f.size))}</span></div>${img}<a class="btn" href="${escapeHtml(href)}"${pdf}>${escapeHtml(w.open)}</a></li>`);
   }
   const body = `<p class="kicker">${escapeHtml(w.kicker)}</p>
 <h1>${escapeHtml(d.artist)}</h1>${d.eventName ? `<p class="sub">${escapeHtml(d.eventName)}</p>` : ''}
@@ -145,7 +159,8 @@ export function renderSharePage(d: SharePageData, lang: ShareLang): string {
 ${d.bill.length ? `<h2>${escapeHtml(w.alsoOn)}</h2><ul class="bill">${d.bill.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>` : ''}
 <h2>${escapeHtml(w.tickets)}</h2>${items.length ? `<ul>${items.join('')}</ul>` : `<p class="meta">${escapeHtml(w.none)}</p>`}
 <p class="foot">${escapeHtml(w.expires.replace('{date}', fmtDay(shareLastDay(d.expiresAt), lang, false)))}</p>
-<p class="foot" id="offline-note" hidden>${escapeHtml(w.offlineSaved)}</p>`;
+<p class="foot" id="offline-note" hidden>${escapeHtml(w.offlineSaved)}</p>${d.files.some(f => f.contentType.toLowerCase().startsWith('application/pdf')) ? `
+<div id="pdf-words" hidden data-close="${escapeHtml(w.close)}" data-download="${escapeHtml(w.download)}" data-zoom="${escapeHtml(w.zoom)}" data-loading="${escapeHtml(w.pdfLoading)}" data-failed="${escapeHtml(w.pdfFailed)}" data-page="${escapeHtml(w.pdfPage)}" data-first="${escapeHtml(w.pdfFirst)}"></div>` : ''}`;
   // The one script on the page keeps it (and its files) on the visitor's device for offline use.
   return shell(lang, `${d.artist} · LIVEWIRE`, body, '<script src="/s/offline.js" defer></script>');
 }

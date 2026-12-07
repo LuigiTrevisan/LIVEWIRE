@@ -15,7 +15,7 @@ import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, s
 import type { ShareInfo } from '../src/share';
 import { SHARE_PAGE_JS, SHARE_SW_JS } from '../src/shareOffline';
 
-interface Env { DB:D1Database; MEDIA:R2Bucket; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; }
+interface Env { DB:D1Database; MEDIA:R2Bucket; /** The built app's static files (the Worker serves a few of them itself, under /s/). */ ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
 function contentDisposition(filename:string):string{
   const clean=filename.replace(/[\r\n"\\]/g,'');
@@ -259,7 +259,16 @@ const dupAlbum=async(db:D1Database,artist:string,title:string,status:AlbumStatus
 /* ---------- share links (public: the only part of the app that skips the login) ---------- */
 
 const SHARE_HEADERS={'cache-control':'no-store','x-robots-tag':'noindex, nofollow','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
-const SHARE_PAGE_CSP="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+// Same-origin only: the page's script fetches its own files and draws a PDF (a module worker, pictures, fonts built from the file).
+const SHARE_PAGE_CSP="default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self'; font-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** pdf.js for the shared page's PDF viewer: built into the app's static files, and public like the page (it holds nothing private). */
+async function shareViewerFile(env:Env,request:Request,name:string):Promise<Response>{
+  const res=await env.ASSETS.fetch(new Request(new URL(`/s-viewer/${name}`,request.url)));
+  const type=res.headers.get('content-type')??'';
+  // A missing file would come back as the app's home page.
+  if(!res.ok||type.includes('html')) return new Response('Not found',{status:404});
+  return new Response(request.method==='HEAD'?null:res.body,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'public, max-age=86400','x-content-type-options':'nosniff'}});
+}
 /** The two small scripts that let a shared page work offline. Public, like the page: they hold nothing private. */
 function shareScript(name:string):Response|null{
   const body=name==='sw.js'?SHARE_SW_JS:name==='offline.js'?SHARE_PAGE_JS:null;
@@ -318,6 +327,8 @@ export default {
   const url=new URL(request.url);
   const shareAsset=url.pathname.match(/^\/s\/(sw|offline)\.js$/);
   if(shareAsset&&request.method==='GET') return shareScript(`${shareAsset[1]}.js`) as Response;
+  const viewerFile=url.pathname.match(/^\/s\/v\/(pdf\.min\.mjs|pdf\.worker\.min\.mjs)$/);
+  if(viewerFile&&(request.method==='GET'||request.method==='HEAD')) return shareViewerFile(env,request,viewerFile[1]);
   const sharePath=url.pathname.match(/^\/s\/([^/]+)(?:\/file\/([^/]+))?\/?$/);
   if(sharePath) return handleShare(request,env,sharePath[1],sharePath[2]);
   if(!url.pathname.startsWith('/api/')) return new Response('Not found',{status:404});

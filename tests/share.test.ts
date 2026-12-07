@@ -104,6 +104,33 @@ describe('the public page', () => {
   });
 });
 
+describe('PDFs on a shared page', () => {
+  const page = (files: { id: string; filename: string; contentType: string; size: number }[]) => renderSharePage({ token: 'a'.repeat(43), artist: 'Band', eventName: null, date: '2027-01-10', venue: null, place: null, bill: [], ticketUrl: null, files, expiresAt: '2027-01-12T03:00:00.000Z' }, 'en');
+  it('marks a PDF so the page can open it in place, and still links the file', () => {
+    const html = page([{ id: 'f1', filename: 'Ticket "A".pdf', contentType: 'application/pdf', size: 2048 }, { id: 'f2', filename: 'photo.jpg', contentType: 'image/jpeg', size: 1024 }]);
+    expect(html).toContain(`href="/s/${'a'.repeat(43)}/file/f1" data-pdf data-title="Ticket &quot;A&quot;.pdf"`);
+    expect(html.match(/data-pdf/g)?.length).toBe(1);
+    expect(html).toContain('id="pdf-words" hidden');
+    expect(html).toContain('data-close="Close"');
+    expect(html.match(/<script/g)?.length).toBe(1);
+  });
+  it('has no viewer words when there is no PDF, and speaks Portuguese when asked', () => {
+    expect(page([{ id: 'f2', filename: 'photo.jpg', contentType: 'image/jpeg', size: 1024 }])).not.toContain('pdf-words');
+    const pt = renderSharePage({ token: 'a'.repeat(43), artist: 'Band', eventName: null, date: '2027-01-10', venue: null, place: null, bill: [], ticketUrl: null, files: [{ id: 'f1', filename: 'a.pdf', contentType: 'application/pdf', size: 10 }], expiresAt: '2027-01-12T03:00:00.000Z' }, 'pt');
+    expect(pt).toContain('data-close="Fechar"');
+    expect(pt).toContain('data-download="Baixar"');
+  });
+  it('the script is valid JavaScript, loads pdf.js only from the share address and keeps it for offline use', async () => {
+    const { SHARE_PAGE_JS, SHARE_SW_JS } = await import('../src/shareOffline');
+    expect(() => new Function(SHARE_PAGE_JS)).not.toThrow();
+    expect(SHARE_PAGE_JS).toContain("import('/s/v/pdf.min.mjs')");
+    expect(SHARE_PAGE_JS).toContain("/s/v/pdf.worker.min.mjs");
+    expect(SHARE_PAGE_JS).toContain("a[data-pdf]");
+    expect(SHARE_SW_JS).toContain('VIEWER');
+    expect(SHARE_SW_JS).toContain('function sweep');
+  });
+});
+
 describe('offline scripts for share links', () => {
   it('are valid JavaScript and only touch share addresses', async () => {
     const { SHARE_PAGE_JS, SHARE_SW_JS } = await import('../src/shareOffline');
