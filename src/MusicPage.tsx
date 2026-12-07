@@ -22,7 +22,7 @@ export function Cover({ album, size = 56 }: { album: CoverSource; size?: number 
   </span>;
 }
 
-export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onEdit, onDelete, onMove, onQueue, onAddBand, onOpenBand }: {
+export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onOpen, onEdit, onDelete, onMove, onQueue, onAddBand, onOpenBand }: {
   albums: Album[];
   artists: Artist[];
   list: AlbumStatus;
@@ -33,6 +33,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   onPaste: () => void;
   onScan: () => void;
   onHeard: (a: Album) => void;
+  onOpen: (a: Album) => void;
   onEdit: (a: Album) => void;
   onDelete: (a: Album) => void;
   onMove: (a: Album, to: AlbumStatus) => void;
@@ -99,7 +100,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
         <ul className="album-list">
           {items.map(a => <li className="album" key={a.id}>
             <Cover album={a}/>
-            <button type="button" className="album-main" onClick={() => onEdit(a)} aria-label={t('Edit {name}', { name: a.title })}>
+            <button type="button" className="album-main" onClick={() => onOpen(a)} aria-label={t('Open {name}', { name: a.title })}>
               <span className="album-title">{a.title}</span>
               <small>{[flat ? a.artist : null, a.year, a.edition, a.label].filter(Boolean).join(' · ') || ' '}</small>
               {(a.price ?? 0) > 0 && <small className="album-price">{money(a.price!, a.currency || 'BRL')}</small>}

@@ -16,6 +16,7 @@ It installs as an app (PWA), works offline from its last saved copy, and speaks 
 
 **Music**
 - A library of CDs in four lists: *owned*, *to buy*, *to hear*, *heard*, with covers, ratings, price, edition and where you bought it. An album can sit on *to hear* at the same time as *owned* or *to buy* (you can buy a CD before hearing it); owned, to buy and heard never overlap.
+- Tap an album to open its sheet: the lists it is on, a 30-second preview of every song (Apple's free iTunes Search API, looked up from your browser by barcode, then by band and title) and a button that opens it in Spotify. Previews are for listening before you buy and always sit next to an "Open in Apple Music" link, as Apple's terms ask.
 - Lookups against MusicBrainz run **in the browser**, not the Worker (MusicBrainz rate-limits shared server addresses), and covers come from the Cover Art Archive or your own photo. Add by barcode scan, discography, or a pasted list.
 
 **Overview and stats**: the wall (next show, tickets, bands seen, posters) and a stats page (nights, bands, venues, cities, spend, ratings, most-seen bands, music totals).

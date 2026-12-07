@@ -797,3 +797,22 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .share-files label, .share-check { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--rule); cursor: pointer; overflow-wrap: anywhere; }
 .share-files input, .share-check input { width: auto; accent-color: var(--acid); }
 .share-check { margin: 0 0 12px; }
+
+/* Album sheet: lists, previews, Spotify */
+.heard-album .album-sheet-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.album-sheet-tags em { padding: 2px 8px; border: 1px solid var(--edge); color: var(--bone-dim); font: 500 var(--t-label) var(--mono); font-style: normal; letter-spacing: .06em; text-transform: uppercase; }
+.album-sheet-tags em.rated { border-color: var(--acid); color: var(--acid); }
+.album-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.album-sheet-actions .ghost-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.track-list { list-style: none; margin: 6px 0 4px; padding: 0; border-top: 1px solid var(--rule); }
+.track-list li { position: relative; display: grid; grid-template-columns: 40px 22px 1fr auto; align-items: center; gap: 8px; min-height: 46px; border-bottom: 1px solid var(--rule); }
+.track-list li.on { background: var(--panel-raised); }
+.track-play { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--well); color: var(--bone); cursor: pointer; }
+.track-play:hover:not(:disabled) { border-color: var(--bone); }
+.track-play:disabled { opacity: .35; cursor: default; }
+.track-list li.on .track-play { background: var(--red); border-color: var(--red); }
+.track-n { color: var(--muted); font: 500 var(--t-small) var(--mono); text-align: right; }
+.track-name { min-width: 0; overflow-wrap: anywhere; font-size: var(--t-body); }
+.track-time { padding-right: 8px; color: var(--muted); font: 400 var(--t-small) var(--mono); }
+.track-bar { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--red-text); transition: width .25s linear; }
+.album-sheet a:not(.ghost-button) { color: var(--acid); }

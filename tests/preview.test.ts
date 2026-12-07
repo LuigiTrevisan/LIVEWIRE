@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { clock, findPreview, lookupIdUrl, parseLookup, pickAlbum, spotifyUrl, upcOf } from '../src/preview';
+
+const album = (id: number, name: string, artist = 'Soundgarden') => ({ wrapperType: 'collection', collectionType: 'Album', collectionId: id, collectionName: name, artistName: artist, collectionViewUrl: `https://music.apple.com/us/album/${id}` });
+const song = (n: number, name: string, url: string | undefined = `https://audio-ssl.itunes.apple.com/${n}.m4a`, disc = 1) => ({ wrapperType: 'track', kind: 'song', trackName: name, trackNumber: n, discNumber: disc, trackTimeMillis: 240000 + n * 1000, previewUrl: url });
+
+const fakeFetch = (routes: Record<string, unknown>, seen: string[] = []): typeof fetch => (async (input: RequestInfo | URL) => {
+  const url = String(input); seen.push(url);
+  const key = Object.keys(routes).find(k => url.includes(k));
+  if (!key) return new Response(JSON.stringify({ resultCount: 0, results: [] }));
+  const v = routes[key];
+  return v instanceof Response ? v : new Response(JSON.stringify(v));
+}) as typeof fetch;
+
+describe('previews', () => {
+  it('opens Spotify search for the album', () => {
+    expect(spotifyUrl({ artist: 'Soundgarden', title: 'Badmotorfinger' })).toBe('https://open.spotify.com/search/Soundgarden%20Badmotorfinger');
+    expect(spotifyUrl({ artist: 'Sigur Rós', title: 'Ágætis byrjun' })).toContain('Sigur%20R%C3%B3s');
+  });
+
+  it('turns a CD barcode into the UPC Apple knows', () => {
+    expect(upcOf('0075021637422')).toBe('075021637422');
+    expect(upcOf('075021637422')).toBe('075021637422');
+    expect(upcOf('12')).toBeNull();
+    expect(upcOf(null)).toBeNull();
+  });
+
+  it('picks the album by band and title, ignoring edition notes, preferring the plain edition', () => {
+    const json = { results: [album(2, 'Badmotorfinger (Deluxe Edition)'), album(3, 'Badmotorfinger'), album(4, 'Superunknown'), album(5, 'Badmotorfinger', 'Soundgarden Tribute Band')] };
+    expect(pickAlbum(json, { artist: 'Soundgarden', title: 'Badmotorfinger' })).toBe(3);
+    expect(pickAlbum({ results: [album(2, 'Badmotorfinger - Remastered')] }, { artist: 'soundgarden', title: 'BADMOTORFINGER' })).toBe(2);
+    expect(pickAlbum({ results: [album(4, 'Superunknown')] }, { artist: 'Soundgarden', title: 'Badmotorfinger' })).toBeNull();
+    expect(pickAlbum({ results: [album(9, 'Badmotorfinger', 'Someone Else')] }, { artist: 'Soundgarden', title: 'Badmotorfinger' })).toBeNull();
+    expect(pickAlbum({}, { artist: 'x', title: 'y' })).toBeNull();
+  });
+
+  it('reads tracks in disc and track order and keeps the Apple link', () => {
+    const p = parseLookup({ results: [album(3, 'X'), song(2, 'Two'), song(1, 'Disc two', '', 2), song(1, 'One'), { wrapperType: 'track', kind: 'song' }] });
+    expect(p?.tracks.map(t => t.name)).toEqual(['One', 'Two', 'Disc two']);
+    expect(p?.tracks.map(t => t.n)).toEqual([1, 2, 3]);
+    expect(p?.tracks[2].url).toBeUndefined();
+    expect(p?.appleUrl).toBe('https://music.apple.com/us/album/3');
+    expect(parseLookup({ results: [album(3, 'X')] })).toBeNull();
+  });
+
+  it('ignores a preview address that is not https', () => {
+    expect(parseLookup({ results: [song(1, 'One', 'http://insecure/1.m4a')] })?.tracks[0].url).toBeUndefined();
+  });
+
+  it('finds an album by barcode first', async () => {
+    const seen: string[] = [];
+    const p = await findPreview({ artist: 'Soundgarden', title: 'Badmotorfinger', barcode: '0075021637422' }, fakeFetch({ 'lookup?upc=075021637422': { results: [album(3, 'Badmotorfinger'), song(1, 'Rusty Cage')] } }, seen));
+    expect(p?.tracks[0].name).toBe('Rusty Cage');
+    expect(seen).toHaveLength(1);
+  });
+
+  it('falls back to a search by band and title when the barcode is unknown', async () => {
+    const seen: string[] = [];
+    const p = await findPreview({ artist: 'Soundgarden', title: 'Badmotorfinger', barcode: '0075021637422' }, fakeFetch({
+      'search?': { results: [album(3, 'Badmotorfinger')] },
+      [lookupIdUrl(3, 'US').split('?')[1]]: { results: [album(3, 'Badmotorfinger'), song(1, 'Rusty Cage'), song(2, 'Outshined')] },
+    }, seen));
+    expect(p?.tracks.map(t => t.name)).toEqual(['Rusty Cage', 'Outshined']);
+    expect(seen[0]).toContain('lookup?upc=');
+    expect(seen.some(u => u.includes('search?') && u.includes('term=Soundgarden+Badmotorfinger'))).toBe(true);
+  });
+
+  it('tries the Brazilian store when the US one has no match', async () => {
+    const seen: string[] = [];
+    const p = await findPreview({ artist: 'Fresno', title: 'Eu Nunca Fui Embora' }, fakeFetch({
+      'country=BR&': { results: [] },
+    }, seen));
+    expect(p).toBeNull();
+    expect(seen.filter(u => u.includes('country=US')).length).toBe(1);
+    expect(seen.filter(u => u.includes('country=BR')).length).toBe(1);
+    const q = await findPreview({ artist: 'Fresno', title: 'Eu Nunca Fui Embora' }, fakeFetch({
+      'search?term=Fresno+Eu+Nunca+Fui+Embora&media=music&entity=album&limit=8&country=BR': { results: [album(7, 'Eu Nunca Fui Embora', 'Fresno')] },
+      'id=7': { results: [album(7, 'Eu Nunca Fui Embora', 'Fresno'), song(1, 'Intro')] },
+    }));
+    expect(q?.tracks[0].name).toBe('Intro');
+  });
+
+  it('says null when the match has no playable clips, and throws when Apple is down', async () => {
+    const noClips = fakeFetch({ 'search?': { results: [album(3, 'Badmotorfinger')] }, 'id=3': { results: [album(3, 'Badmotorfinger'), song(1, 'One', '')] } });
+    expect(await findPreview({ artist: 'Soundgarden', title: 'Badmotorfinger' }, noClips)).toBeNull();
+    await expect(findPreview({ artist: 'a', title: 'b' }, fakeFetch({ 'search?': new Response('busy', { status: 503 }) }))).rejects.toThrow('503');
+  });
+
+  it('formats durations', () => {
+    expect(clock(245000)).toBe('4:05');
+    expect(clock(undefined)).toBe('');
+    expect(clock(59600)).toBe('1:00');
+  });
+});
