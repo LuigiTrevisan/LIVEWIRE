@@ -71,8 +71,8 @@ describe('previews', () => {
       'country=BR&': { results: [] },
     }, seen));
     expect(p).toBeNull();
-    expect(seen.filter(u => u.includes('country=US')).length).toBe(2);
-    expect(seen.filter(u => u.includes('country=BR')).length).toBe(2);
+    expect(seen.filter(u => u.includes('country=US')).length).toBe(3);
+    expect(seen.filter(u => u.includes('country=BR')).length).toBe(3);
     const q = await findPreview({ artist: 'Fresno', title: 'Eu Nunca Fui Embora' }, fakeFetch({
       'search?term=Fresno+Eu+Nunca+Fui+Embora&media=music&entity=album&limit=25&country=BR': { results: [album(7, 'Eu Nunca Fui Embora', 'Fresno')] },
       'id=7': { results: [album(7, 'Eu Nunca Fui Embora', 'Fresno'), song(1, 'Intro')] },
@@ -130,6 +130,52 @@ describe('previews', () => {
 
   it('links to Apple Music search', () => {
     expect(appleSearchUrl({ artist: 'Failure', title: 'Fantastic Planet' })).toBe('https://music.apple.com/search?term=Failure+Fantastic+Planet');
+  });
+
+  const inColl = (cid: number, t: ReturnType<typeof song>) => ({ ...t, collectionId: cid });
+
+  it('does not take another band for this one because their names share letters', () => {
+    const json = { results: [album(1, 'Fantastic Planet - Single', 'FA'), album(2, 'Fantastic Planet', 'Failure')] };
+    expect(pickAlbum(json, { artist: 'Failure', title: 'Fantastic Planet' })).toBe(2);
+    expect(pickAlbum({ results: [album(1, 'Fantastic Planet - Single', 'FA')] }, { artist: 'Failure', title: 'Fantastic Planet' })).toBeNull();
+    expect(pickAlbum({ results: [album(1, 'Soundgarden Live', 'Soundgarden & Friends')] }, { artist: 'Soundgarden', title: 'Soundgarden Live' })).toBe(1);
+  });
+
+  it('skips singles, remix and live releases that share the title, but takes remasters and anniversary editions', () => {
+    const a = { artist: 'King Crimson', title: 'Larks’ Tongues in Aspic' };
+    expect(pickAlbum({ results: [album(1, "Larks' Tongues In Aspic (2023 Elemental Mixes)", 'King Crimson')] }, a)).toBeNull();
+    expect(pickAlbum({ results: [album(1, "Larks' Tongues In Aspic (2023 Elemental Mixes)", 'King Crimson'), album(2, "Larks' Tongues In Aspic (40th Anniversary Series)", 'King Crimson')] }, a)).toBe(2);
+    expect(pickAlbum({ results: [album(3, 'Dirt (Live)', 'Alice In Chains'), album(4, 'Dirt (Remastered)', 'Alice In Chains'), album(5, 'Dirt', 'Alice In Chains')] }, { artist: 'Alice in Chains', title: 'Dirt' })).toBe(5);
+    // When the album itself is a live record, "live" is its name.
+    expect(pickAlbum({ results: [album(6, 'Live', 'Alice In Chains')] }, { artist: 'Alice in Chains', title: 'Live' })).toBe(6);
+    expect(pickAlbum({ results: [album(7, 'MTV Unplugged (Live)', 'Alice In Chains')] }, { artist: 'Alice in Chains', title: 'MTV Unplugged (Live)' })).toBe(7);
+  });
+
+  it('reads only one edition when a barcode matches several, so songs are not listed twice', () => {
+    const json = { results: [
+      album(10, 'Badmotorfinger (25th Anniversary / Remastered 2016)', 'Soundgarden'), inColl(10, song(1, 'Rusty Cage (Remastered 2016)')), inColl(10, song(2, 'Outshined (Remastered 2016)')),
+      album(11, 'Badmotorfinger', 'Soundgarden'), inColl(11, song(1, 'Rusty Cage')), inColl(11, song(2, 'Outshined')),
+    ] };
+    const p = parseLookup(json, { artist: 'Soundgarden', title: 'Badmotorfinger' });
+    expect(p?.tracks.map(t => t.name)).toEqual(['Rusty Cage', 'Outshined']);
+    expect(p?.appleUrl).toBe('https://music.apple.com/us/album/11');
+  });
+
+  it('ignores a barcode match that is a different album', () => {
+    const json = { results: [album(10, 'Something Else', 'Other Band'), inColl(10, song(1, 'Nope'))] };
+    expect(parseLookup(json, { artist: 'Acid Bath', title: 'When the Kite String Pops' })).toBeNull();
+  });
+
+  it('searches with a straight apostrophe, and finds the band by name when the albums did not give away its id', async () => {
+    const seen: string[] = [];
+    const p = await findPreview({ artist: 'Chat Pile', title: 'God’s Country' }, fakeFetch({
+      'entity=musicArtist': { results: [{ wrapperType: 'artist', artistId: 99, artistName: 'Chat Pile' }] },
+      'lookup?id=99&entity=album': { results: [{ wrapperType: 'artist', artistId: 99, artistName: 'Chat Pile' }, album(55, "God's Country", 'Chat Pile')] },
+      'id=55&': { results: [album(55, "God's Country", 'Chat Pile'), song(1, 'Slaughterhouse')] },
+    }, seen));
+    expect(p?.tracks[0].name).toBe('Slaughterhouse');
+    expect(seen.some(u => u.includes('%E2%80%99'))).toBe(false);
+    expect(seen[0]).toContain("term=Chat+Pile+God%27s+Country");
   });
 
   it('formats durations', () => {

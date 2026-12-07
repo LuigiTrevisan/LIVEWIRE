@@ -26,11 +26,17 @@ export const upcOf = (barcode: string | null | undefined): string | null => {
   return digits.length >= 8 ? digits : null;
 };
 
+/** Apple's search finds nothing for a curly apostrophe, so searches always use the straight one. */
+const plain = (s: string): string => s.replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'");
+
 export const searchUrl = (a: AlbumRef, country: string): string =>
-  `${ITUNES}/search?${new URLSearchParams({ term: `${a.artist} ${a.title}`, media: 'music', entity: 'album', limit: '25', country })}`;
+  `${ITUNES}/search?${new URLSearchParams({ term: plain(`${a.artist} ${a.title}`), media: 'music', entity: 'album', limit: '25', country })}`;
 /** Matches the album's own title only, so the band's other releases cannot crowd it out of the results. */
 export const titleSearchUrl = (a: AlbumRef, country: string): string =>
-  `${ITUNES}/search?${new URLSearchParams({ term: a.title, media: 'music', entity: 'album', attribute: 'albumTerm', limit: '50', country })}`;
+  `${ITUNES}/search?${new URLSearchParams({ term: plain(a.title), media: 'music', entity: 'album', attribute: 'albumTerm', limit: '50', country })}`;
+/** Finds the band itself, for when no album result gave away its id. */
+export const artistSearchUrl = (a: AlbumRef, country: string): string =>
+  `${ITUNES}/search?${new URLSearchParams({ term: plain(a.artist), media: 'music', entity: 'musicArtist', limit: '5', country })}`;
 /** Every album Apple lists for a band, by the band's id. */
 export const catalogueUrl = (artistId: number, country: string): string =>
   `${ITUNES}/lookup?${new URLSearchParams({ id: String(artistId), entity: 'album', limit: '200', country })}`;
@@ -49,21 +55,36 @@ export const fold = (s: string): string =>
 /** "Nevermind (Deluxe Edition)" and "Nevermind - Remastered" are both "nevermind". */
 const baseTitle = (s: string): string => fold(s.replace(/\s*[([].*?[)\]]/g, '').replace(/\s+[-\u2013\u2014]\s+.*$/, ''));
 
+/** Same band: equal names, or one is the other's whole words ("Soundgarden" in "Soundgarden & Friends"), never a few letters ("FA" in "Failure"). */
 const sameArtist = (a: string, b: string): boolean => {
   const x = fold(a), y = fold(b);
-  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+  return !!x && !!y && (x === y || ` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `));
 };
 
-/** The search result that is this album: same band, same title once edition notes are ignored. The plain edition wins. */
+/** What a title carries besides its name: "(Deluxe Edition)" and "- Single" both count. */
+const extrasOf = (s: string): string => [...(s.match(/[([].*?[)\]]/g) ?? []), s.match(/\s[-\u2013\u2014]\s+(.*)$/)?.[1] ?? ''].join(' ');
+/** Releases that share an album's name but are another thing: its singles, remixes, live and demo versions, tributes. */
+const OTHER_RELEASE = /\b(singles?|ep|mix(es)?|remix(es|ed)?|live|demos?|instrumentals?|karaoke|tribute|sessions?|acoustic|rarities|outtakes?|sampler|lullaby|covers?)\b/i;
+const SAME_ALBUM_AGAIN = /\b(remaster(ed)?|anniversary|deluxe|expanded|edition|reissue|bonus|version|stereo|mono)\b/i;
+
+/** How well an Apple album name is this album: 0 the plain title, 1 a remaster or deluxe of it, 2 something else with its name; `null` not it. */
+function rankOf(collectionName: string, a: AlbumRef): number | null {
+  if (baseTitle(collectionName) !== baseTitle(a.title)) return null;
+  if (fold(collectionName) === fold(a.title)) return 0;
+  const extra = extrasOf(collectionName), wanted = extrasOf(a.title);
+  if (OTHER_RELEASE.test(extra) && !OTHER_RELEASE.test(wanted)) return null;
+  return SAME_ALBUM_AGAIN.test(extra) ? 1 : 2;
+}
+
+/** The search result that is this album: same band, same title once edition notes are ignored. The plain edition wins, then a remaster. */
 export function pickAlbum(json: unknown, a: AlbumRef): number | null {
-  const wanted = baseTitle(a.title);
-  if (!wanted) return null;
+  if (!baseTitle(a.title)) return null;
   const hits = (Array.isArray(obj(json).results) ? (obj(json).results as unknown[]) : [])
     .map(obj)
-    .filter(r => num(r.collectionId) != null && str(r.collectionName) && sameArtist(str(r.artistName) ?? '', a.artist) && baseTitle(str(r.collectionName)!) === wanted);
-  const plain = hits.find(r => fold(str(r.collectionName)!) === fold(a.title));
-  const hit = plain ?? hits[0];
-  return hit ? (num(hit.collectionId) ?? null) : null;
+    .map((r, i) => ({ r, i, k: num(r.collectionId) != null && str(r.collectionName) && sameArtist(str(r.artistName) ?? '', a.artist) ? rankOf(str(r.collectionName)!, a) : null }))
+    .filter((h): h is { r: Json; i: number; k: number } => h.k != null)
+    .sort((x, y) => x.k - y.k || x.i - y.i);
+  return hits.length ? (num(hits[0].r.collectionId) ?? null) : null;
 }
 
 /** Apple's id for the band, read off any result that is theirs. */
@@ -73,16 +94,30 @@ export function artistIdOf(json: unknown, a: AlbumRef): number | null {
   return hit ? (num(hit.artistId) ?? null) : null;
 }
 
-/** Reads a `lookup` answer: the album comes first, then its songs. */
-export function parseLookup(json: unknown): AlbumPreview | null {
+/**
+ * Reads a `lookup` answer: albums first, each followed by its songs. A barcode can match several editions at once, so with `a` only the
+ * edition that is this album is read, and only its songs. Without it, the first album.
+ */
+export function parseLookup(json: unknown, a?: AlbumRef): AlbumPreview | null {
   const results = (Array.isArray(obj(json).results) ? (obj(json).results as unknown[]) : []).map(obj);
-  const songs = results.filter(r => r.wrapperType === 'track' && str(r.trackName));
+  const collections = results.filter(r => r.wrapperType === 'collection');
+  let chosen: Json | undefined = collections[0];
+  if (a && collections.length > 0) {
+    const ranked = collections
+      .map((r, i) => ({ r, i, k: str(r.collectionName) && sameArtist(str(r.artistName) ?? '', a.artist) ? rankOf(str(r.collectionName)!, a) : null }))
+      .filter((h): h is { r: Json; i: number; k: number } => h.k != null)
+      .sort((x, y) => x.k - y.k || x.i - y.i);
+    if (ranked.length === 0) return null;
+    chosen = ranked[0].r;
+  }
+  let songs = results.filter(r => r.wrapperType === 'track' && str(r.trackName));
+  const cid = num(chosen?.collectionId);
+  if (cid != null && songs.some(r => num(r.collectionId) != null)) songs = songs.filter(r => num(r.collectionId) === cid);
   if (songs.length === 0) return null;
-  const album = results.find(r => r.wrapperType === 'collection');
   const tracks = songs
     .sort((x, y) => (num(x.discNumber) ?? 1) - (num(y.discNumber) ?? 1) || (num(x.trackNumber) ?? 0) - (num(y.trackNumber) ?? 0))
     .map((r, i): PreviewTrack => ({ n: i + 1, name: str(r.trackName)!, ms: num(r.trackTimeMillis), url: str(r.previewUrl)?.startsWith('https://') ? str(r.previewUrl) : undefined }));
-  return { tracks, appleUrl: str(album?.collectionViewUrl) };
+  return { tracks, appleUrl: str(chosen?.collectionViewUrl) };
 }
 
 const playable = (p: AlbumPreview | null): p is AlbumPreview => !!p && p.tracks.some(t => t.url);
@@ -99,7 +134,7 @@ export async function findPreview(a: AlbumRef, doFetch: typeof fetch = (i, n) =>
   for (const country of STOREFRONTS) {
     if (upc) {
       // A barcode Apple rejects is not worth giving up over: the name search below still works.
-      const byCode = await getJson(lookupUpcUrl(upc, country), doFetch).then(parseLookup, () => null);
+      const byCode = await getJson(lookupUpcUrl(upc, country), doFetch).then(j => parseLookup(j, a), () => null);
       if (playable(byCode)) return byCode;
     }
     // Apple's search ranks a band's other releases above some albums, so there are three ways in:
@@ -116,6 +151,7 @@ export async function findPreview(a: AlbumRef, doFetch: typeof fetch = (i, n) =>
       const hit = await tryAlbum(await getJson(url, doFetch));
       if (hit) return hit;
     }
+    artistId ??= artistIdOf(await getJson(artistSearchUrl(a, country), doFetch), a);
     if (artistId != null) {
       const hit = await tryAlbum(await getJson(catalogueUrl(artistId, country), doFetch));
       if (hit) return hit;
