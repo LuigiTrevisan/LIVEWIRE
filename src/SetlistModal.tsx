@@ -37,6 +37,7 @@ function RecentBlock({ recent, upcoming, onPick, onPickLikely }: {
   const likely = recent.likely;
   return <>
     <p className="muted-note">{upcoming ? t('Setlists are added after a show, so here is what the band has been playing lately.') : t('That night has no setlist on setlist.fm yet. Here is what the band has been playing lately.')}</p>
+    {recent.tourAsked && <p className="muted-note">{t('No shows of "{tour}" on setlist.fm yet, so these are the band\'s latest shows.', { tour: recent.tourAsked })}</p>}
     {likely && <>
       <div className="form-label">{t('LIKELY SETLIST')}</div>
       <ul className="setlist-found"><li>
@@ -86,7 +87,7 @@ export function SetlistModal({ event, artistName, onClose, onSave, busy }: {
     try {
       const exact = upcoming ? [] : await api.findSetlists(artistName, event.event_date);
       setFound(exact);
-      if (exact.length === 0) setRecent(await api.findRecentSetlists(artistName));
+      if (exact.length === 0) setRecent(await api.findRecentSetlists(artistName, event.event_name));
     }
     catch (err) { setLookupError(err instanceof Error ? err.message : t('Setlist lookup is not available right now.')); }
     finally { setSearching(false); }

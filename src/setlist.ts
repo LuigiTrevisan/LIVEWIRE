@@ -39,6 +39,8 @@ export interface RecentSetlists {
   /** The band's page on setlist.fm, credited as the source of the likely list. */
   artistUrl: string | null;
   tour: string | null;
+  /** The tour named on the show, when setlist.fm has no nights under it (so another tour is shown). */
+  tourAsked?: string | null;
   recent: SetlistCandidate[];
   likely: LikelySetlist | null;
 }
@@ -210,26 +212,39 @@ export const MIN_FOR_LIKELY = 3;
 
 const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
 
+/** "CARTA DE ADEUS Tour" and "Carta de Adeus" are the same tour; "Sinfonia'26" is not. */
+const tourWords = (v: string) => plain(v).replace(/\b(tour|turne|world|live|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+export function sameTour(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = tourWords(a ?? '');
+  const y = tourWords(b ?? '');
+  if (x.length < 3 || y.length < 3) return false;
+  return x === y || x.includes(y) || y.includes(x);
+}
+
 /**
- * The band's latest nights that already have a setlist, newest first. If most of them belong to one
- * tour, only that tour counts; with too few from it, the last year of shows stands in.
+ * The band's latest nights that already have a setlist, newest first. If the show names a tour and
+ * setlist.fm has nights under it, those are the ones. Otherwise, if most of the newest nights belong
+ * to one tour, only that tour counts; with too few from it, the last year of shows stands in.
  */
-export function recentShows(found: SetlistCandidate[], today: string, max = 10): { tour: string | null; shows: SetlistCandidate[] } {
+export function recentShows(found: SetlistCandidate[], today: string, max = 10, tourHint?: string | null): { tour: string | null; shows: SetlistCandidate[]; hintMatched: boolean } {
   // The same night can turn up on two pages when setlists are added while we read them.
   const unique = [...new Map(found.map(c => [c.id || `${c.date}|${c.venue}`, c])).values()];
   const played = unique
     .filter(c => c.date && c.date <= today && c.sets.length > 0)
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-  if (!played.length) return { tour: null, shows: [] };
+  if (!played.length) return { tour: null, shows: [], hintMatched: false };
+  if (tourHint) {
+    const asked = played.filter(c => sameTour(c.tour, tourHint));
+    if (asked.length) return { tour: asked[0].tour ?? null, shows: asked.slice(0, max), hintMatched: true };
+  }
   const newest = played[0];
   if (newest.tour) {
-    const sameTour = played.filter(c => c.tour === newest.tour);
-    if (sameTour.length >= MIN_FOR_LIKELY) return { tour: newest.tour, shows: sameTour.slice(0, max) };
+    const sameTourShows = played.filter(c => c.tour === newest.tour);
+    if (sameTourShows.length >= MIN_FOR_LIKELY) return { tour: newest.tour, shows: sameTourShows.slice(0, max), hintMatched: false };
   }
   const lately = played.filter(c => daysBetween(c.date as string, newest.date as string) <= 365);
-  return { tour: null, shows: lately.slice(0, max) };
+  return { tour: null, shows: lately.slice(0, max), hintMatched: false };
 }
-
 
 /**
  * A guess at the night: the songs played at most of the recent shows, in the order they usually come.

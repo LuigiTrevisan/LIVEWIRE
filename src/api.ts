@@ -262,8 +262,8 @@ export const api={
   }
  },
  /** The band's latest shows on setlist.fm and the list worked out from them. For a night that has no setlist yet. */
- async findRecentSetlists(artist:string):Promise<RecentSetlists>{
-  try{ return await request<RecentSetlists>(`/api/setlist/recent?${new URLSearchParams({artist})}`); }
+ async findRecentSetlists(artist:string,tour?:string|null):Promise<RecentSetlists>{
+  try{ return await request<RecentSetlists>(`/api/setlist/recent?${new URLSearchParams({artist,...(tour?{tour}:{})})}`); }
   catch(err){
     if(local()) throw new Error(t('Setlist lookup only works in the deployed app.'));
     throw err;

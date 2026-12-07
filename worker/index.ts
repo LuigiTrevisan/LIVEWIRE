@@ -562,13 +562,14 @@ export default {
    /* ---------- the band's recent shows + a likely setlist (setlist.fm) ---------- */
    if(url.pathname==='/api/setlist/recent'&&request.method==='GET'){
     const artistName=(url.searchParams.get('artist')??'').trim();
+    const tourHint=(url.searchParams.get('tour')??'').trim().slice(0,80)||null;
     const base=(env.SETLIST_API_BASE||SETLIST_API).replace(/\/+$/,'');
     const searchUrl=artistSearchUrl(base,artistName);
     if(!searchUrl) return json({error:'A band is needed to look up its recent shows.'},400);
     if(!env.SETLIST_API_KEY) return json({error:'Setlist lookup is not set up yet.'},503);
     // Same rule as above: setlist.fm data is only kept for a few minutes.
     const cache=(globalThis as unknown as {caches?:{default:Cache}}).caches?.default;
-    const cacheKey=new Request(`https://livewire.cache/setlist-recent?${new URLSearchParams({a:normName(artistName),d:new Date().toISOString().slice(0,10)})}`);
+    const cacheKey=new Request(`https://livewire.cache/setlist-recent?${new URLSearchParams({a:normName(artistName),t:normName(tourHint??''),d:new Date().toISOString().slice(0,10)})}`);
     const hit=cache?await cache.match(cacheKey):undefined;
     if(hit) return new Response(hit.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
     const headers={accept:'application/json','x-api-key':env.SETLIST_API_KEY,'accept-language':'en'};
@@ -585,17 +586,18 @@ export default {
      if(artist){
       const today=new Date().toISOString().slice(0,10);
       let found:SetlistCandidate[]=[];
-      let picked=recentShows([],today);
-      // Upcoming dates are listed too (empty), so a second page is sometimes needed to reach the shows already played.
-      for(let page=1;page<=2;page++){
+      let picked=recentShows([],today,10,tourHint);
+      // Upcoming dates are listed too (empty), and a tour named on the show can sit further back, so read a few pages.
+      const pagesToRead=tourHint?4:2;
+      for(let page=1;page<=pagesToRead;page++){
        const u=artistSetlistsUrl(base,artist.mbid,page) as string;
        const page_=await ask(u);
        if(!page_) break;
        found=found.concat(parseSetlistFm(page_));
-       picked=recentShows(found,today);
-       if(picked.shows.length>=5) break;
+       picked=recentShows(found,today,10,tourHint);
+       if(picked.shows.length>=5&&(!tourHint||picked.hintMatched)) break;
       }
-      result={artistUrl:artist.url,tour:picked.tour,recent:picked.shows.slice(0,5),likely:predictSetlist(picked.shows)};
+      result={artistUrl:artist.url,tour:picked.tour,tourAsked:tourHint&&!picked.hintMatched&&picked.shows.length?tourHint:null,recent:picked.shows.slice(0,5),likely:predictSetlist(picked.shows)};
      }
     }catch(err){ if(err instanceof Response) return err; throw err; }
     const body=JSON.stringify(result);

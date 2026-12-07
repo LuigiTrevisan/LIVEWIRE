@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artistSearchUrl, artistSetlistsUrl, parseSetlistFm, pickSetlistArtist, predictSetlist, recentShows } from '../src/setlist';
+import { artistSearchUrl, artistSetlistsUrl, parseSetlistFm, pickSetlistArtist, predictSetlist, recentShows, sameTour } from '../src/setlist';
 import type { SetlistCandidate } from '../src/setlist';
 
 const MBID = '5b11f4ce-a62d-471e-81fc-a69a8278c7da';
@@ -62,11 +62,43 @@ describe('recentShows', () => {
     expect(recentShows([a, { ...a }, show('2026-10-03', ['a'])], '2026-12-06').shows).toHaveLength(2);
   });
   it('says nothing when nothing has been played', () => {
-    expect(recentShows([], '2026-12-06')).toEqual({ tour: null, shows: [] });
+    expect(recentShows([], '2026-12-06')).toEqual({ tour: null, shows: [], hintMatched: false });
   });
   it('caps the number of shows', () => {
     const many = Array.from({ length: 15 }, (_, i) => show(`2026-10-${String(i + 1).padStart(2, '0')}`, ['a']));
     expect(recentShows(many, '2026-12-06').shows).toHaveLength(10);
+  });
+});
+
+describe('the tour named on the show', () => {
+  it('tells the same tour apart from another, ignoring case, accents and the word tour', () => {
+    expect(sameTour('CARTA DE ADEUS Tour', 'Carta de Adeus')).toBe(true);
+    expect(sameTour('Turnê Sinfonia', "Sinfonia'26")).toBe(true);
+    expect(sameTour('CARTA DE ADEUS Tour', "Sinfonia'26")).toBe(false);
+    expect(sameTour('Tour', 'World Tour')).toBe(false);
+    expect(sameTour(null, 'X Tour')).toBe(false);
+    expect(sameTour('', '')).toBe(false);
+  });
+  const mix = [
+    show('2026-12-04', ['a'], [], "Sinfonia'26"), show('2026-12-02', ['a'], [], "Sinfonia'26"), show('2026-11-28', ['a'], [], "Sinfonia'26"),
+    show('2026-06-10', ['b'], [], 'Carta de Adeus Tour'), show('2026-06-08', ['b'], [], 'Carta de Adeus Tour'),
+  ];
+  it('prefers the tour the show names, even when another one is newer', () => {
+    const r = recentShows(mix, '2026-12-06', 10, 'CARTA DE ADEUS Tour');
+    expect(r.hintMatched).toBe(true);
+    expect(r.tour).toBe('Carta de Adeus Tour');
+    expect(r.shows.map(s => s.date)).toEqual(['2026-06-10', '2026-06-08']);
+  });
+  it('lists that tour even when it has fewer than three nights', () => {
+    expect(recentShows(mix, '2026-12-06', 10, 'carta de adeus').shows).toHaveLength(2);
+  });
+  it('falls back to the newest tour when setlist.fm has nothing under the named one', () => {
+    const r = recentShows(mix, '2026-12-06', 10, 'Some Other Tour');
+    expect(r.hintMatched).toBe(false);
+    expect(r.tour).toBe("Sinfonia'26");
+  });
+  it('behaves as before without a hint', () => {
+    expect(recentShows(mix, '2026-12-06').tour).toBe("Sinfonia'26");
   });
 });
 

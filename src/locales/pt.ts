@@ -343,6 +343,7 @@ export const pt: Record<string, string> = {
   "No shows in the log yet.": "Nenhum show no registro ainda.",
   "No shows marked as attended in {year}.": "Nenhum show marcado como “fui” em {year}.",
   "No shows match.": "Nenhum show encontrado.",
+  "No shows of \"{tour}\" on setlist.fm yet, so these are the band's latest shows.": "Ainda não há shows de \"{tour}\" no setlist.fm, então estes são os shows mais recentes da banda.",
   "No studio albums found for this band.": "Nenhum álbum de estúdio encontrado para esta banda.",
   "No ticket": "Sem ingresso",
   "No ticket yet": "Sem ingresso ainda",
