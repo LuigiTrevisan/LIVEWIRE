@@ -637,7 +637,9 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 /* ---------- file viewer (tickets, PDFs) ---------- */
 .file-viewer { z-index: 24; }
 .file-viewer .lightbox-stage { padding: 0 56px 8px; }
-.file-pdf { width: 100%; height: 100%; border: 0; background: #fff; box-shadow: 0 24px 60px -20px #000; }
+.file-pdf-scroll { width: 100%; height: 100%; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y pinch-zoom; overscroll-behavior: contain; }
+.file-pdf-page { display: block; margin: 0 auto 10px; background: #fff; box-shadow: 0 24px 60px -20px #000; max-width: none; }
+.file-pdf-note { margin: 0; padding: 40px 20px; text-align: center; color: var(--muted, #aaa); font-size: 14px; }
 .file-viewer .file-title { font-size: 22px; overflow-wrap: anywhere; }
 .file-viewer .lightbox-actions a { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .file-hint { text-transform: none !important; }
