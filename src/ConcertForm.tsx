@@ -21,6 +21,8 @@ export interface ConcertFormValues {
   /** Optional genres for new bands added through the lineup field, keyed by normalized band name. */
   lineup_genres: Record<string, string>;
   event_name: string;
+  /** This band's own tour: not shared with the other bands on the night. */
+  tour: string;
   event_date: string;
   venue: string;
   country: string;
@@ -54,6 +56,7 @@ function toValues(event: ConcertEvent | null, prefill: Partial<ConcertEvent> | u
     show_type: initialType,
     lineup_genres: {},
     event_name: src?.event_name ?? '',
+    tour: event?.tour ?? '',
     event_date: src?.event_date ?? '',
     venue: src?.venue ?? '',
     country: src?.country ?? DEFAULT_COUNTRY,
@@ -192,8 +195,12 @@ export function ConcertFormModal({ event, prefill, billNames = [], initialType =
           <small className="hint">{typeInfo.hint}</small>
         </div>}
         <div className="form-label">
-          <label htmlFor="show-event">{t('Tour / event')}</label>
-          <input id="show-event" value={v.event_name} onChange={e => set({ event_name: e.target.value })} placeholder={t('Tour, festival or event name')}/>
+          <label htmlFor="show-event">{t('Event')}</label>
+          <input id="show-event" value={v.event_name} onChange={e => set({ event_name: e.target.value })} placeholder={t('Festival or event name')}/>
+        </div>
+        <div className="form-label">
+          <label htmlFor="show-tour">{t('Tour')}</label>
+          <input id="show-tour" value={v.tour} onChange={e => set({ tour: e.target.value })} maxLength={120} placeholder={t("This band's tour, if it has one")}/>
         </div>
         {joining ? <p className="new-band join-note">
           <span>{rich('Adding to **{title}** as {role}. Date and place come from that night.', { title: join!.title, role: ROLE_LABEL[roleFor(join!.type, false)].toLowerCase() })}</span>

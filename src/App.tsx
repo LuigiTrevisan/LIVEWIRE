@@ -220,6 +220,7 @@ function App() {
       lineup_genres: values.lineup_genres,
       show_type: values.show_type,
       event_name: values.event_name || null,
+      tour: values.tour.trim() || null,
       event_date: values.event_date || null,
       venue: values.venue || null,
       city: values.city || null,

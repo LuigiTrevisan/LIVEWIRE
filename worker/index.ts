@@ -137,7 +137,7 @@ const genreMap=(v:unknown):Record<string,string>=>{
   if(v&&typeof v==='object'&&!Array.isArray(v)) for(const [k,g] of Object.entries(v as Row)) out[k]=String(g??'');
   return out;
 };
-const EVENT_COLS=['artist_id','event_name','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role'];
+const EVENT_COLS=['artist_id','event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role'];
 
 /** Everything the night planner needs: bands, shows, and which shows hold memories or files. */
 async function loadArchive(db:D1Database){
@@ -161,8 +161,8 @@ async function applyPlanD1(db:D1Database,media:R2Bucket,plan:NightPlan,idempoten
   const st:D1PreparedStatement[]=[];
   for(const a of plan.newArtists) st.push(db.prepare(`${insert} INTO artists(id,name,genre,status,priority,status_source) VALUES(?,?,?,?,3,'derived')`).bind(a.id,a.name,a.genre,a.status??'want'));
   for(const e of plan.insert){
-    st.push(db.prepare(`${insert} INTO events(id,artist_id,night_id,role,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`)
-      .bind(e.id,e.artist_id,e.night_id??null,e.role??null,e.event_name??null,e.event_date??null,e.venue??null,e.city??null,e.state??null,e.country??'Brazil',e.ticket_status,e.ticket_price??null,e.currency??null,e.ticket_url??null,e.travel_notes??null,e.rating??null,e.review??null,e.setlist_url??null));
+    st.push(db.prepare(`${insert} INTO events(id,artist_id,night_id,role,event_name,tour,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`)
+      .bind(e.id,e.artist_id,e.night_id??null,e.role??null,e.event_name??null,e.tour??null,e.event_date??null,e.venue??null,e.city??null,e.state??null,e.country??'Brazil',e.ticket_status,e.ticket_price??null,e.currency??null,e.ticket_url??null,e.travel_notes??null,e.rating??null,e.review??null,e.setlist_url??null));
   }
   for(const u of plan.update){
     const cols=Object.keys(u.patch).filter(k=>EVENT_COLS.includes(k));
@@ -370,7 +370,7 @@ export default {
     if(setlist_url&&!isUrl(setlist_url)) return json({error:'Setlist URL must start with http:// or https://.'},400);
     const arch=await loadArchive(env.DB);
     const before=await snapshot(env.DB);
-    const fields:Partial<ConcertEvent>={artist_id:artist.id,event_name:strOrNull(b.event_name),event_date,venue:strOrNull(b.venue),city:strOrNull(b.city),state:strOrNull(b.state),country:strOrNull(b.country)??'Brazil',ticket_status,ticket_price,currency:strOrNull(b.currency)??(ticket_price!==null?'BRL':null),ticket_url,travel_notes:strOrNull(b.travel_notes),rating,review:strOrNull(b.review),setlist_url};
+    const fields:Partial<ConcertEvent>={artist_id:artist.id,event_name:strOrNull(b.event_name),tour:strOrNull(b.tour)?.slice(0,120)??null,event_date,venue:strOrNull(b.venue),city:strOrNull(b.city),state:strOrNull(b.state),country:strOrNull(b.country)??'Brazil',ticket_status,ticket_price,currency:strOrNull(b.currency)??(ticket_price!==null?'BRL':null),ticket_url,travel_notes:strOrNull(b.travel_notes),rating,review:strOrNull(b.review),setlist_url};
     const {plan,eventId}=planNightSave({artists:arch.artists,events:arch.events,keep:arch.keep,targetId:null,joinNightId:strOrNull(b.night_id),fields,bill:Array.isArray(b.lineup)?b.lineup.map(String):[],genres:genreMap(b.lineup_genres),type:isShowType(b.show_type)?b.show_type:'support',newId:id});
     await applyPlanD1(env.DB,env.MEDIA,plan);
     await syncStatuses(env.DB,before);
@@ -384,7 +384,7 @@ export default {
     if(!existing) return json({error:'Concert not found.'},404);
     const before=await snapshot(env.DB);
     const b=await request.json() as Record<string,unknown>;
-    const allowed=['event_name','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist'];
+    const allowed=['event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist'];
     const fields:Record<string,unknown>={};
     for(const k of allowed){
       if(!(k in b)) continue;
@@ -393,6 +393,7 @@ export default {
       else if(k==='event_date'){value=strOrNull(value);if(value&&!isDate(value as string))return json({error:'Date must be in YYYY-MM-DD format.'},400);}
       else if(k==='ticket_price'){const n=numOrNull(value);if(value!==null&&value!==''&&n===null)return json({error:'Ticket price must be a valid number.'},400);if(n!==null&&n<0)return json({error:'Ticket price cannot be negative.'},400);value=n;}
       else if(k==='rating'){value=clampRating(value);}
+      else if(k==='tour'){value=strOrNull(value);if(typeof value==='string')value=value.slice(0,120);}
       else if(k==='ticket_url'||k==='setlist_url'){value=strOrNull(value);if(value&&!isUrl(value as string))return json({error:'URL must start with http:// or https://.'},400);}
       else if(k==='setlist'){const p=planSetlist(value);if(!p.ok)return json({error:p.error},400);value=p.value?JSON.stringify(p.value):null;}
       else value=strOrNull(value);
@@ -732,8 +733,8 @@ export default {
       if((ticketUrl&&!isUrl(ticketUrl))||(setlistUrl&&!isUrl(setlistUrl))){skipped++;continue;}
       const ticketStatus=isTicketStatus(e.ticket_status)?e.ticket_status:'none';
       const importedSetlist=parseSetlistColumn(e.setlist);
-      await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null).run();
+      await env.DB.prepare('INSERT INTO events(id,artist_id,event_name,tour,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),strOrNull(e.tour)?.slice(0,120)??null,date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null).run();
       eventMap.set(sourceEventId,sourceEventId);
       importedEvents++;
     }

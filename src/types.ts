@@ -27,6 +27,8 @@ export interface ConcertEvent {
   /** Legacy: bill names stored as text. Migrated into one show per band; kept null afterwards. */
   lineup?: string[] | null;
   event_name?: string | null;
+  /** This band's tour. Unlike event_name it is not shared with the rest of the night. */
+  tour?: string | null;
   event_date?: string | null;
   venue?: string | null;
   city?: string | null;

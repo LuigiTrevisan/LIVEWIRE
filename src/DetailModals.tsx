@@ -140,7 +140,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetl
 
   return <Modal title={event.event_name??artist?.name??t('Concert')} kicker={t('SHOW FILE / PRIVATE COLLECTION')} onClose={onClose} wide>
     <h2 className="modal-title">{artist?.name??event.artist_name??t('Unknown artist')}</h2>
-    <div className="modal-sub">{[sameNight.length>0&&event.role?ROLE_LABEL[event.role]:null,event.event_name,fmtDate(event.event_date)].filter(Boolean).join(' · ')||t('Concert record')}</div>
+    <div className="modal-sub">{[sameNight.length>0&&event.role?ROLE_LABEL[event.role]:null,event.event_name,event.tour&&normName(event.tour)!==normName(event.event_name??'')?event.tour:null,fmtDate(event.event_date)].filter(Boolean).join(' · ')||t('Concert record')}</div>
     {Array.isArray(event.lineup)&&event.lineup.length>0&&<div className="lineup-strip">
       <span>{t('WITH')}</span>
       {event.lineup.map(name=><em key={name}>{name}</em>)}
