@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { countdown, daysBetween, norm, place, today } from '../src/format';
-import { groupLegacyNights, groupNights, needsAttendanceCheck, phaseOf, sectionShows, statusForDate } from '../src/shows';
+import { billParts, groupLegacyNights, groupNights, needsAttendanceCheck, phaseOf, sectionShows, statusForDate } from '../src/shows';
 import type { ConcertEvent } from '../src/types';
 
 const T = '2026-11-30';
@@ -152,5 +152,24 @@ describe('groupNights (night_id)', () => {
 
   it('never merges records that have no night_id', () => {
     expect(groupNights([mk('a', {}), mk('b', {})])).toHaveLength(2);
+  });
+});
+
+describe('billParts()', () => {
+  const nameOf = (e: ConcertEvent) => e.artist_name ?? '';
+  const night = (...es: ConcertEvent[]) => es;
+  it('prints a lone headliner large and everyone else on the with line', () => {
+    const n = night(ev('Simple Plan', { role: 'headliner', lineup: ['Fresno', 'All Time Low'] }), ev('Set It Off', { role: 'opener' }), ev('Fresno', { role: 'opener' }));
+    expect(billParts(n, nameOf)).toEqual({ top: ['Simple Plan'], with: ['Set It Off', 'Fresno', 'All Time Low'] });
+  });
+  it('stacks co-headliners and keeps openers on the with line', () => {
+    const n = night(ev('Faith No More', { role: 'cohead' }), ev('Mastodon', { role: 'cohead' }), ev('Alice In Chains', { role: 'cohead' }), ev('Local Band', { role: 'opener' }));
+    expect(billParts(n, nameOf)).toEqual({ top: ['Faith No More', 'Mastodon', 'Alice In Chains'], with: ['Local Band'] });
+  });
+  it('falls back to the first act when no roles are set', () => {
+    expect(billParts(night(ev('Acid King'), ev('Hirax')), nameOf)).toEqual({ top: ['Acid King'], with: ['Hirax'] });
+  });
+  it('handles an empty night', () => {
+    expect(billParts([], nameOf)).toEqual({ top: [], with: [] });
   });
 });

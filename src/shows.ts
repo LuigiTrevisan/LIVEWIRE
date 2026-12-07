@@ -130,6 +130,21 @@ export function billWith(night: ConcertEvent[], nameOf: (e: ConcertEvent) => str
   return out;
 }
 
+/** Who is printed large on a ticket (headliners and co-headliners) and who goes on the "with" line. */
+export function billParts(night: ConcertEvent[], nameOf: (e: ConcertEvent) => string): { top: string[]; with: string[] } {
+  if (!night.length) return { top: [], with: [] };
+  const named = night.filter(e => e.role === 'headliner' || e.role === 'cohead');
+  const topEvents = named.length ? named : [night[0]];
+  const seen = new Set<string>();
+  const top: string[] = [];
+  for (const e of topEvents) { const n = nameOf(e).trim(); if (n && !seen.has(norm(n))) { seen.add(norm(n)); top.push(n); } }
+  const rest: string[] = [];
+  const add = (n: string) => { const k = norm(n); if (n.trim() && !seen.has(k)) { seen.add(k); rest.push(n.trim()); } };
+  night.filter(e => !topEvents.includes(e)).forEach(e => add(nameOf(e)));
+  night.forEach(e => (e.lineup ?? []).forEach(add));
+  return { top, with: rest };
+}
+
 const ROLE_RANK: Record<string, number> = { headliner: 0, cohead: 1, opener: 2, act: 3 };
 
 export function groupNights(sorted: ConcertEvent[], nameOf: (e: ConcertEvent) => string = e => e.artist_name ?? ''): Night[] {
