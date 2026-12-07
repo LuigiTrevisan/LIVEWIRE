@@ -55,6 +55,10 @@ export function fmtDate(v?: string | null, fallback?: string): string {
   return new Date(`${v}T12:00:00`).toLocaleDateString(localeTag(), { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+export function weekdayShort(v: string): string {
+  return new Date(`${v}T12:00:00`).toLocaleDateString(localeTag(), { weekday: 'short' }).replace('.', '').toUpperCase();
+}
+
 export function dateParts(v: string): { day: string; month: string; year: string } {
   const d = new Date(`${v}T12:00:00`);
   return {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ClipboardList, Disc3, Headphones, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
+import { ClipboardList, Disc3, LayoutGrid, List, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
@@ -13,6 +13,10 @@ import { normName } from './status';
 export const money = (n: number, currency = 'BRL') => {
   try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, maximumFractionDigits: 2 }).format(n); } catch { return `${currency} ${Math.round(n)}`; }
 };
+
+const VIEW_KEY = 'livewire-music-view';
+type MusicView = 'list' | 'covers';
+const savedView = (): MusicView => { try { return localStorage.getItem(VIEW_KEY) === 'covers' ? 'covers' : 'list'; } catch { return 'list'; } };
 
 export function Cover({ album, size = 56 }: { album: CoverSource; size?: number | 'fill' }) {
   const src = albumCover(album);
@@ -42,6 +46,8 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   onOpenBand: (a: Artist) => void;
 }) {
   const [byRating, setByRating] = useState(false);
+  const [view, setView] = useState<MusicView>(savedView);
+  const chooseView = (v: MusicView) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* not saved, still applied */ } };
   const totals = useMemo(() => musicTotals(albums), [albums]);
   const shown = useMemo(() => {
     const q = norm(query);
@@ -49,6 +55,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
     return byRating ? sortByRating(rows) : sortAlbums(rows);
   }, [albums, list, query, byRating]);
   const flat = byRating;
+  const covers = view === 'covers';
   const groups = useMemo(() => {
     if (flat) return shown.length ? [shown] : [];
     const m = new Map<string, Album[]>();
@@ -83,11 +90,22 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
     {albums.some(a => a.status === list) && <div className="sort-row" role="group" aria-label={t('Sort albums')}>
       <button type="button" className={!byRating ? 'chosen' : ''} aria-pressed={!byRating} onClick={() => setByRating(false)}>{t('By band')}</button>
       <button type="button" className={byRating ? 'chosen' : ''} aria-pressed={byRating} onClick={() => setByRating(true)}>{t('Best rated')}</button>
+      <span className="view-toggle" role="group" aria-label={t('View')}>
+        <button type="button" className={!covers ? 'chosen' : ''} aria-pressed={!covers} aria-label={t('List')} onClick={() => chooseView('list')}><List size={15}/></button>
+        <button type="button" className={covers ? 'chosen' : ''} aria-pressed={covers} aria-label={t('Covers')} onClick={() => chooseView('covers')}><LayoutGrid size={15}/></button>
+      </span>
     </div>}
     {list === 'owned' && (spent || totals.average !== null) && <p className="music-note">{[spent && t('Spent on CDs: {amount}', { amount: spent }), totals.average !== null && t('Average rating: {avg} · {n} rated', { avg: totals.average, n: totals.rated })].filter(Boolean).join(' · ')}</p>}
     {list === 'buy' && target && <p className="music-note">{t('Shopping list: {amount}', { amount: target })}</p>}
 
-    {groups.map(items => {
+    {covers && shown.length > 0 && <ul className="cover-grid">
+      {shown.map(a => <li key={a.id}><button type="button" onClick={() => onOpen(a)} aria-label={t('Open {name}', { name: a.title })}>
+        <span className="cover-art"><Cover album={a} size="fill"/>{a.rating != null && <span className="cover-rating" aria-label={t('Rated {n} out of 10', { n: a.rating })}>{a.rating}</span>}</span>
+        <b>{a.title}</b>
+        <small>{[a.artist, a.year].filter(Boolean).join(' · ')}</small>
+      </button></li>)}
+    </ul>}
+    {!covers && groups.map(items => {
       const band = flat ? undefined : bandOfAlbum(items[0], artists);
       return <section key={flat ? 'flat' : normName(items[0].artist)} className="album-group">
         {!flat && <div className="album-group-head">

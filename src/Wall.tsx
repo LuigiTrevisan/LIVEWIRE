@@ -1,10 +1,11 @@
 import { PosterStrip, type PosterItem } from './Posters';
 import { t, tn } from './i18n';
 import { useMemo } from 'react';
-import { ChevronRight, Ticket } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { Ticket } from './Ticket';
 import type { Artist, ConcertEvent } from './types';
 import { countdown, daysBetween, fmtDate, today } from './format';
-import { billWith, groupNights, needsAttendanceCheck, sectionShows } from './shows';
+import { billParts, groupNights, needsAttendanceCheck, sectionShows } from './shows';
 import { featuringEvents } from './status';
 
 const where = (e: ConcertEvent) => [e.venue, e.city].filter(Boolean).join(' · ');
@@ -90,15 +91,9 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
       <div className="section-title"><h2>{t('Next up')}</h2><button className="plain-link" onClick={() => onGoShows('upcoming')}>{t('All shows')} <ChevronRight size={14}/></button></div>
       {next && nextNight ? (() => {
         const lead = nextNight.events[0];
-        return <button className={`next-card${daysBetween(lead.event_date!, now) <= 14 ? ' soon' : ''}`} onClick={() => onOpenEvent(lead)}>
-          <span className="next-when"><strong>{countdown(lead.event_date!, now)}</strong><small>{fmtDate(lead.event_date)}</small></span>
-          <span className="next-what">
-            <strong>{nameOf(lead)}</strong>
-            {billWith(nextNight.events, nameOf).length > 0 && <em>{t('With')} {billWith(nextNight.events, nameOf).join(', ')}</em>}
-            <span>{[lead.event_name, where(lead)].filter(Boolean).join(' · ') || t('Venue not recorded')}</span>
-          </span>
-          <ChevronRight size={20}/>
-        </button>;
+        const bill = billParts(nextNight.events, nameOf);
+        return <div className="ticket-grid single"><Ticket id={nextNight.key} date={lead.event_date} now={now} hot top={bill.top} withNames={bill.with}
+          venue={[lead.event_name, where(lead)].filter(Boolean).join(' · ') || t('Venue not recorded')} onOpen={() => onOpenEvent(lead)}/></div>;
       })() : <p className="empty-state">{t('Nothing on the calendar.')} <button className="plain-link inline" onClick={onLog}>{t('Log a show')}</button> {t('when a ticket is booked.')}</p>}
     </section>
 
@@ -107,21 +102,11 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
       <div className="ticket-grid">
         {ticketNights.map(n => {
           const e = n.events[0];
-          const soon = e.event_date && daysBetween(e.event_date, now) <= 14;
-          return <button key={n.key} className={`ticket${soon ? ' soon' : ''}`} onClick={() => onOpenEvent(e)}>
-            <span className="ticket-body">
-              <small>{e.event_date ? `${fmtDate(e.event_date)}` : t('Date to confirm')}</small>
-              <strong>{nameOf(e)}</strong>
-              {billWith(n.events, nameOf).length > 0 && <em>{t('With')} {billWith(n.events, nameOf).join(', ')}</em>}
-              <span>{where(e) || e.event_name || t('Venue not recorded')}</span>
-            </span>
-            <span className="ticket-stub"><Ticket size={14}/>{e.event_date ? countdown(e.event_date, now) : t('No date yet')}<ChevronRight size={14}/></span>
-          </button>;
+          const bill = billParts(n.events, nameOf);
+          return <Ticket key={n.key} id={n.key} date={e.event_date} now={now} hot={!!e.event_date && daysBetween(e.event_date, now) <= 14}
+            top={bill.top} withNames={bill.with} venue={where(e) || e.event_name || t('Venue not recorded')} onOpen={() => onOpenEvent(e)}/>;
         })}
-        {undocumented.map(a => <button key={a.id} className="ticket" onClick={() => onOpenArtist(a)}>
-          <span className="ticket-body"><small>{t('Date to confirm')}</small><strong>{a.name}</strong><span>{t(a.genre)}</span></span>
-          <span className="ticket-stub"><Ticket size={14}/>{t('Add the details')}<ChevronRight size={14}/></span>
-        </button>)}
+        {undocumented.map(a => <Ticket key={a.id} id={a.id} now={now} top={[a.name]} venue={t(a.genre)} hint={t('Add the details')} onOpen={() => onOpenArtist(a)}/>)}
       </div>
     </section>}
 
