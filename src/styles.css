@@ -221,11 +221,11 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   background-size: 180px 180px;
 }
 .hero-stats { display: grid; background: #1a1916; border: 1px solid #2c2b26; border-left: 0; }
-.hero-stats button { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 14px 20px; border: 0; border-bottom: 1px solid #3b3932; background: transparent; text-align: left; }
+.hero-stats button { display: flex; justify-content: flex-start; align-items: center; gap: 18px; padding: 14px 20px; border: 0; border-bottom: 1px solid #3b3932; background: transparent; text-align: left; }
 .hero-stats button:last-child { border-bottom: 0; }
 .hero-stats button:hover { background: #22211d; }
-.hero-stats strong { font: 700 40px/.85 var(--display); }
-.hero-stats span { color: var(--bone-dim); text-align: right; }
+.hero-stats strong { font: 700 40px/.85 var(--display); min-width: 72px; }
+.hero-stats span { color: var(--bone-dim); text-align: left; }
 .nudge { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 26px; padding: 8px 8px 8px 14px; border-left: 3px solid var(--acid); background: var(--panel); color: var(--bone-dim); font-size: 13px; }
 .content-section { margin: 0 0 40px; }
 .section-title { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 12px; }
@@ -411,6 +411,7 @@ button.attachment-name { padding: 0; border: 0; background: none; font: inherit;
   .hero-stats { grid-template-columns: repeat(3, 1fr); border: 0; border-top: 1px solid #2c2b26; }
   .hero-stats button { flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border-bottom: 0; border-right: 1px solid #3b3932; }
   .hero-stats button:last-child { border-right: 0; }
+  .hero-stats strong { min-width: 0; }
   .hero-stats span { text-align: left; }
   .section-title h2 { font-size: 29px; }
   .content-section { margin-bottom: 32px; }
