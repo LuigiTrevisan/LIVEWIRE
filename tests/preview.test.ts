@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clock, findPreview, lookupIdUrl, parseLookup, pickAlbum, spotifyUrl, upcOf } from '../src/preview';
+import { appleSearchUrl, clock, findPreview, fold, lookupIdUrl, parseLookup, pickAlbum, spotifyUrl, upcOf } from '../src/preview';
 
 const album = (id: number, name: string, artist = 'Soundgarden') => ({ wrapperType: 'collection', collectionType: 'Album', collectionId: id, collectionName: name, artistName: artist, collectionViewUrl: `https://music.apple.com/us/album/${id}` });
 const song = (n: number, name: string, url: string | undefined = `https://audio-ssl.itunes.apple.com/${n}.m4a`, disc = 1) => ({ wrapperType: 'track', kind: 'song', trackName: name, trackNumber: n, discNumber: disc, trackTimeMillis: 240000 + n * 1000, previewUrl: url });
@@ -71,10 +71,10 @@ describe('previews', () => {
       'country=BR&': { results: [] },
     }, seen));
     expect(p).toBeNull();
-    expect(seen.filter(u => u.includes('country=US')).length).toBe(1);
-    expect(seen.filter(u => u.includes('country=BR')).length).toBe(1);
+    expect(seen.filter(u => u.includes('country=US')).length).toBe(2);
+    expect(seen.filter(u => u.includes('country=BR')).length).toBe(2);
     const q = await findPreview({ artist: 'Fresno', title: 'Eu Nunca Fui Embora' }, fakeFetch({
-      'search?term=Fresno+Eu+Nunca+Fui+Embora&media=music&entity=album&limit=8&country=BR': { results: [album(7, 'Eu Nunca Fui Embora', 'Fresno')] },
+      'search?term=Fresno+Eu+Nunca+Fui+Embora&media=music&entity=album&limit=25&country=BR': { results: [album(7, 'Eu Nunca Fui Embora', 'Fresno')] },
       'id=7': { results: [album(7, 'Eu Nunca Fui Embora', 'Fresno'), song(1, 'Intro')] },
     }));
     expect(q?.tracks[0].name).toBe('Intro');
@@ -84,6 +84,37 @@ describe('previews', () => {
     const noClips = fakeFetch({ 'search?': { results: [album(3, 'Badmotorfinger')] }, 'id=3': { results: [album(3, 'Badmotorfinger'), song(1, 'One', '')] } });
     expect(await findPreview({ artist: 'Soundgarden', title: 'Badmotorfinger' }, noClips)).toBeNull();
     await expect(findPreview({ artist: 'a', title: 'b' }, fakeFetch({ 'search?': new Response('busy', { status: 503 }) }))).rejects.toThrow('503');
+  });
+
+  it('compares names without punctuation, curly quotes, ampersands or a leading The', () => {
+    expect(fold('Larks’ Tongues in Aspic')).toBe(fold("Larks' Tongues In Aspic"));
+    expect(fold('Slaves & Bulldozers')).toBe(fold('Slaves and Bulldozers'));
+    expect(fold('The Money Store')).toBe('money store');
+    expect(pickAlbum({ results: [album(11, "Larks' Tongues In Aspic (40th Anniversary Series)", 'King Crimson')] }, { artist: 'King Crimson', title: 'Larks’ Tongues in Aspic' })).toBe(11);
+    expect(pickAlbum({ results: [album(12, 'Money Store', 'Death Grips')] }, { artist: 'Death Grips', title: 'The Money Store' })).toBe(12);
+  });
+
+  it('finds the album in the band catalogue when the combined search buries it', async () => {
+    const seen: string[] = [];
+    const p = await findPreview({ artist: 'Alice in Chains', title: 'Dirt' }, fakeFetch({
+      'term=Alice+in+Chains+Dirt': { results: [album(1, 'Dirt Remixes', 'Somebody Else')] },
+      'attribute=artistTerm': { results: [album(1, 'Facelift', 'Alice In Chains'), album(2, 'Dirt (Remastered)', 'Alice In Chains')] },
+      'id=2': { results: [album(2, 'Dirt (Remastered)', 'Alice In Chains'), song(1, 'Them Bones')] },
+    }, seen));
+    expect(p?.tracks[0].name).toBe('Them Bones');
+  });
+
+  it('still searches by name when Apple rejects the barcode', async () => {
+    const p = await findPreview({ artist: 'Soundgarden', title: 'Badmotorfinger', barcode: '0075021637422' }, fakeFetch({
+      'lookup?upc=': new Response('bad', { status: 400 }),
+      'search?': { results: [album(3, 'Badmotorfinger')] },
+      'id=3': { results: [album(3, 'Badmotorfinger'), song(1, 'Rusty Cage')] },
+    }));
+    expect(p?.tracks[0].name).toBe('Rusty Cage');
+  });
+
+  it('links to Apple Music search', () => {
+    expect(appleSearchUrl({ artist: 'Failure', title: 'Fantastic Planet' })).toBe('https://music.apple.com/search?term=Failure+Fantastic+Planet');
   });
 
   it('formats durations', () => {

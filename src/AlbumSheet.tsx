@@ -4,7 +4,7 @@ import type { Album } from './types';
 import { Modal } from './components';
 import { Cover } from './MusicPage';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
-import { clock, previewFor, spotifyUrl, type AlbumPreview } from './preview';
+import { appleSearchUrl, clock, previewFor, spotifyUrl, type AlbumPreview } from './preview';
 import { t } from './i18n';
 
 type Load = { state: 'loading' } | { state: 'ready'; preview: AlbumPreview } | { state: 'none' } | { state: 'failed' };
@@ -75,7 +75,7 @@ export function AlbumSheet({ album, lists, onEdit, onClose }: {
 
       <div className="form-label">{t('TRACKLIST')}</div>
       {load.state === 'loading' && <p className="muted-note small" role="status">{t('Looking for previews…')}</p>}
-      {load.state === 'none' && <p className="muted-note small" role="status">{t('No previews found for this album.')}</p>}
+      {load.state === 'none' && <p className="muted-note small" role="status">{t('No previews found for this album.')} <a href={appleSearchUrl(album)} target="_blank" rel="noopener noreferrer">{t('Search Apple Music')}</a></p>}
       {load.state === 'failed' && <p className="muted-note small" role="alert">{t('Could not load the previews. Check your connection.')} <button type="button" className="link-button" onClick={() => setAttempt(n => n + 1)}>{t('Try again')}</button></p>}
       {note && <p className="form-error" role="alert">{note}</p>}
 

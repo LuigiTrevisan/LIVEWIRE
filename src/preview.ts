@@ -27,17 +27,27 @@ export const upcOf = (barcode: string | null | undefined): string | null => {
 };
 
 export const searchUrl = (a: AlbumRef, country: string): string =>
-  `${ITUNES}/search?${new URLSearchParams({ term: `${a.artist} ${a.title}`, media: 'music', entity: 'album', limit: '8', country })}`;
+  `${ITUNES}/search?${new URLSearchParams({ term: `${a.artist} ${a.title}`, media: 'music', entity: 'album', limit: '25', country })}`;
+/** The band's whole catalogue, for when the combined search buries the album under its remasters and compilations. */
+export const catalogueUrl = (a: AlbumRef, country: string): string =>
+  `${ITUNES}/search?${new URLSearchParams({ term: a.artist, media: 'music', entity: 'album', attribute: 'artistTerm', limit: '200', country })}`;
 export const lookupIdUrl = (collectionId: number, country: string): string =>
   `${ITUNES}/lookup?${new URLSearchParams({ id: String(collectionId), entity: 'song', country })}`;
+/** Apple Music's own search page, for when the lookup finds nothing. */
+export const appleSearchUrl = (a: Pick<AlbumRef, 'artist' | 'title'>): string =>
+  `https://music.apple.com/search?${new URLSearchParams({ term: `${a.artist} ${a.title}` })}`;
 export const lookupUpcUrl = (upc: string, country: string): string =>
   `${ITUNES}/lookup?${new URLSearchParams({ upc, entity: 'song', country })}`;
 
+/** Names compared the way a person would: no accents, case, punctuation (curly or straight quotes), "&" is "and", no leading "the". */
+export const fold = (s: string): string =>
+  normName(s).replace(/&/g, ' and ').replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim().replace(/^the /, '');
+
 /** "Nevermind (Deluxe Edition)" and "Nevermind - Remastered" are both "nevermind". */
-const baseTitle = (s: string): string => normName(s.replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
+const baseTitle = (s: string): string => fold(s.replace(/\s*[([].*?[)\]]/g, '').replace(/\s+[-\u2013\u2014]\s+.*$/, ''));
 
 const sameArtist = (a: string, b: string): boolean => {
-  const x = normName(a), y = normName(b);
+  const x = fold(a), y = fold(b);
   return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
 };
 
@@ -48,7 +58,7 @@ export function pickAlbum(json: unknown, a: AlbumRef): number | null {
   const hits = (Array.isArray(obj(json).results) ? (obj(json).results as unknown[]) : [])
     .map(obj)
     .filter(r => num(r.collectionId) != null && str(r.collectionName) && sameArtist(str(r.artistName) ?? '', a.artist) && baseTitle(str(r.collectionName)!) === wanted);
-  const plain = hits.find(r => normName(str(r.collectionName)!) === normName(a.title));
+  const plain = hits.find(r => fold(str(r.collectionName)!) === fold(a.title));
   const hit = plain ?? hits[0];
   return hit ? (num(hit.collectionId) ?? null) : null;
 }
@@ -78,13 +88,17 @@ export async function findPreview(a: AlbumRef, doFetch: typeof fetch = (i, n) =>
   const upc = upcOf(a.barcode);
   for (const country of STOREFRONTS) {
     if (upc) {
-      const byCode = parseLookup(await getJson(lookupUpcUrl(upc, country), doFetch));
+      // A barcode Apple rejects is not worth giving up over: the name search below still works.
+      const byCode = await getJson(lookupUpcUrl(upc, country), doFetch).then(parseLookup, () => null);
       if (playable(byCode)) return byCode;
     }
-    const id = pickAlbum(await getJson(searchUrl(a, country), doFetch), a);
-    if (id == null) continue;
-    const found = parseLookup(await getJson(lookupIdUrl(id, country), doFetch));
-    if (playable(found)) return found;
+    // The combined search first; the band's whole catalogue if that did not turn the album up.
+    for (const url of [searchUrl(a, country), catalogueUrl(a, country)]) {
+      const id = pickAlbum(await getJson(url, doFetch), a);
+      if (id == null) continue;
+      const found = parseLookup(await getJson(lookupIdUrl(id, country), doFetch));
+      if (playable(found)) return found;
+    }
   }
   return null;
 }

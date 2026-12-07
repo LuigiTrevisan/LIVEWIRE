@@ -463,6 +463,7 @@ export const pt: Record<string, string> = {
   "Scan": "Escanear",
   "Scan a barcode": "Escanear código de barras",
   "Scan to check": "Escanear para conferir",
+  "Search Apple Music": "Buscar no Apple Music",
   "Search albums": "Buscar álbuns",
   "Search band, tour, venue, city…": "Buscar banda, turnê, local, cidade…",
   "Search bands": "Buscar bandas",
