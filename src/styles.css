@@ -950,12 +950,12 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .sp-year { flex: none; padding: 4px 0 6px; text-align: center; font: 500 8px/1 var(--mono); opacity: .8; }
 
 /* CD viewer */
-.cdv { --cw: min(66vw, 280px); position: fixed; inset: 0; z-index: 22; display: grid; grid-template-rows: auto 1fr auto; background: #08080a; color: #eee9dc; animation: poster-in .2s ease both; }
+.cdv { --cw: min(66vw, 280px); position: fixed; inset: 0; z-index: 22; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; background: #08080a; color: #eee9dc; animation: poster-in .2s ease both; }
 @media (min-width: 761px) { .cdv { --cw: 340px; } }
 .cdv-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: calc(12px + var(--safe-top)) 16px 10px; position: relative; z-index: 2; }
 .cdv-title { min-width: 0; }
 .cdv-title b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 24px/1 var(--display); text-transform: uppercase; }
-.cdv-title small { display: block; margin-top: 3px; color: #b9b3a5; font: 400 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.cdv-title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; color: #b9b3a5; font: 400 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .cdv-stage { position: relative; display: grid; min-height: 0; }
 .cdv-scene { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; min-height: 0;
   background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--cv-a, #444) 30%, #0a0a0c), #08080a 72%); }
