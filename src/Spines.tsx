@@ -68,8 +68,7 @@ function SpineFace({ album, palette }: { album: Album; palette: ShowPalette }) {
 
 function Spine({ album, onOpen }: { album: Album; onOpen: () => void }) {
   const palette = useCoverPalette(albumCover(album), album.artist + album.title);
-  const w = 28 + (hash(album.id) % 3) * 2;
-  return <li><button type="button" className="spine" style={{ width: w }} onClick={onOpen} aria-label={t('Open {name}', { name: `${album.artist} — ${album.title}` })}>
+  return <li><button type="button" className="spine" onClick={onOpen} aria-label={t('Open {name}', { name: `${album.artist} — ${album.title}` })}>
     <SpineFace album={album} palette={palette}/>
   </button></li>;
 }
