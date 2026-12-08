@@ -495,7 +495,7 @@ function App() {
         {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} albums={albums} nameOf={nameOf} onOpenEvent={setSelectedEvent} onOpenAlbum={a => setAlbumSheetId(a.id)}/>}
         {tab === 'posters' && <PostersPage items={posters} hasShows={data.events.length > 0} onOpen={(list, i) => setLightbox({ items: list, startId: i.att.id })} onAdd={() => setPosterForm({ open: true })}/>}
         {tab === 'artists' && <BandsPage
-          artists={data.artists} events={data.events} albums={albums} onOpenAlbum={a => setAlbumSheetId(a.id)}
+          artists={data.artists} events={data.events}
           query={bandQuery} onQuery={setBandQuery} filter={bandFilter} onFilter={setBandFilter}
           onOpen={setSelectedArtist} onAdd={() => setArtistForm({ open: true, artist: null })}
           onEdit={a => setArtistForm({ open: true, artist: a })} onDelete={deleteArtist}

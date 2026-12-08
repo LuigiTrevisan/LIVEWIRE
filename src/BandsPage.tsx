@@ -1,8 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { t, tn } from './i18n';
-import { ChevronRight, Plus, Search, Shirt } from 'lucide-react';
-import type { Album, Artist, ArtistStatus, ConcertEvent } from './types';
-import { Jacket } from './Jacket';
+import { ChevronRight, Plus, Search } from 'lucide-react';
+import type { Artist, ArtistStatus, ConcertEvent } from './types';
 import { ActionMenu, FilterChips } from './components';
 import { fmtDate, norm, statusLabel, today } from './format';
 import { phaseOf } from './shows';
@@ -15,11 +14,9 @@ const letterOf = (name: string) => {
   return /[A-Z]/.test(c) ? c : '#';
 };
 
-export function BandsPage({ artists, events, albums, onOpenAlbum, query, onQuery, filter, onFilter, onOpen, onAdd, onEdit, onDelete }: {
+export function BandsPage({ artists, events, query, onQuery, filter, onFilter, onOpen, onAdd, onEdit, onDelete }: {
   artists: Artist[];
   events: ConcertEvent[];
-  albums: Album[];
-  onOpenAlbum: (a: Album) => void;
   query: string; onQuery: (v: string) => void;
   filter: BandFilter; onFilter: (f: BandFilter) => void;
   onOpen: (a: Artist) => void;
@@ -28,7 +25,6 @@ export function BandsPage({ artists, events, albums, onOpenAlbum, query, onQuery
   onDelete: (a: Artist) => void;
 }) {
   const now = today();
-  const [jacket, setJacket] = useState(false);
 
   const list = useMemo(() => {
     const q = norm(query);
@@ -66,8 +62,6 @@ export function BandsPage({ artists, events, albums, onOpenAlbum, query, onQuery
       <div><p className="page-kicker">{tn(artists.length, '{n} band', '{n} bands')}</p><h1>{t('The bands')}</h1></div>
       <button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add band')}</button>
     </div>
-    <div className="music-tools"><button type="button" className="ghost-button" onClick={() => setJacket(true)}><Shirt size={14}/> {t('Jacket')}</button></div>
-    {jacket && <Jacket artists={artists} albums={albums} events={events} onClose={() => setJacket(false)} onOpenBand={a => { setJacket(false); onOpen(a); }} onOpenAlbum={a => { setJacket(false); onOpenAlbum(a); }}/>}
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band…')} aria-label={t('Search bands')} type="search"/></label>
     <FilterChips label={t('Filter bands')} value={filter} onChange={onFilter} options={[
       { value: 'all', label: t('All'), count: artists.length },
