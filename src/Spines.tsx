@@ -203,7 +203,7 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
         </div>
         <div className="cdv-hint">
           <button type="button" className="ghost-button" onClick={flip}><RotateCw size={14}/> {t('Flip')}</button>
-          <small>{art?.back && backFit ? t('Back cover from the Cover Art Archive') : backLoading || looking ? t('Looking for the real back cover…') : art?.back ? t('The back cover on file did not look right, so this one is drawn') : t('Back cover not on file')}</small>
+          <small>{art?.back && backFit ? t('Back cover from the Cover Art Archive') : backLoading || looking ? t('Looking for the real back cover…') : art?.back ? t('Back cover drawn, the one on file did not fit') : t('Back cover not on file')}</small>
         </div>
       </>
       : <>

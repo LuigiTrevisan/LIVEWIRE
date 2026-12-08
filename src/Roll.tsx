@@ -121,18 +121,18 @@ export function Roll({ albums, onClose, onOpen }: { albums: Album[]; onClose: ()
   const hint = stage === 'shelf' ? t('Pick a flap')
     : stage === 'pick1' ? t('Pick a number')
     : stage === 'pick2' ? t('Pick another number')
-    : stage === 'empty' ? t('Nothing in that pile yet. Pick another flap.')
+    : stage === 'empty' ? t('Nothing there yet. Pick another flap.')
     : '';
   const cover = fortune ? albumCover(fortune) : null;
   const press = (fn: () => void) => ({ role: 'button' as const, tabIndex: 0, onClick: fn, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } } });
 
   return <div className="roll" role="dialog" aria-modal="true" aria-label={t('Roll')}>
     <div className="roll-top">
-      <div><b>{t('Roll')}</b><small>{t('Let the paper pick what to put on')}</small></div>
+      <b>{t('Roll')}</b>
       <button type="button" className="roll-close" onClick={onClose} aria-label={t('Close')}><X size={20}/></button>
     </div>
 
-    <svg className="roll-toy" viewBox="-104 -104 208 208" role="group" aria-label={t('A paper fortune-teller')}>
+    <svg className="roll-toy" viewBox="-104 -104 208 208" role="group" aria-label={t('Paper fortune-teller')}>
       <defs>
         <filter id="roll-grain" x="0" y="0" width="100%" height="100%">
           <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="n"/>
@@ -189,7 +189,7 @@ export function Roll({ albums, onClose, onOpen }: { albums: Album[]; onClose: ()
     </div>
 
     {fortune && <div className="roll-fortune">
-      <span className="roll-slip-head">{t('Tonight, put on…')}</span>
+      <span className="roll-slip-head">{t('Your pick')}</span>
       <button type="button" className="roll-card" onClick={() => onOpen(fortune)} aria-label={t('Open {name}', { name: fortune.title })}>
         <span className="roll-cover">{cover ? <img src={cover} alt=""/> : <Disc3 size={30}/>}</span>
         <span className="roll-name"><b>{fortune.title}</b><small>{[fortune.artist, fortune.year].filter(Boolean).join(' · ')}</small></span>
