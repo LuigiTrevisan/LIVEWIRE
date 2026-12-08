@@ -346,7 +346,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .tix.tinted .tix-stub { background: var(--tk-accent); border-left-color: color-mix(in srgb, var(--tk-on) 35%, transparent); color: var(--tk-on); }
 .tix.tinted .tix-when .m, .tix.tinted .tix-when .w { color: color-mix(in srgb, var(--tk-on) 82%, var(--tk-accent)); }
 .tix.tinted .tix-stub .bar rect { fill: var(--tk-on); }
-.tix.tinted .tix-main { box-shadow: inset 5px 0 0 var(--tk-deep); }
 .tix.tinted .bill .with em { color: color-mix(in srgb, var(--tk-accent) 55%, var(--ink)); }
 
 .witness-list li button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; align-items: center; padding: 13px 4px; border: 0; border-bottom: 1px solid var(--rule); background: transparent; text-align: left; }
