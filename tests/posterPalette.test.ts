@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, extractPalette, isPalette, onColour, paletteOf, parsePalette, withAccent } from '../src/posterPalette';
+import { contrast, extractPalette, isPalette, onColour, paletteOf, parsePalette, posterTokens, showDayPalette, withAccent } from '../src/posterPalette';
 
 /** A made-up poster: stripes of flat colour, left to right. */
 function image(stripes: [number, number, number][], w = 60, h = 80) {
@@ -95,5 +95,56 @@ describe('palette parsing', () => {
     const p = parsePalette(good)!;
     expect(paletteOf([{ palette: null }, { palette: p }])).toBe(p);
     expect(paletteOf([{}, { palette: null }])).toBeNull();
+  });
+});
+
+describe('posterTokens', () => {
+  const posters: [string, [number, number, number][]][] = [
+    ['orange on near-black', [[20, 10, 12], [232, 101, 37], [250, 246, 73], [240, 236, 226]]],
+    ['purple and gold', [[123, 19, 124], [22, 8, 25], [48, 14, 48], [212, 146, 60]]],
+    ['muddy greys', [[120, 110, 100], [125, 112, 108], [30, 25, 24], [118, 108, 104]]],
+    ['dusty gold', [[171, 113, 38], [67, 23, 36], [220, 200, 178], [104, 63, 69]]],
+  ];
+  for (const [name, stripes] of posters) {
+    it(`keeps text and accents readable: ${name}`, () => {
+      const i = image(stripes);
+      const tk = posterTokens(extractPalette(i.data, i.w, i.h)!);
+      expect(contrast(tk['--bone'], tk['--black'])).toBeGreaterThan(12);
+      expect(contrast(tk['--bone-dim'], tk['--black'])).toBeGreaterThan(7);
+      expect(contrast(tk['--muted'], tk['--black'])).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(tk['--accent-text'], tk['--black'])).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(tk['--second'], tk['--black'])).toBeGreaterThanOrEqual(3);
+      expect(contrast(tk['--cool'], tk['--black'])).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(tk['--on-accent'], tk['--accent'])).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(tk['--hero-a'], tk['--accent'])).toBeGreaterThanOrEqual(4.5);
+      for (const v of Object.values(tk)) expect(v).toMatch(/^#[0-9a-f]{6}$/);
+    });
+  }
+  it('keeps the page dark and the surfaces stepping up', () => {
+    const tk = posterTokens({ accent: '#e86525', second: '#faf649', deep: '#2a1716', on: '#111111' });
+    const l = (h: string) => contrast(h, '#000000');
+    expect(l(tk['--black'])).toBeLessThan(l(tk['--well']) + 0.01);
+    expect(l(tk['--panel'])).toBeLessThan(l(tk['--panel-raised']));
+  });
+});
+
+describe('showDayPalette', () => {
+  const pal = parsePalette({ accent: '#e86525', second: '#faf649', deep: '#2a1716', on: '#111111' })!;
+  const ev = (o: object) => ({ id: 'a', night_id: null, event_date: '2026-12-12', ticket_status: 'purchased' as const, palette: null, ...o });
+  it('is the palette of a show dated today', () => {
+    expect(showDayPalette([ev({ palette: pal })], '2026-12-12')).toBe(pal);
+  });
+  it('is nothing on a day without a show', () => {
+    expect(showDayPalette([ev({ palette: pal })], '2026-12-13')).toBeNull();
+  });
+  it('ignores a show that is only wished for', () => {
+    expect(showDayPalette([ev({ palette: pal, ticket_status: 'none' })], '2026-12-12')).toBeNull();
+  });
+  it('finds the palette from any band on the night', () => {
+    const rows = [ev({ id: 'a', night_id: 'n' }), ev({ id: 'b', night_id: 'n', palette: pal })];
+    expect(showDayPalette(rows, '2026-12-12')).toBe(pal);
+  });
+  it('is nothing when the show has no poster colours yet', () => {
+    expect(showDayPalette([ev({})], '2026-12-12')).toBeNull();
   });
 });

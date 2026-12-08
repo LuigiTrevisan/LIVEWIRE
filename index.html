@@ -15,6 +15,7 @@
       // Apply the saved palette before first paint so the page never flashes the wrong colours.
       try {
         var t = localStorage.getItem('livewire-theme');
+        if (t === 'poster') t = localStorage.getItem('livewire-theme-base'); // the poster palette needs today's data first
         if (['midnight', 'oled', 'volt', 'daylight', 'riso'].indexOf(t) > -1) {
           document.documentElement.setAttribute('data-theme', t);
           var bar = { midnight: '#0d0f14', oled: '#000000', volt: '#050505', daylight: '#f0eeea', riso: '#f4f2ee' }[t];

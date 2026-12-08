@@ -155,3 +155,43 @@ export function parsePalette(raw: unknown): ShowPalette | null {
 
 /** A night shares one palette: the first show on it that has one. */
 export const paletteOf = (rows: Pick<ConcertEvent, 'palette'>[]): ShowPalette | null => rows.find(r => r.palette)?.palette ?? null;
+
+/**
+ * The whole-app colours for a show day: a dark page tinted by the poster's deep colour, with
+ * the poster's accent and second colour on top. Only the tokens that change are returned;
+ * everything else in the stylesheet derives from these.
+ */
+export function posterTokens(p: ShowPalette): Record<string, string> {
+  const [dh, ds] = toHsl(fromHex(p.deep));
+  const sat = Math.min(0.4, Math.max(0.15, ds));
+  const tone = (s: number, l: number) => toHex(fromHsl(dh, s, l));
+  const black = tone(sat, 0.07);
+  const lift = (hex: string, min: number) => {
+    let [h, s, l] = toHsl(fromHex(hex)), out = hex;
+    for (let i = 0; i < 40 && contrast(out, black) < min; i++) { l = Math.min(0.9, l + 0.02); out = toHex(fromHsl(h, s, l)); }
+    return out;
+  };
+  const [ah, as, al] = toHsl(fromHex(p.accent));
+  const accentDark = toHex(fromHsl(ah, as, Math.min(al, 0.5) * 0.6));
+  const second = lift(p.second, 3);
+  return {
+    '--black': black, '--well': tone(sat, 0.09), '--panel': tone(sat, 0.11), '--panel-raised': tone(sat, 0.15),
+    '--rule': tone(sat * 0.8, 0.2), '--edge': tone(sat * 0.7, 0.31),
+    '--bone': '#f4f0ea', '--bone-dim': tone(0.1, 0.82), '--muted': tone(0.08, 0.64),
+    '--accent': p.accent, '--on-accent': p.on, '--accent-dark': accentDark, '--accent-text': lift(p.accent, 4.5),
+    '--second': second, '--cool': lift(p.second, 4.5), '--halftone': accentDark,
+    '--paper': tone(0.16, 0.9), '--ink': black, '--dashed': tone(0.1, 0.52),
+    '--hero-a': p.on, '--hero-b': p.on,
+  };
+}
+
+/** The colours of a show happening today (ticket bought or already attended), or null on any other day. */
+export function showDayPalette(events: Pick<ConcertEvent, 'id' | 'night_id' | 'event_date' | 'ticket_status' | 'palette'>[], today: string): ShowPalette | null {
+  const tonight = events.filter(e => e.event_date === today && (e.ticket_status === 'purchased' || e.ticket_status === 'attended'));
+  for (const e of tonight) {
+    const night = e.night_id ? events.filter(x => x.night_id === e.night_id) : [e];
+    const p = paletteOf(night);
+    if (p) return p;
+  }
+  return null;
+}

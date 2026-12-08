@@ -26,7 +26,8 @@ import { AlbumSheet } from './AlbumSheet';
 import type { Album, AlbumStatus } from './types';
 import { AddPosterModal, Lightbox, PostersPage, buildPosterItems, type PosterItem } from './Posters';
 import { paletteFromBlob, prepareImage } from './images';
-import { paletteOf, withAccent } from './posterPalette';
+import { paletteOf, showDayPalette, withAccent } from './posterPalette';
+import { setPosterPalette, setWallActive } from './themes';
 import { StatsPage } from './StatsPage';
 import { buildArchiveZip, readArchiveZip } from './archiveFiles';
 import { fmtDate, norm, statusLabel, today } from './format';
@@ -93,6 +94,13 @@ function App() {
   }, [data.events, data.attachments, data.offline]);
 
   useEffect(() => { window.scrollTo({ top: 0 }); setMobileArchiveOpen(false); }, [tab]);
+
+  /* Show day: today's poster colours become the wall's colours and a "Poster" palette appears in the menu. */
+  const [day, setDay] = useState(today());
+  useEffect(() => { const id = window.setInterval(() => setDay(today()), 60_000); return () => window.clearInterval(id); }, []);
+  const dayPalette = useMemo(() => showDayPalette(data.events, day), [data.events, day]);
+  useEffect(() => { setPosterPalette(dayPalette); return () => setPosterPalette(null); }, [dayPalette]);
+  useEffect(() => { setWallActive(tab === 'overview'); return () => setWallActive(false); }, [tab]);
 
   useEffect(() => {
     if (!mobileArchiveOpen) return;

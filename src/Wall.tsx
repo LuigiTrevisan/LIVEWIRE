@@ -1,6 +1,7 @@
 import { PosterStrip, type PosterItem } from './Posters';
 import { t, tn } from './i18n';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { usePosterPalette, useTheme } from './themesReact';
 import { ChevronRight } from 'lucide-react';
 import { Ticket } from './Ticket';
 import { paletteOf } from './posterPalette';
@@ -24,6 +25,11 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
   onGoPosters: () => void;
 }) {
   const now = today();
+  const dayPalette = usePosterPalette();
+  const chosen = useTheme();
+  const NUDGE_KEY = 'livewire-poster-nudge';
+  const [nudgeGone, setNudgeGone] = useState(() => { try { return localStorage.getItem(NUDGE_KEY) === now; } catch { return false; } });
+  const dismissNudge = () => { setNudgeGone(true); try { localStorage.setItem(NUDGE_KEY, now); } catch { /* shown again next visit */ } };
   const nameOf = (e: ConcertEvent) => artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name ?? t('Unknown band');
 
   const counts = useMemo(() => ({
@@ -82,6 +88,11 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
         <button onClick={() => onGoBands('want')}><strong>{String(counts.want).padStart(2, '0')}</strong><span>{t('Bands to catch')}</span></button>
       </div>
     </div>
+
+    {dayPalette && chosen !== 'poster' && !nudgeGone && <div className="nudge" role="status">
+      <span>{t("Tonight's show has its own colours. Pick \"Poster\" in the palette menu to use them everywhere.")}</span>
+      <button className="plain-link" onClick={dismissNudge}>{t('Got it')}</button>
+    </div>}
 
     {passed.length > 0 && <div className="nudge" role="status">
       <span>{passed.length === 1 ? t('{name} has passed.', { name: nameOf(passed[0]) }) : t('{n} shows have passed.', { n: passed.length })} {t('Did you go?')}</span>
