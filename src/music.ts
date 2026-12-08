@@ -63,6 +63,10 @@ export type CoverSource = Partial<Pick<Album, 'id' | 'title' | 'mbid' | 'cover_d
 export const albumCover = (a: CoverSource): string | null =>
   a.cover_data || (a.has_cover && a.id ? `/api/albums/${encodeURIComponent(a.id)}/cover?v=${a.cover_v ?? 0}` : null) || (a.mbid ? coverUrl(a.mbid) : null);
 
+/** The picture for a big view: your own cover as is, or the 500px MusicBrainz one. */
+export const albumCoverLarge = (a: CoverSource): string | null =>
+  a.cover_data || (a.has_cover && a.id ? `/api/albums/${encodeURIComponent(a.id)}/cover?v=${a.cover_v ?? 0}` : null) || (a.mbid ? coverUrl(a.mbid, 500) : null);
+
 export const coverUrl = (mbid: string, size: 250 | 500 = 250) => `https://coverartarchive.org/release-group/${encodeURIComponent(mbid)}/front-${size}`;
 
 const asArray = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);

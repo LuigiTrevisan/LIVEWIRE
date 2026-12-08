@@ -1,0 +1,198 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ChevronLeft, ChevronRight, Info, RotateCw, X } from 'lucide-react';
+import { t } from './i18n';
+import type { Album, ShowPalette } from './types';
+import { albumCover, albumCoverLarge } from './music';
+import { useCoverPalette } from './coverColors';
+import { contrast, onColour } from './posterPalette';
+import { useDialogLayer } from './components';
+
+/** Real pictures of the physical CD, when someone has uploaded them to the Cover Art Archive. */
+export interface AlbumArt { back?: string | null; spine?: string | null; disc?: string | null }
+
+const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
+
+/** Spine colours: the cover's own colours, with a different pick for each album so the shelf is not one tone. */
+export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: string; band: string } {
+  const pool = [p.deep, p.accent, ...(p.swatches ?? []).slice(0, 5)];
+  const bg = pool[hash(seed) % pool.length];
+  const fg = onColour(bg);
+  const band = pool.filter(c => contrast(c, bg) >= 1.8)[hash(seed + 'b') % Math.max(1, pool.filter(c => contrast(c, bg) >= 1.8).length)] ?? fg;
+  return { bg, fg, band };
+}
+
+function SpineFace({ album, palette, art }: { album: Album; palette: ShowPalette; art?: AlbumArt | null }) {
+  const c = spineColours(palette, album.id);
+  if (art?.spine) return <span className="sp-art" style={{ backgroundImage: `url("${art.spine}")` }} aria-hidden="true"/>;
+  return <span className="sp-face" style={{ '--sp-bg': c.bg, '--sp-fg': c.fg, '--sp-band': c.band } as CSSProperties} aria-hidden="true">
+    <i className="sp-top"/>
+    <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
+    {album.year != null && <small className="sp-year">{String(album.year).slice(-2)}</small>}
+  </span>;
+}
+
+function Spine({ album, art, onOpen }: { album: Album; art?: AlbumArt | null; onOpen: () => void }) {
+  const palette = useCoverPalette(albumCover(album), album.artist + album.title);
+  const w = 28 + (hash(album.id) % 3) * 2;
+  return <li><button type="button" className="spine" style={{ width: w }} onClick={onOpen} aria-label={t('Open {name}', { name: `${album.artist} — ${album.title}` })}>
+    <SpineFace album={album} palette={palette} art={art}/>
+  </button></li>;
+}
+
+export function Shelf({ albums, art, onPull }: { albums: Album[]; art: Record<string, AlbumArt>; onPull: (a: Album) => void }) {
+  return <ul className="shelf">{albums.map(a => <Spine key={a.id} album={a} art={art[a.id]} onOpen={() => onPull(a)}/>)}</ul>;
+}
+
+/* ------------------------------------------------------------------ viewer */
+
+type Mode = 'case' | 'disc';
+
+export function CdViewer({ albums, startId, art, onDetails, onClose }: {
+  albums: Album[];
+  startId: string;
+  art: Record<string, AlbumArt>;
+  onDetails: (a: Album) => void;
+  onClose: () => void;
+}) {
+  const [index, setIndex] = useState(() => Math.max(0, albums.findIndex(a => a.id === startId)));
+  const [mode, setMode] = useState<Mode>('case');
+  const isTop = useDialogLayer();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const safe = Math.min(index, Math.max(0, albums.length - 1));
+  const album = albums[safe];
+  const go = (d: number) => { if (albums.length > 1) setIndex((safe + d + albums.length) % albums.length); };
+  const live = useRef({ go, onClose });
+  live.current = { go, onClose };
+
+  useEffect(() => { if (!albums.length) onClose(); }, [albums.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTop()) return;
+      if (e.key === 'Escape') { e.preventDefault(); live.current.onClose(); }
+      else if (e.key === 'ArrowLeft') live.current.go(-1);
+      else if (e.key === 'ArrowRight') live.current.go(1);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; previous?.focus?.({ preventScroll: true }); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!album) return null;
+  const mine = art[album.id];
+  return <div className="cdv" role="dialog" aria-modal="true" aria-label={`${album.artist} — ${album.title}`}>
+    <div className="cdv-top">
+      <div className="cdv-title"><b>{album.title}</b><small>{[album.artist, album.year].filter(Boolean).join(' · ')}</small></div>
+      <button ref={closeRef} type="button" className="icon-button" aria-label={t('Close')} onClick={onClose}><X size={18}/></button>
+    </div>
+    <div className="cdv-stage">
+      {albums.length > 1 && <button type="button" className="cdv-nav prev" aria-label={t('Previous album')} onClick={() => go(-1)}><ChevronLeft size={22}/></button>}
+      <Scene key={album.id} album={album} art={mine} mode={mode}/>
+      {albums.length > 1 && <button type="button" className="cdv-nav next" aria-label={t('Next album')} onClick={() => go(1)}><ChevronRight size={22}/></button>}
+    </div>
+    <div className="cdv-bar">
+      <span className="cdv-tabs" role="group" aria-label={t('View')}>
+        <button type="button" className={mode === 'case' ? 'chosen' : ''} aria-pressed={mode === 'case'} onClick={() => setMode('case')}>{t('Case')}</button>
+        <button type="button" className={mode === 'disc' ? 'chosen' : ''} aria-pressed={mode === 'disc'} onClick={() => setMode('disc')}>{t('Disc')}</button>
+      </span>
+      <button type="button" className="ghost-button" onClick={() => onDetails(album)}><Info size={14}/> {t('Details')}</button>
+    </div>
+  </div>;
+}
+
+function useDrag(initial: { x: number; y: number }, limits: { y: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const rot = useRef({ ...initial });
+  const last = useRef<{ x: number; y: number } | null>(null);
+  const paint = () => { const el = ref.current; if (el) { el.style.setProperty('--ry', `${rot.current.x}deg`); el.style.setProperty('--rx', `${rot.current.y}deg`); } };
+  useEffect(paint); // eslint-disable-line react-hooks/exhaustive-deps
+  const bind = {
+    onPointerDown: (e: React.PointerEvent) => { last.current = { x: e.clientX, y: e.clientY }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); ref.current?.classList.remove('easing'); },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!last.current) return;
+      rot.current.x += (e.clientX - last.current.x) * 0.6;
+      rot.current.y = Math.max(-limits.y, Math.min(limits.y, rot.current.y - (e.clientY - last.current.y) * 0.35));
+      last.current = { x: e.clientX, y: e.clientY };
+      paint();
+    },
+    onPointerUp: () => { last.current = null; },
+    onPointerCancel: () => { last.current = null; },
+  };
+  const turnTo = (x: number, y = rot.current.y) => { ref.current?.classList.add('easing'); rot.current = { x, y }; paint(); };
+  return { ref, bind, rot, turnTo };
+}
+
+function Scene({ album, art, mode }: { album: Album; art?: AlbumArt; mode: Mode }) {
+  const small = albumCover(album);
+  const big = albumCoverLarge(album);
+  const palette = useCoverPalette(small, album.artist + album.title);
+  const colours = spineColours(palette, album.id);
+  const caseDrag = useDrag({ x: -24, y: 8 }, { y: 30 });
+  const discDrag = useDrag({ x: 0, y: 50 }, { y: 80 });
+  const flip = () => caseDrag.turnTo(Math.round(caseDrag.rot.current.x / 180) * 180 + 180, 8);
+  const [spinning, setSpinning] = useState(true);
+  const style = { '--cv-a': palette.accent, '--cv-d': palette.deep } as CSSProperties;
+
+  return <div className="cdv-scene" style={style}>
+    {mode === 'case'
+      ? <>
+        <div className="case-wrap" {...caseDrag.bind}>
+          <div className="case3d" ref={caseDrag.ref}>
+            <div className="cf front">{big ? <img src={big} alt="" draggable={false}/> : <span className="cf-blank" style={{ background: palette.deep, color: onColour(palette.deep) }}>{album.title}</span>}<i className="gloss"/></div>
+            <div className="cf back">
+              {art?.back
+                ? <img src={art.back} alt="" draggable={false}/>
+                : <BackFallback album={album} palette={palette} src={big}/>}
+              <i className="gloss"/>
+            </div>
+            <div className="cf side left"><SideSpine album={album} art={art} colours={colours}/></div>
+            <div className="cf side right" style={{ background: colours.bg }}/>
+            <div className="cf cap top"/><div className="cf cap bottom"/>
+          </div>
+          <span className="case-shadow"/>
+        </div>
+        <div className="cdv-hint">
+          <button type="button" className="ghost-button" onClick={flip}><RotateCw size={14}/> {t('Flip')}</button>
+          <small>{art?.back ? t('Back cover from the Cover Art Archive') : t('Back cover not on file')}</small>
+        </div>
+      </>
+      : <>
+        <div className="disc-wrap" {...discDrag.bind}>
+          <div className="disc3d" ref={discDrag.ref}>
+            <div className={`disc${spinning ? ' spin' : ''}`}>
+              <span className="disc-face" style={art?.disc ? { backgroundImage: `url("${art.disc}")` } : big ? { backgroundImage: `url("${big}")` } : { background: palette.deep }}/>
+              <span className="disc-ring"/>
+            </div>
+            <span className="disc-shine"/>
+          </div>
+        </div>
+        <div className="cdv-hint">
+          <button type="button" className="ghost-button" onClick={() => setSpinning(s => !s)}>{spinning ? t('Stop') : t('Spin')}</button>
+          <small>{art?.disc ? t('Disc from the Cover Art Archive') : t('Disc is drawn from the cover')}</small>
+        </div>
+      </>}
+  </div>;
+}
+
+function SideSpine({ album, art, colours }: { album: Album; art?: AlbumArt; colours: { bg: string; fg: string; band: string } }) {
+  if (art?.spine) return <span className="sp-art" style={{ backgroundImage: `url("${art.spine}")` }}/>;
+  return <span className="sp-face side" style={{ '--sp-bg': colours.bg, '--sp-fg': colours.fg, '--sp-band': colours.band } as CSSProperties}>
+    <i className="sp-top"/>
+    <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
+    {album.year != null && <small className="sp-year">{String(album.year).slice(-2)}</small>}
+  </span>;
+}
+
+function BackFallback({ album, palette, src }: { album: Album; palette: ShowPalette; src: string | null }) {
+  const bg = useMemo(() => palette.deep, [palette]);
+  return <span className="back-gen" style={{ background: bg, color: onColour(bg) }}>
+    {src && <span className="back-bleed" style={{ backgroundImage: `url("${src}")` }}/>}
+    <span className="back-copy">
+      <b>{album.artist}</b>
+      <em>{album.title}</em>
+    </span>
+    <small>{[album.label, album.year, album.barcode].filter(Boolean).join(' · ')}</small>
+  </span>;
+}

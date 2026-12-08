@@ -195,3 +195,13 @@ export function showDayPalette(events: Pick<ConcertEvent, 'id' | 'night_id' | 'e
   }
   return null;
 }
+
+/** A steady made-up palette for things with no picture to read, so the same album always gets the same colours. */
+export function paletteFromSeed(seed: string): ShowPalette {
+  let h = 5381;
+  for (const c of seed) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+  const hue = h % 360;
+  const accent = toHex(fromHsl(hue, 0.62, 0.52));
+  const swatches = [toHex(fromHsl(hue, 0.4, 0.1)), accent, toHex(fromHsl(hue + 35, 0.55, 0.62)), toHex(fromHsl(hue + 180, 0.35, 0.42)), toHex(fromHsl(hue, 0.18, 0.88))];
+  return withAccent({ accent, second: '#f0ece2', deep: swatches[0], on: '#111111', swatches, auto: true }, accent);
+}

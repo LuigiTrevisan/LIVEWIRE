@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ClipboardList, Disc3, LayoutGrid, List, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
+import { ClipboardList, Disc3, LayoutGrid, Library, List, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
@@ -9,14 +9,15 @@ import { albumCover, bandOfAlbum, findDuplicate, musicTotals, sortAlbums, sortBy
 import type { CoverSource } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
+import { CdViewer, Shelf, type AlbumArt } from './Spines';
 
 export const money = (n: number, currency = 'BRL') => {
   try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, maximumFractionDigits: 2 }).format(n); } catch { return `${currency} ${Math.round(n)}`; }
 };
 
 const VIEW_KEY = 'livewire-music-view';
-type MusicView = 'list' | 'covers';
-const savedView = (): MusicView => { try { return localStorage.getItem(VIEW_KEY) === 'covers' ? 'covers' : 'list'; } catch { return 'list'; } };
+type MusicView = 'list' | 'covers' | 'spines';
+const savedView = (): MusicView => { try { const v = localStorage.getItem(VIEW_KEY); return v === 'covers' || v === 'spines' ? v : 'list'; } catch { return 'list'; } };
 
 export function Cover({ album, size = 56 }: { album: CoverSource; size?: number | 'fill' }) {
   const src = albumCover(album);
@@ -56,6 +57,9 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   }, [albums, list, query, byRating]);
   const flat = byRating;
   const covers = view === 'covers';
+  const spines = view === 'spines';
+  const [pulled, setPulled] = useState<string | null>(null);
+  const art: Record<string, AlbumArt> = {};
   const groups = useMemo(() => {
     if (flat) return shown.length ? [shown] : [];
     const m = new Map<string, Album[]>();
@@ -91,8 +95,9 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
       <button type="button" className={!byRating ? 'chosen' : ''} aria-pressed={!byRating} onClick={() => setByRating(false)}>{t('By band')}</button>
       <button type="button" className={byRating ? 'chosen' : ''} aria-pressed={byRating} onClick={() => setByRating(true)}>{t('Best rated')}</button>
       <span className="view-toggle" role="group" aria-label={t('View')}>
-        <button type="button" className={!covers ? 'chosen' : ''} aria-pressed={!covers} aria-label={t('List')} onClick={() => chooseView('list')}><List size={15}/></button>
+        <button type="button" className={view === 'list' ? 'chosen' : ''} aria-pressed={view === 'list'} aria-label={t('List')} onClick={() => chooseView('list')}><List size={15}/></button>
         <button type="button" className={covers ? 'chosen' : ''} aria-pressed={covers} aria-label={t('Covers')} onClick={() => chooseView('covers')}><LayoutGrid size={15}/></button>
+        <button type="button" className={spines ? 'chosen' : ''} aria-pressed={spines} aria-label={t('Spines')} onClick={() => chooseView('spines')}><Library size={15}/></button>
       </span>
     </div>}
     {list === 'owned' && (spent || totals.average !== null) && <p className="music-note">{[spent && t('Spent on CDs: {amount}', { amount: spent }), totals.average !== null && t('Average rating: {avg} · {n} rated', { avg: totals.average, n: totals.rated })].filter(Boolean).join(' · ')}</p>}
@@ -105,7 +110,9 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
         <small>{[a.artist, a.year].filter(Boolean).join(' · ')}</small>
       </button></li>)}
     </ul>}
-    {!covers && groups.map(items => {
+    {spines && shown.length > 0 && <Shelf albums={shown} art={art} onPull={a => setPulled(a.id)}/>}
+    {pulled && <CdViewer albums={shown} startId={pulled} art={art} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
+    {view === 'list' && groups.map(items => {
       const band = flat ? undefined : bandOfAlbum(items[0], artists);
       return <section key={flat ? 'flat' : normName(items[0].artist)} className="album-group">
         {!flat && <div className="album-group-head">
