@@ -260,6 +260,15 @@ export const api={
   }
   return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
  },
+ /** Bands the person left off the jacket, by name key. Kept on the server so every device agrees. */
+ async jacketHidden():Promise<string[]>{
+  if(local()) { try { const v=JSON.parse(localStorage.getItem('livewire-jacket-hidden')??'[]'); return Array.isArray(v)?v.filter((k:unknown):k is string=>typeof k==='string'):[]; } catch { return []; } }
+  return (await request<{hidden:string[]}>('/api/jacket/hidden')).hidden;
+ },
+ async saveJacketHidden(hidden:string[]):Promise<string[]>{
+  if(local()) { localStorage.setItem('livewire-jacket-hidden',JSON.stringify(hidden)); return hidden; }
+  return (await request<{hidden:string[]}>('/api/jacket/hidden',{method:'PUT',body:JSON.stringify({hidden})})).hidden;
+ },
  /** Real pictures of the CD found so far, keyed by album. Empty in demo mode, which has no server. */
  async albumArtAll():Promise<Record<string,AlbumArtEntry>>{
   if(local()) return {};

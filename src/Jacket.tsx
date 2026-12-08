@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { X } from 'lucide-react';
-import { t } from './i18n';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Check, ListChecks, X } from 'lucide-react';
+import { t, tn } from './i18n';
+import { api } from './api';
 import type { Album, Artist, ConcertEvent } from './types';
 import { buildPatches, type Patch } from './jacket';
 import { contrast } from './posterPalette';
@@ -47,33 +48,73 @@ function PatchButton({ patch, onPress }: { patch: Patch; onPress: () => void }) 
   </li>;
 }
 
-/** The back of a denim jacket with a patch for every band you have a CD of or saw live. */
+const detail = (p: Patch) => [p.cds ? tn(p.cds, '{n} CD', '{n} CDs') : '', p.shows ? tn(p.shows, '{n} show', '{n} shows') : ''].filter(Boolean).join(' · ');
+
+/** The back of a denim jacket with a patch for the bands you pick, from the CDs you own and the shows you went to. */
 export function Jacket({ artists, albums, events, onClose, onOpenBand, onOpenAlbum }: {
   artists: Artist[]; albums: Album[]; events: ConcertEvent[];
   onClose: () => void; onOpenBand: (a: Artist) => void; onOpenAlbum: (a: Album) => void;
 }) {
-  const patches = useMemo(() => buildPatches(artists, albums, events), [artists, albums, events]);
-  const live = useRef({ onClose });
-  live.current = { onClose };
+  const [hidden, setHidden] = useState<Set<string> | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { void api.jacketHidden().then(k => setHidden(new Set(k)), () => setHidden(new Set())); }, []);
+  const { shown, hidden: off } = useMemo(() => buildPatches(artists, albums, events, hidden ?? new Set()), [artists, albums, events, hidden]);
+  const everyone = useMemo(() => [...shown, ...off].sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name)), [shown, off]);
+
+  const live = useRef({ onClose, picking });
+  live.current = { onClose, picking };
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); live.current.onClose(); } };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (live.current.picking) setPicking(false); else live.current.onClose();
+    };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, []);
+
+  /** Shows the change at once, saves it, and puts things back if the save did not go through. */
+  const choose = async (next: Set<string>) => {
+    const before = hidden;
+    setHidden(next); setFailed(false);
+    try { await api.saveJacketHidden([...next]); } catch { setHidden(before); setFailed(true); }
+  };
+  const toggle = (p: Patch) => { const next = new Set(hidden); if (next.has(p.key)) next.delete(p.key); else next.add(p.key); void choose(next); };
   const open = (p: Patch) => { if (p.artist) onOpenBand(p.artist); else if (p.album) onOpenAlbum(p.album); };
 
   return <div className="jacket" role="dialog" aria-modal="true" aria-label={t('Jacket')}>
     <div className="jacket-top">
-      <div><b>{t('Jacket')}</b><small>{t('Stitched and pinned: seen live. Printed: in your collection.')}</small></div>
-      <button type="button" className="roll-close" onClick={onClose} aria-label={t('Close')}><X size={20}/></button>
+      <div><b>{t('Jacket')}</b><small>{picking ? tn(shown.length, '{n} band on the jacket', '{n} bands on the jacket') : t('Stitched and pinned: seen live. Printed: in your collection.')}</small></div>
+      {!picking && <button type="button" className="ghost-button jacket-pick" onClick={() => setPicking(true)}><ListChecks size={15}/> {t('Pick bands')}</button>}
+      <button type="button" className="roll-close" onClick={picking ? () => setPicking(false) : onClose} aria-label={picking ? t('Done') : t('Close')}>{picking ? <Check size={20}/> : <X size={20}/>}</button>
     </div>
-    <div className="jacket-scroll">
-      <div className="jacket-collar" aria-hidden="true"/>
-      <div className="jacket-back">
-        {patches.length === 0
-          ? <p className="jacket-empty">{t('No patches yet. They come from your CDs and the shows you went to.')}</p>
-          : <ul className="jacket-patches">{patches.map(p => <PatchButton key={p.key} patch={p} onPress={() => open(p)}/>)}</ul>}
+    {failed && <p className="jacket-fail" role="alert">{t('Could not save your choice.')}</p>}
+    {picking
+      ? <div className="jacket-scroll">
+        <div className="jacket-bulk">
+          <button type="button" className="ghost-button" onClick={() => void choose(new Set())}>{t('All')}</button>
+          <button type="button" className="ghost-button" onClick={() => void choose(new Set(everyone.map(p => p.key)))}>{t('None')}</button>
+        </div>
+        <ul className="jacket-list">
+          {everyone.map(p => {
+            const on = !hidden?.has(p.key);
+            return <li key={p.key}><label className={on ? 'on' : ''}>
+              <input type="checkbox" checked={on} onChange={() => toggle(p)}/>
+              <span className="jacket-tick" aria-hidden="true">{on && <Check size={14}/>}</span>
+              <span className="jacket-who"><b>{p.name}</b><small>{detail(p)}</small></span>
+              {p.shows > 0 && <i className="jacket-live">{t('Seen live')}</i>}
+            </label></li>;
+          })}
+        </ul>
       </div>
-    </div>
+      : <div className="jacket-scroll">
+        <div className="jacket-collar" aria-hidden="true"/>
+        <div className="jacket-back">
+          {hidden === null ? null : shown.length === 0
+            ? <div className="jacket-empty"><p>{everyone.length ? t('Nothing on the jacket yet.') : t('No patches yet. They come from your CDs and the shows you went to.')}</p>{everyone.length > 0 && <button type="button" className="primary-button" onClick={() => setPicking(true)}>{t('Pick bands')}</button>}</div>
+            : <ul className="jacket-patches">{shown.map(p => <PatchButton key={p.key} patch={p} onPress={() => open(p)}/>)}</ul>}
+        </div>
+      </div>}
   </div>;
 }
