@@ -3,6 +3,7 @@ import { t, tn } from './i18n';
 import { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Ticket } from './Ticket';
+import { paletteOf } from './posterPalette';
 import type { Artist, ConcertEvent } from './types';
 import { countdown, daysBetween, fmtDate, today } from './format';
 import { billParts, groupNights, needsAttendanceCheck, sectionShows } from './shows';
@@ -92,7 +93,7 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
       {next && nextNight ? (() => {
         const lead = nextNight.events[0];
         const bill = billParts(nextNight.events, nameOf);
-        return <div className="ticket-grid single"><Ticket id={nextNight.key} date={lead.event_date} now={now} hot top={bill.top} withNames={bill.with}
+        return <div className="ticket-grid single"><Ticket id={nextNight.key} date={lead.event_date} now={now} hot top={bill.top} withNames={bill.with} palette={paletteOf(nextNight.events)}
           venue={[lead.event_name, where(lead)].filter(Boolean).join(' · ') || t('Venue not recorded')} onOpen={() => onOpenEvent(lead)}/></div>;
       })() : <p className="empty-state">{t('Nothing on the calendar.')} <button className="plain-link inline" onClick={onLog}>{t('Log a show')}</button> {t('when a ticket is booked.')}</p>}
     </section>
@@ -104,7 +105,7 @@ export function Wall({ artists, events, onOpenEvent, onOpenArtist, onLog, onGoBa
           const e = n.events[0];
           const bill = billParts(n.events, nameOf);
           return <Ticket key={n.key} id={n.key} date={e.event_date} now={now} hot={!!e.event_date && daysBetween(e.event_date, now) <= 14}
-            top={bill.top} withNames={bill.with} venue={where(e) || e.event_name || t('Venue not recorded')} onOpen={() => onOpenEvent(e)}/>;
+            top={bill.top} withNames={bill.with} palette={paletteOf(n.events)} venue={where(e) || e.event_name || t('Venue not recorded')} onOpen={() => onOpenEvent(e)}/>;
         })}
         {undocumented.map(a => <Ticket key={a.id} id={a.id} now={now} top={[a.name]} venue={t(a.genre)} hint={t('Add the details')} onOpen={() => onOpenArtist(a)}/>)}
       </div>

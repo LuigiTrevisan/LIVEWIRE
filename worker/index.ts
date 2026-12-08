@@ -8,6 +8,7 @@ import type { Snapshot } from '../src/status';
 import { ROLE_ORDER, isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigration, planNightSave, showTypeOf } from '../src/nights';
 import type { NightPlan, ShowType } from '../src/nights';
 import type { Album, AlbumStatus, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
+import { parsePalette } from '../src/posterPalette';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
 import type { RecentSetlists, SetlistCandidate } from '../src/setlist';
@@ -120,7 +121,7 @@ const parseLineup=(v:unknown):string[]|null=>{
   if(typeof v!=='string') return null;
   try{ const arr=JSON.parse(v); return Array.isArray(arr)?arr.map(String):null; }catch{ return null; }
 };
-const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null,setlist:parseSetlistColumn(e.setlist)});
+const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null,setlist:parseSetlistColumn(e.setlist),...('palette' in e?{palette:parsePalette(e.palette)}:{})});
 
 async function getArtist(db:D1Database,artistId:string){
   return db.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists WHERE id=?').bind(artistId).first<{id:string;name:string;genre:string;status:ArtistStatus;priority:number;notes:string|null;status_source:'manual'|'derived'}>();
@@ -143,14 +144,14 @@ async function syncStatuses(db:D1Database,before:Snapshot){
   await runBatches(db,updates.map(u=>db.prepare('UPDATE artists SET status=?,status_source=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(u.status,u.status_source,u.id)));
 }
 type Row=Record<string,unknown>;
-const rowToEvent=(r:Row):ConcertEvent=>({...r,lineup:parseLineup(r.lineup),setlist:parseSetlistColumn(r.setlist)}) as unknown as ConcertEvent;
+const rowToEvent=(r:Row):ConcertEvent=>({...r,lineup:parseLineup(r.lineup),setlist:parseSetlistColumn(r.setlist),palette:parsePalette(r.palette)}) as unknown as ConcertEvent;
 const isShowType=(v:unknown):v is ShowType=>v==='support'||v==='cobill'||v==='festival';
 const genreMap=(v:unknown):Record<string,string>=>{
   const out:Record<string,string>={};
   if(v&&typeof v==='object'&&!Array.isArray(v)) for(const [k,g] of Object.entries(v as Row)) out[k]=String(g??'');
   return out;
 };
-const EVENT_COLS=['artist_id','event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role'];
+const EVENT_COLS=['artist_id','event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role','palette'];
 
 async function loadArchive(db:D1Database){
   const [a,e,m,f]=await Promise.all([
@@ -459,7 +460,7 @@ export default {
     if(!existing) return json({error:'Concert not found.'},404);
     const before=await snapshot(env.DB);
     const b=await readJson(request) as Record<string,unknown>;
-    const allowed=['event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist'];
+    const allowed=['event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','palette'];
     const fields:Record<string,unknown>={};
     for(const k of allowed){
       if(!(k in b)) continue;
@@ -470,6 +471,7 @@ export default {
       else if(k==='rating'){value=clampRating(value);}
       else if(k==='tour'){value=strOrNull(value);if(typeof value==='string')value=value.slice(0,120);}
       else if(k==='ticket_url'||k==='setlist_url'){value=strOrNull(value);if(value&&!isUrl(value as string))return json({error:'URL must start with http:// or https://.'},400);}
+      else if(k==='palette'){if(value===null||value===''){value=null;}else{const p=parsePalette(value);if(!p)return json({error:'Palette must be hex colours.'},400);value=JSON.stringify(p);}}
       else if(k==='setlist'){const p=planSetlist(value);if(!p.ok)return json({error:p.error},400);value=p.value?JSON.stringify(p.value):null;}
       else value=strOrNull(value);
       fields[k]=value;
@@ -833,8 +835,8 @@ export default {
       if((ticketUrl&&!isUrl(ticketUrl))||(setlistUrl&&!isUrl(setlistUrl))){skipped++;continue;}
       const ticketStatus=isTicketStatus(e.ticket_status)?e.ticket_status:'none';
       const importedSetlist=parseSetlistColumn(e.setlist);
-      st.push(env.DB.prepare('INSERT INTO events(id,artist_id,event_name,tour,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),strOrNull(e.tour)?.slice(0,120)??null,date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null));
+      st.push(env.DB.prepare('INSERT INTO events(id,artist_id,event_name,tour,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role,palette) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),strOrNull(e.tour)?.slice(0,120)??null,date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null,(()=>{const pal=parsePalette(e.palette);return pal?JSON.stringify(pal):null;})()));
       eventIds.add(sourceEventId);
       eventMap.set(sourceEventId,sourceEventId);
       importedEvents++;

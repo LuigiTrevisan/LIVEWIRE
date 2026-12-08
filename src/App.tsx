@@ -6,7 +6,7 @@ import { PaletteSwitch } from './PaletteSwitch';
 import { Archive, CalendarDays, Disc3, Download, BarChart3, Guitar, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { EventInput } from './api';
-import type { ArchiveExport, Artist, Bootstrap, ConcertEvent } from './types';
+import type { ArchiveExport, Artist, Bootstrap, ConcertEvent, ShowPalette } from './types';
 import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
@@ -25,13 +25,14 @@ import { albumsOfBand, findDuplicate, findTwin } from './music';
 import { AlbumSheet } from './AlbumSheet';
 import type { Album, AlbumStatus } from './types';
 import { AddPosterModal, Lightbox, PostersPage, buildPosterItems, type PosterItem } from './Posters';
-import { prepareImage } from './images';
+import { paletteFromBlob, prepareImage } from './images';
+import { paletteOf, withAccent } from './posterPalette';
 import { StatsPage } from './StatsPage';
 import { buildArchiveZip, readArchiveZip } from './archiveFiles';
 import { fmtDate, norm, statusLabel, today } from './format';
 import { groupNights, nightTemplate, sectionShows } from './shows';
 import { featuringEvents } from './status';
-import { nightRows, showTypeOf } from './nights';
+import { ROLE_ORDER, nightRows, showTypeOf } from './nights';
 import type { ShowType } from './nights';
 import { Wall } from './Wall';
 import { ShowsPage, type EventFilter } from './ShowsPage';
@@ -299,11 +300,63 @@ function App() {
   };
   const uploadAttachment = async (file: File) => { if (!selectedEvent) throw new Error(t('No show selected.')); const ok = await run(() => api.addAttachment(selectedEvent.id, file), t('File attached.')); if (!ok) throw new Error(t('File was not attached.')); };
   const deleteAttachment = async (id: string, message = t('Attachment removed.')) => { await run(() => api.deleteAttachment(id), message); };
+  /** A night shares one set of ticket colours, so a change goes to every show on it. */
+  const nightOf = (e: ConcertEvent) => { const rows = nightRows(data.events, e.night_id); return rows.length ? rows : [e]; };
+  const savePalette = async (e: ConcertEvent, palette: ShowPalette | null) => { for (const r of nightOf(e)) await api.updateEvent(r.id, { palette }); };
+  const posterOfNight = (rows: ConcertEvent[]) => {
+    const order = [...rows].sort((a, b) => (ROLE_ORDER[a.role ?? 'act'] ?? 9) - (ROLE_ORDER[b.role ?? 'act'] ?? 9));
+    for (const r of order) { const a = (data.attachments ?? []).find(x => x.event_id === r.id && x.kind === 'poster'); if (a) return a; }
+    return null;
+  };
+  const changePalette = async (e: ConcertEvent, pick: { hex: string } | 'auto') => {
+    const current = paletteOf(nightOf(e));
+    let next: ShowPalette | null = null;
+    if (pick === 'auto') {
+      const poster = posterOfNight(nightOf(e));
+      const blob = poster ? await api.attachmentBlob(poster, 'thumb') ?? await api.attachmentBlob(poster) : null;
+      next = blob ? await paletteFromBlob(blob) : null;
+      if (!next) { notify(t('Could not read colours from the poster.')); return; }
+    } else {
+      next = withAccent(current ?? { accent: pick.hex, second: '#f0ece2', deep: '#111111', on: '#111111', swatches: [], auto: false }, pick.hex);
+    }
+    await run(() => savePalette(e, next), t('Ticket colour saved.'));
+  };
+
+  /* Shows whose posters were added before ticket colours existed get theirs once, on this device. */
+  const paletteTried = useRef(new Set<string>());
+  const paletteBusy = useRef(false);
+  useEffect(() => {
+    if (data.offline || !data.attachments?.length || paletteBusy.current) return;
+    const nights = new Map<string, ConcertEvent[]>();
+    for (const e of data.events) nights.set(e.night_id ?? e.id, [...(nights.get(e.night_id ?? e.id) ?? []), e]);
+    const todo = [...nights].filter(([key, rows]) => !paletteTried.current.has(key) && !paletteOf(rows) && posterOfNight(rows));
+    if (!todo.length) return;
+    paletteBusy.current = true;
+    void (async () => {
+      const done = new Map<string, ShowPalette>();
+      for (const [key, rows] of todo) {
+        paletteTried.current.add(key);
+        try {
+          const poster = posterOfNight(rows)!;
+          const blob = await api.attachmentBlob(poster, 'thumb') ?? await api.attachmentBlob(poster);
+          const palette = blob ? await paletteFromBlob(blob) : null;
+          if (!palette) continue;
+          for (const r of rows) { await api.updateEvent(r.id, { palette }); done.set(r.id, palette); }
+        } catch { /* try again next visit */ }
+      }
+      paletteBusy.current = false;
+      if (done.size) setData(d => ({ ...d, events: d.events.map(e => done.has(e.id) ? { ...e, palette: done.get(e.id) } : e) }));
+    })();
+  }, [data.events, data.attachments, data.offline]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const uploadPoster = async (eventId: string, file: File) => {
     setSaving(true);
     try {
       const prepared = await prepareImage(file);
       await api.addPoster(eventId, file, prepared);
+      const shown = data.events.find(x => x.id === eventId);
+      const have = shown ? paletteOf(nightOf(shown)) : null;
+      if (shown && prepared.palette && (!have || have.auto !== false)) { try { await savePalette(shown, prepared.palette); } catch { /* the poster is saved; colours can be picked later */ } }
       await reload();
       setPosterForm({ open: false });
       notify(t('Poster added to the collection.'));
@@ -493,6 +546,8 @@ function App() {
       posters={(() => { const ids = new Set([selectedEvent.id, ...nightRows(data.events, selectedEvent.night_id).map(x => x.id)]); return posters.filter(p => ids.has(p.att.event_id)); })()}
       onOpenPoster={(list, i) => setLightbox({ items: list, startId: i.att.id })}
       onAddPoster={() => setPosterForm({ open: true, eventId: selectedEvent.id })}
+      palette={paletteOf(nightOf(selectedEvent))}
+      onPalette={pick => changePalette(selectedEvent, pick)}
       onClose={() => setSelectedEvent(null)}
       onEdit={() => { editShow(selectedEvent); setSelectedEvent(null); }}
       onDelete={() => deleteEvent(selectedEvent)}

@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
+import type { ShowPalette } from './types';
 import { t, tn } from './i18n';
 import { dateParts, daysBetween, weekdayShort } from './format';
 
@@ -12,7 +13,7 @@ function bars(seed: string): { x: number; w: number }[] {
   return out;
 }
 
-export function Ticket({ id, date, now, top, withNames, venue, hot, hint, onOpen }: {
+export function Ticket({ id, date, now, top, withNames, venue, hot, hint, palette, onOpen }: {
   id: string;
   date?: string | null;
   now: string;
@@ -21,6 +22,8 @@ export function Ticket({ id, date, now, top, withNames, venue, hot, hint, onOpen
   venue: string;
   hot?: boolean;
   hint?: string;
+  /** Colours from the show's poster; without one the ticket keeps the app's own colours. */
+  palette?: ShowPalette | null;
   onOpen: () => void;
 }) {
   const code = useMemo(() => bars(id), [id]);
@@ -36,7 +39,8 @@ export function Ticket({ id, date, now, top, withNames, venue, hot, hint, onOpen
       : <><b className="d">?</b><span className="w">{hint ?? t('No date yet')}</span></>;
 
   return <div className="tixw">
-    <button type="button" className={`tix${counting ? ' soon' : ''}`} onClick={onOpen}>
+    <button type="button" className={`tix${counting ? ' soon' : ''}${palette ? ' tinted' : ''}`} onClick={onOpen}
+      style={palette ? { '--tk-accent': palette.accent, '--tk-on': palette.on, '--tk-deep': palette.deep, '--tk-second': palette.second } as CSSProperties : undefined}>
       <span className="tix-main">
         <small className="tix-date">{parts ? `${weekdayShort(date!)} · ${parts.day} ${parts.month} ${parts.year}` : t('Date to confirm')}</small>
         <span className="bill">

@@ -1,8 +1,8 @@
 import { PosterImage, type PosterItem } from './Posters';
 import { t } from './i18n';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Check, ExternalLink, Headphones, ImagePlus, ListMusic, ListOrdered, Paperclip, Pencil, Plus, Share2, Star, Ticket, Trash2, Upload } from 'lucide-react';
-import type { Album, Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role } from './types';
+import type { Album, Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role, ShowPalette } from './types';
 import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
 import { FileViewer } from './FileViewer';
@@ -81,7 +81,7 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onAddDis
 
 /* ---------- Concert detail ---------- */
 
-export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetlist, onShare, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
+export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetlist, onShare, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, palette, onPalette, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
   event:ConcertEvent;
   artist?:Artist;
   sameNight:{event:ConcertEvent;name:string;role?:Role|null}[];
@@ -92,6 +92,8 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetl
   memories:Memory[];
   attachments:Attachment[];
   posters:PosterItem[];
+  palette:ShowPalette|null;
+  onPalette:(pick:{hex:string}|'auto')=>Promise<void>|void;
   onOpenPoster:(list:PosterItem[],item:PosterItem)=>void;
   onAddPoster:()=>void;
   onClose:()=>void;
@@ -204,6 +206,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetl
       <button type="button" className="poster-mini" onClick={()=>onOpenPoster(posters,p)} aria-label={t('Open poster {name}', { name: p.att.filename })}><PosterImage att={p.att} alt=""/></button>
     </li>)}</ul>}
     <button type="button" className="upload-button" onClick={onAddPoster}><ImagePlus size={14}/> {t('Add poster')}</button>
+    {(posters.length>0||palette)&&<TicketColours palette={palette} onPalette={onPalette}/>}
 
     <div className="form-label">{t('ATTACHMENTS /')} {files.length}</div>
     <label className="upload-button">
@@ -228,4 +231,26 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetl
     {attachmentToDelete&&<ConfirmDialog title={t('Remove this file?')} message={t('{name} will be permanently deleted from this show. This cannot be undone.', { name: attachmentToDelete.filename })} confirmLabel={t('Remove file')} danger onCancel={()=>setAttachmentToDelete(null)} onConfirm={()=>{const id=attachmentToDelete.id;setAttachmentToDelete(null);void onDeleteAttachment(id);}}/>}
     {memoryToDelete&&<ConfirmDialog title={t('Delete this memory?')} message={t('This note will be permanently removed from this concert. This cannot be undone.')} confirmLabel={t('Delete memory')} danger onCancel={()=>setMemoryToDelete(null)} onConfirm={()=>{const id=memoryToDelete;setMemoryToDelete(null);void onDeleteMemory(id);}}/>}
   </Modal>;
+}
+
+
+/** Picks the ticket colour: straight from the poster, from the poster's other colours, or any colour at all. */
+function TicketColours({ palette, onPalette }:{ palette:ShowPalette|null; onPalette:(pick:{hex:string}|'auto')=>Promise<void>|void }){
+  const timer=useRef<number|null>(null);
+  const [custom,setCustom]=useState(palette?.accent??'#e8652a');
+  const swatches=palette?.swatches??[];
+  const commit=(hex:string)=>{
+    setCustom(hex);
+    if(timer.current!==null) window.clearTimeout(timer.current);
+    timer.current=window.setTimeout(()=>{timer.current=null;void onPalette({hex});},450);
+  };
+  return <div className="tk-picker">
+    <div className="form-label">{t('TICKET COLOUR /')}</div>
+    <div className="tk-row">
+      <button type="button" className={`tk-chip${palette?.auto!==false&&palette?' on':''}`} onClick={()=>void onPalette('auto')}>{t('From poster')}</button>
+      {swatches.map(hex=><button key={hex} type="button" className={`tk-swatch${palette?.accent===hex?' on':''}`} style={{background:hex}} aria-label={t('Use {colour}',{colour:hex})} onClick={()=>void onPalette({hex})}/>)}
+      <label className="tk-chip tk-custom"><input type="color" value={custom} onChange={e=>commit(e.target.value)} aria-label={t('Custom colour')}/>{t('Custom')}</label>
+    </div>
+    {palette&&<div className="tk-preview" style={{background:palette.accent,color:palette.on}}><b>{t('Ticket')}</b><span style={{background:palette.deep}}/><span style={{background:palette.second}}/></div>}
+  </div>;
 }

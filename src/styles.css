@@ -343,6 +343,11 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .tix.soon .tix-stub { background: var(--accent); border-left-color: var(--paper-line); color: var(--on-accent); }
 .tix.soon .tix-when .m, .tix.soon .tix-when .w { color: color-mix(in srgb, var(--on-accent) 82%, var(--accent)); }
 .tix.soon .tix-stub .bar rect { fill: var(--on-accent); }
+.tix.tinted .tix-stub { background: var(--tk-accent); border-left-color: color-mix(in srgb, var(--tk-on) 35%, transparent); color: var(--tk-on); }
+.tix.tinted .tix-when .m, .tix.tinted .tix-when .w { color: color-mix(in srgb, var(--tk-on) 82%, var(--tk-accent)); }
+.tix.tinted .tix-stub .bar rect { fill: var(--tk-on); }
+.tix.tinted .tix-main { box-shadow: inset 5px 0 0 var(--tk-deep); }
+.tix.tinted .bill .with em { color: color-mix(in srgb, var(--tk-accent) 55%, var(--ink)); }
 
 .witness-list li button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; align-items: center; padding: 13px 4px; border: 0; border-bottom: 1px solid var(--rule); background: transparent; text-align: left; }
 .witness-list li:first-child button { border-top: 1px solid var(--rule); }
@@ -916,3 +921,15 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .track-bar { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--accent-text); transition: width .25s linear; }
 .album-sheet a:not(.ghost-button) { color: var(--second); }
 .share-tag { color: var(--second); font: 600 var(--t-label) var(--mono); letter-spacing: .08em; margin-right: 4px; }
+
+/* Ticket colour picker (show dialog) */
+.tk-picker { margin: 4px 0 10px; }
+.tk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tk-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--edge); border-radius: var(--r-pill); background: transparent; color: var(--bone-dim); font: 500 13px var(--body, inherit); cursor: pointer; }
+.tk-chip.on { border-color: var(--accent); color: var(--bone); }
+.tk-swatch { width: 34px; height: 34px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bone) 22%, transparent); }
+.tk-swatch.on { border-color: var(--bone); }
+.tk-custom input { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.tk-preview { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 12px; border-radius: var(--r-btn); font: 800 15px var(--display); text-transform: uppercase; }
+.tk-preview b { flex: 1; font-weight: 800; }
+.tk-preview span { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3); }

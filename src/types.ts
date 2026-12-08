@@ -41,6 +41,20 @@ export interface ConcertEvent {
   review?: string | null;
   setlist_url?: string | null;
   setlist?: SetlistSet[] | null;
+  /** Ticket colours taken from the poster, or picked by hand. A night shares one. */
+  palette?: ShowPalette | null;
+}
+
+export interface ShowPalette {
+  accent: string;
+  second: string;
+  deep: string;
+  /** Text colour that is readable on the accent. */
+  on: string;
+  /** The poster's own colours, kept so the accent can be re-picked by hand. */
+  swatches?: string[];
+  /** true while the colours come straight from the poster. */
+  auto?: boolean;
 }
 
 export interface Memory {
