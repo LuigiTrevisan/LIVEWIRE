@@ -7,21 +7,19 @@
 /** A horizontal slice of a picture, as fractions of its width (full height). */
 export type Crop = [number, number];
 /**
- * 1 = a picture of just that part; 2 = cut from a back-and-spine tray card; 3 = cut from a whole
- * digipak spread (back, spine and front side by side; only ever used for the back). Lower is cleaner.
+ * 1 = a picture of just the back cover; 2 = a back-and-spine tray card (used whole); 3 = cut out of a
+ * digipak spread (back, spine and front side by side). Lower is cleaner.
  */
 export type ArtRank = 1 | 2 | 3;
 export interface AlbumArtLinks {
   back?: string; backCrop?: Crop; backRank?: ArtRank;
-  spine?: string; spineCrop?: Crop; spineRank?: ArtRank;
+  /** Only a picture of the spine on its own: slivers cut from a tray card or a spread proved unreliable. */
+  spine?: string;
   disc?: string;
 }
 
-// Where the parts sit inside the shared pictures. Spines are ~6% of a case's width, so a tray card
-// carries a strip of about 4.6% at each end, and a spread is back | spine | front.
-const TRAY_BACK: Crop = [0.046, 0.954];
-const TRAY_SPINE: Crop = [0, 0.046];
-const SPREAD_BACK: Crop = [0, 0.484];
+// The back panel is the left part of a digipak spread: back | spine | front.
+const SPREAD_BACK: Crop = [0.005, 0.46];
 
 const MB = 'https://musicbrainz.org/ws/2';
 const CAA = 'https://coverartarchive.org';
@@ -35,27 +33,27 @@ const https = (u: unknown): string | undefined => {
 };
 
 /** The picture URL of one image entry: the 500px version when there is one. */
-function linkOf(img: Record<string, unknown>): string | undefined {
+function linkOf(img: Record<string, unknown>, big = false): string | undefined {
   const th = (img.thumbnails ?? {}) as Record<string, unknown>;
-  return https(th['500']) ?? https(th.large) ?? https(th['1200']) ?? https(img.image);
+  return big
+    ? https(th['1200']) ?? https(th['500']) ?? https(th.large) ?? https(img.image)
+    : https(th['500']) ?? https(th.large) ?? https(th['1200']) ?? https(img.image);
 }
 
 /** Reads a Cover Art Archive listing for one release. */
 export function parseCaaListing(json: unknown): AlbumArtLinks {
   const out: AlbumArtLinks = {};
   const offerBack = (url: string, rank: ArtRank, crop?: Crop) => { if (!out.back || rank < (out.backRank ?? 9)) { out.back = url; out.backRank = rank; if (crop) out.backCrop = crop; else delete out.backCrop; } };
-  const offerSpine = (url: string, rank: ArtRank, crop?: Crop) => { if (!out.spine || rank < (out.spineRank ?? 9)) { out.spine = url; out.spineRank = rank; if (crop) out.spineCrop = crop; else delete out.spineCrop; } };
   for (const img of asArray((json as { images?: unknown })?.images)) {
     const types = (Array.isArray(img.types) ? img.types : []).map(x => String(x).toLowerCase());
-    const link = linkOf(img);
-    if (!link) continue;
+    // A scanned booklet is sometimes also tagged as the back, but it is a row of pages, not a back cover.
+    if (types.includes('booklet')) continue;
     const front = types.includes('front'), back = types.includes('back'), spine = types.includes('spine'), medium = types.includes('medium');
-    // The spine in a spread is a sliver of about 3% of the width: a small error in where it sits shows slices of the neighbouring panels, so it is not used.
-    if (front && back) offerBack(link, 3, SPREAD_BACK);
-    else if (back && spine) { offerBack(link, 2, TRAY_BACK); offerSpine(link, 2, TRAY_SPINE); }
-    else if (back) offerBack(link, 1);
-    else if (spine && !front) offerSpine(link, 1);
-    else if (medium && !out.disc) out.disc = link;
+    if (front && back) { const link = linkOf(img, true); if (link) offerBack(link, 3, SPREAD_BACK); }
+    else if (back && spine) { const link = linkOf(img); if (link) offerBack(link, 2); }
+    else if (back) { const link = linkOf(img); if (link) offerBack(link, 1); }
+    else if (spine && !front) { const link = linkOf(img, true); if (link && !out.spine) out.spine = link; }
+    else if (medium && !out.disc) { const link = linkOf(img); if (link) out.disc = link; }
   }
   return out;
 }
@@ -65,10 +63,10 @@ export const mergeArt = (list: AlbumArtLinks[]): AlbumArtLinks => {
   const out: AlbumArtLinks = {};
   for (const a of list) {
     if (a.back && (!out.back || (a.backRank ?? 1) < (out.backRank ?? 1))) { out.back = a.back; out.backRank = a.backRank ?? 1; if (a.backCrop) out.backCrop = a.backCrop; else delete out.backCrop; }
-    if (a.spine && (!out.spine || (a.spineRank ?? 1) < (out.spineRank ?? 1))) { out.spine = a.spine; out.spineRank = a.spineRank ?? 1; if (a.spineCrop) out.spineCrop = a.spineCrop; else delete out.spineCrop; }
+    out.spine ??= a.spine;
     out.disc ??= a.disc;
   }
-  if (!out.disc) delete out.disc;
+  for (const k of ['spine', 'disc'] as const) if (!out[k]) delete out[k];
   return out;
 };
 
@@ -81,7 +79,7 @@ export function cleanArt(v: unknown): AlbumArtLinks {
   const out: AlbumArtLinks = {};
   const back = url(r.back), spine = url(r.spine), disc = url(r.disc);
   if (back) { out.back = back; const c = crop(r.backCrop); if (c) out.backCrop = c; const k = rank(r.backRank); if (k) out.backRank = k; }
-  if (spine) { out.spine = spine; const c = crop(r.spineCrop); if (c) out.spineCrop = c; const k = rank(r.spineRank); if (k) out.spineRank = k; }
+  if (spine) out.spine = spine;
   if (disc) out.disc = disc;
   return out;
 }

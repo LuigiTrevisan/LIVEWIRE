@@ -153,7 +153,7 @@ const genreMap=(v:unknown):Record<string,string>=>{
   return out;
 };
 /** Bump when the way pictures are picked changes: older answers are then looked up again. */
-const ART_VERSION=2;
+const ART_VERSION=3;
 const artVersionOk=(raw:string)=>{ try{ return (JSON.parse(raw) as {v?:number}).v===ART_VERSION; }catch{ return false; } };
 const parseArtColumn=(raw:string):AlbumArtLinks=>{ try{ return cleanArt(JSON.parse(raw)); }catch{ return {}; } };
 const EVENT_COLS=['artist_id','event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role','palette'];

@@ -7,6 +7,7 @@ import { useCoverPalette } from './coverColors';
 import { contrast, onColour } from './posterPalette';
 import { useDialogLayer } from './components';
 import type { AlbumArtLinks, Crop } from './caa';
+import { discFits, fitBack, spineFits, useAspect } from './artFit';
 
 export type AlbumArt = AlbumArtLinks;
 
@@ -20,9 +21,6 @@ export function artStyle(url: string, crop?: Crop): CSSProperties {
 const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 
 /** Spine colours: the cover's own colours, with a different pick for each album so the shelf is not one tone. */
-/** Spine pictures cut out of a spread were too unreliable: only whole spines and tray-card strips are shown. */
-const realSpine = (art?: AlbumArt | null) => (art?.spine && art.spineRank !== 3 ? art : null);
-
 export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: string; band: string } {
   const pool = [p.deep, p.accent, ...(p.swatches ?? []).slice(0, 5)];
   const bg = pool[hash(seed) % pool.length];
@@ -31,10 +29,16 @@ export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: st
   return { bg, fg, band };
 }
 
+/** A real spine picture, once it is known to be a tall thin strip. */
+function useRealSpine(art?: AlbumArt | null): string | null {
+  const aspect = useAspect(art?.spine);
+  return art?.spine && spineFits(aspect) ? art.spine : null;
+}
+
 function SpineFace({ album, palette, art }: { album: Album; palette: ShowPalette; art?: AlbumArt | null }) {
   const c = spineColours(palette, album.id);
-  const sp = realSpine(art);
-  if (sp) return <span className="sp-art" style={artStyle(sp.spine!, sp.spineCrop)} aria-hidden="true"/>;
+  const sp = useRealSpine(art);
+  if (sp) return <span className="sp-art" style={artStyle(sp)} aria-hidden="true"/>;
   return <span className="sp-face" style={{ '--sp-bg': c.bg, '--sp-fg': c.fg, '--sp-band': c.band } as CSSProperties} aria-hidden="true">
     <i className="sp-top"/>
     <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
@@ -151,6 +155,11 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
   const colours = spineColours(palette, album.id);
   const caseDrag = useDrag({ x: -24, y: 8 }, { y: 30 });
   const discDrag = useDrag({ x: 0, y: 50 }, { y: 80 });
+  const backAspect = useAspect(art?.back);
+  const backFit = art?.back ? fitBack(backAspect, art.backCrop) : null;
+  const discAspect = useAspect(art?.disc);
+  const realDisc = !!art?.disc && discFits(discAspect);
+  const backLoading = !!art?.back && backAspect === undefined;
   const flip = () => caseDrag.turnTo(Math.round(caseDrag.rot.current.x / 180) * 180 + 180, 8);
   const [spinning, setSpinning] = useState(true);
   const style = { '--cv-a': palette.accent, '--cv-d': palette.deep } as CSSProperties;
@@ -162,43 +171,48 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
           <div className="case3d" ref={caseDrag.ref}>
             <div className="cf front">{big ? <img src={big} alt="" draggable={false}/> : <span className="cf-blank" style={{ background: palette.deep, color: onColour(palette.deep) }}>{album.title}</span>}<i className="gloss"/></div>
             <div className="cf back">
-              {art?.back
-                ? <span className="cf-art" style={artStyle(art.back, art.backCrop)}/>
+              {art?.back && backFit
+                ? <span className="cf-art" style={artStyle(art.back, backFit.crop)}/>
                 : <BackFallback album={album} palette={palette} src={big}/>}
               <i className="gloss"/>
             </div>
             <div className="cf side left"><SideSpine album={album} art={art} colours={colours}/></div>
-            <div className="cf side right" style={{ background: colours.bg }}/>
+            <div className="cf side right"/>
             <div className="cf cap top"/><div className="cf cap bottom"/>
           </div>
           <span className="case-shadow"/>
         </div>
         <div className="cdv-hint">
           <button type="button" className="ghost-button" onClick={flip}><RotateCw size={14}/> {t('Flip')}</button>
-          <small>{art?.back ? t('Back cover from the Cover Art Archive') : looking ? t('Looking for the real back cover…') : t('Back cover not on file')}</small>
+          <small>{art?.back && backFit ? t('Back cover from the Cover Art Archive') : backLoading || looking ? t('Looking for the real back cover…') : art?.back ? t('The back cover on file did not look right, so this one is drawn') : t('Back cover not on file')}</small>
         </div>
       </>
       : <>
         <div className="disc-wrap" {...discDrag.bind}>
           <div className="disc3d" ref={discDrag.ref}>
             <div className={`disc${spinning ? ' spin' : ''}`}>
-              <span className={`disc-face${art?.disc ? ' real' : ''}`} style={art?.disc ? { backgroundImage: `url("${art.disc}")` } : big ? { backgroundImage: `url("${big}")` } : { background: palette.deep }}/>
-              {!art?.disc && <span className="disc-ring"/>}
+              <div className="dface top">
+                <span className={`disc-face${realDisc ? ' real' : ''}`} style={realDisc ? { backgroundImage: `url("${art!.disc}")` } : big ? { backgroundImage: `url("${big}")` } : { background: palette.deep }}/>
+                {!realDisc && <span className="disc-ring"/>}
+                <span className="disc-shine"/>
+              </div>
+              <div className={`dface under${realDisc ? ' real' : ''}`} aria-hidden="true">
+                <span className="disc-mirror"/><span className="disc-grooves"/><span className="disc-hub"/><span className="disc-shine"/>
+              </div>
             </div>
-            <span className="disc-shine"/>
           </div>
         </div>
         <div className="cdv-hint">
           <button type="button" className="ghost-button" onClick={() => setSpinning(s => !s)}>{spinning ? t('Stop') : t('Spin')}</button>
-          <small>{art?.disc ? t('Disc from the Cover Art Archive') : looking ? t('Looking for the real disc…') : t('Disc is drawn from the cover')}</small>
+          <small>{realDisc ? t('Disc from the Cover Art Archive') : looking ? t('Looking for the real disc…') : t('Disc is drawn from the cover')}</small>
         </div>
       </>}
   </div>;
 }
 
 function SideSpine({ album, art, colours }: { album: Album; art?: AlbumArt; colours: { bg: string; fg: string; band: string } }) {
-  const sp = realSpine(art);
-  if (sp) return <span className="sp-art" style={artStyle(sp.spine!, sp.spineCrop)}/>;
+  const sp = useRealSpine(art);
+  if (sp) return <span className="sp-art" style={artStyle(sp)}/>;
   return <span className="sp-face side" style={{ '--sp-bg': colours.bg, '--sp-fg': colours.fg, '--sp-band': colours.band } as CSSProperties}>
     <i className="sp-top"/>
     <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>

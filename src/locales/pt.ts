@@ -547,6 +547,7 @@ export const pt: Record<string, string> = {
   "TRAVEL NOTES": "NOTAS DA VIAGEM",
   "That does not look like a barcode. It has 8, 12 or 13 numbers.": "Isso não parece um código de barras. Ele tem 8, 12 ou 13 números.",
   "That preview would not play.": "Essa prévia não tocou.",
+  "The back cover on file did not look right, so this one is drawn": "A capa traseira encontrada não parecia certa, então esta foi desenhada",
   "The bands": "As bandas",
   "The collection": "A coleção",
   "The music": "A música",

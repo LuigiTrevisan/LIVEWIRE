@@ -12,21 +12,24 @@ describe('parseCaaListing', () => {
       img(['Spine'], 'http://coverartarchive.org/release/a/3.jpg'),
       img(['Medium'], 'http://coverartarchive.org/release/a/4.jpg', { large: 'http://coverartarchive.org/release/a/4-500.jpg' }),
     ] });
-    expect(out).toEqual({ back: 'https://coverartarchive.org/release/a/2-500.jpg', backRank: 1, spine: 'https://coverartarchive.org/release/a/3.jpg', spineRank: 1, disc: 'https://coverartarchive.org/release/a/4-500.jpg' });
+    expect(out).toEqual({ back: 'https://coverartarchive.org/release/a/2-500.jpg', backRank: 1, spine: 'https://coverartarchive.org/release/a/3.jpg', disc: 'https://coverartarchive.org/release/a/4-500.jpg' });
   });
-  it('cuts a back-and-spine tray card into the back panel and the spine strip', () => {
+  it('uses a back-and-spine tray card whole, as a back, without guessing at a spine strip', () => {
     const out = parseCaaListing({ images: [img(['Back', 'Spine'], 'https://x.test/tray.jpg')] });
-    expect(out).toMatchObject({ back: 'https://x.test/tray.jpg', backRank: 2, spine: 'https://x.test/tray.jpg', spineRank: 2 });
-    expect(out.backCrop![0]).toBeGreaterThan(0);
-    expect(out.backCrop![1]).toBeLessThan(1);
-    expect(out.spineCrop![0]).toBe(0);
+    expect(out).toEqual({ back: 'https://x.test/tray.jpg', backRank: 2 });
   });
   it('cuts the back from a whole digipak spread, never shows the front as the back, and does not guess the spine', () => {
-    const out = parseCaaListing({ images: [img(['Front', 'Back', 'Spine'], 'https://x.test/spread.jpg')] });
+    const out = parseCaaListing({ images: [img(['Front', 'Back', 'Spine'], 'https://x.test/spread.jpg', { '500': 'https://x.test/s500.jpg', '1200': 'https://x.test/s1200.jpg' })] });
     expect(out.backRank).toBe(3);
-    expect(out.backCrop![0]).toBe(0);
+    expect(out.back).toBe('https://x.test/s1200.jpg');
+    expect(out.backCrop![0]).toBeLessThan(0.05);
     expect(out.backCrop![1]).toBeLessThan(0.5);
     expect(out.spine).toBeUndefined();
+  });
+  it('never takes a scanned booklet for a back cover, even when it is also tagged as one', () => {
+    expect(parseCaaListing({ images: [img(['Booklet', 'Back', 'Spine'], 'https://x.test/booklet.jpg'), img(['Back', 'Spine'], 'https://x.test/tray.jpg')] }))
+      .toEqual({ back: 'https://x.test/tray.jpg', backRank: 2 });
+    expect(parseCaaListing({ images: [img(['Booklet', 'Medium'], 'https://x.test/b.jpg')] })).toEqual({});
   });
   it('prefers a clean back and a lone spine over anything cut from a shared picture, wherever they appear', () => {
     const out = parseCaaListing({ images: [
@@ -35,7 +38,7 @@ describe('parseCaaListing', () => {
       img(['Back'], 'https://x.test/back.jpg'),
       img(['Spine'], 'https://x.test/spine.jpg'),
     ] });
-    expect(out).toEqual({ back: 'https://x.test/back.jpg', backRank: 1, spine: 'https://x.test/spine.jpg', spineRank: 1 });
+    expect(out).toEqual({ back: 'https://x.test/back.jpg', backRank: 1, spine: 'https://x.test/spine.jpg' });
   });
   it('ignores a plain front, inner views and trays on their own', () => {
     expect(parseCaaListing({ images: [img(['Front'], 'https://x.test/f.jpg'), img(['Other', 'Tray'], 'https://x.test/t.jpg'), img(['Booklet'], 'https://x.test/bk.jpg')] })).toEqual({});
