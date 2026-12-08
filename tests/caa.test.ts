@@ -21,13 +21,12 @@ describe('parseCaaListing', () => {
     expect(out.backCrop![1]).toBeLessThan(1);
     expect(out.spineCrop![0]).toBe(0);
   });
-  it('cuts a whole digipak spread: back on the left, spine in the middle, and never shows the front as the back', () => {
+  it('cuts the back from a whole digipak spread, never shows the front as the back, and does not guess the spine', () => {
     const out = parseCaaListing({ images: [img(['Front', 'Back', 'Spine'], 'https://x.test/spread.jpg')] });
     expect(out.backRank).toBe(3);
     expect(out.backCrop![0]).toBe(0);
     expect(out.backCrop![1]).toBeLessThan(0.5);
-    expect(out.spineCrop![0]).toBeGreaterThan(0.4);
-    expect(out.spineCrop![1]).toBeLessThan(0.6);
+    expect(out.spine).toBeUndefined();
   });
   it('prefers a clean back and a lone spine over anything cut from a shared picture, wherever they appear', () => {
     const out = parseCaaListing({ images: [

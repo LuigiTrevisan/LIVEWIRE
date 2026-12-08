@@ -8,7 +8,7 @@
 export type Crop = [number, number];
 /**
  * 1 = a picture of just that part; 2 = cut from a back-and-spine tray card; 3 = cut from a whole
- * digipak spread (back, spine and front side by side). Lower is cleaner.
+ * digipak spread (back, spine and front side by side; only ever used for the back). Lower is cleaner.
  */
 export type ArtRank = 1 | 2 | 3;
 export interface AlbumArtLinks {
@@ -18,11 +18,10 @@ export interface AlbumArtLinks {
 }
 
 // Where the parts sit inside the shared pictures. Spines are ~6% of a case's width, so a tray card
-// carries a strip of about 4.6% at each end, and a spread has the spine in the middle.
+// carries a strip of about 4.6% at each end, and a spread is back | spine | front.
 const TRAY_BACK: Crop = [0.046, 0.954];
 const TRAY_SPINE: Crop = [0, 0.046];
 const SPREAD_BACK: Crop = [0, 0.484];
-const SPREAD_SPINE: Crop = [0.484, 0.516];
 
 const MB = 'https://musicbrainz.org/ws/2';
 const CAA = 'https://coverartarchive.org';
@@ -51,7 +50,8 @@ export function parseCaaListing(json: unknown): AlbumArtLinks {
     const link = linkOf(img);
     if (!link) continue;
     const front = types.includes('front'), back = types.includes('back'), spine = types.includes('spine'), medium = types.includes('medium');
-    if (front && back) { offerBack(link, 3, SPREAD_BACK); if (spine) offerSpine(link, 3, SPREAD_SPINE); }
+    // The spine in a spread is a sliver of about 3% of the width: a small error in where it sits shows slices of the neighbouring panels, so it is not used.
+    if (front && back) offerBack(link, 3, SPREAD_BACK);
     else if (back && spine) { offerBack(link, 2, TRAY_BACK); offerSpine(link, 2, TRAY_SPINE); }
     else if (back) offerBack(link, 1);
     else if (spine && !front) offerSpine(link, 1);

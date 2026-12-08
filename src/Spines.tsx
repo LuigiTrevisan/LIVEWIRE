@@ -20,6 +20,9 @@ export function artStyle(url: string, crop?: Crop): CSSProperties {
 const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 
 /** Spine colours: the cover's own colours, with a different pick for each album so the shelf is not one tone. */
+/** Spine pictures cut out of a spread were too unreliable: only whole spines and tray-card strips are shown. */
+const realSpine = (art?: AlbumArt | null) => (art?.spine && art.spineRank !== 3 ? art : null);
+
 export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: string; band: string } {
   const pool = [p.deep, p.accent, ...(p.swatches ?? []).slice(0, 5)];
   const bg = pool[hash(seed) % pool.length];
@@ -30,7 +33,8 @@ export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: st
 
 function SpineFace({ album, palette, art }: { album: Album; palette: ShowPalette; art?: AlbumArt | null }) {
   const c = spineColours(palette, album.id);
-  if (art?.spine) return <span className="sp-art" style={artStyle(art.spine, art.spineCrop)} aria-hidden="true"/>;
+  const sp = realSpine(art);
+  if (sp) return <span className="sp-art" style={artStyle(sp.spine!, sp.spineCrop)} aria-hidden="true"/>;
   return <span className="sp-face" style={{ '--sp-bg': c.bg, '--sp-fg': c.fg, '--sp-band': c.band } as CSSProperties} aria-hidden="true">
     <i className="sp-top"/>
     <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
@@ -193,7 +197,8 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
 }
 
 function SideSpine({ album, art, colours }: { album: Album; art?: AlbumArt; colours: { bg: string; fg: string; band: string } }) {
-  if (art?.spine) return <span className="sp-art" style={artStyle(art.spine, art.spineCrop)}/>;
+  const sp = realSpine(art);
+  if (sp) return <span className="sp-art" style={artStyle(sp.spine!, sp.spineCrop)}/>;
   return <span className="sp-face side" style={{ '--sp-bg': colours.bg, '--sp-fg': colours.fg, '--sp-band': colours.band } as CSSProperties}>
     <i className="sp-top"/>
     <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
