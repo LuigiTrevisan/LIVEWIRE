@@ -735,18 +735,6 @@ export default {
     await runBatches(env.DB,plan.fields.map(f=>insert.bind(id(),...albumValues(f))));
     return json({added:plan.fields.length,skipped:plan.skipped},201);
    }
-   /* ---------- bands left off the jacket ---------- */
-   if(url.pathname==='/api/jacket/hidden'&&request.method==='GET'){
-    const rows=(await env.DB.prepare('SELECT key FROM jacket_hidden ORDER BY key').all<{key:string}>()).results;
-    return json({hidden:rows.map(r=>r.key)});
-   }
-   if(url.pathname==='/api/jacket/hidden'&&request.method==='PUT'){
-    const body=await readJson(request) as {hidden?:unknown};
-    if(!Array.isArray(body.hidden)||body.hidden.length>500) return json({error:'Invalid list.'},400);
-    const keys=[...new Set(body.hidden.map(k=>typeof k==='string'?k.trim().toLowerCase().slice(0,120):'').filter(Boolean))];
-    await env.DB.batch([env.DB.prepare('DELETE FROM jacket_hidden'),...keys.map(k=>env.DB.prepare('INSERT INTO jacket_hidden(key) VALUES(?)').bind(k))]);
-    return json({hidden:keys.sort()});
-   }
    /* ---------- real pictures of the CD (back, disc, spine) from the Cover Art Archive ---------- */
    if(url.pathname==='/api/albums/art'&&request.method==='GET'){
     const rows=(await env.DB.prepare('SELECT a.album_id,a.art,a.checked_at FROM album_art a JOIN albums b ON b.id=a.album_id').all<{album_id:string;art:string;checked_at:number}>()).results;
