@@ -12,7 +12,7 @@ export function fitBack(aspect: number | null | undefined, crop?: Crop): { crop?
 }
 
 /** A spine on its own is a tall thin strip. A sideways scan would need turning, so it is not used. */
-export const spineFits = (aspect: number | null | undefined) => !!aspect && aspect <= 0.5;
+export const spineFits = (aspect: number | null | undefined, crop?: Crop) => !!aspect && aspect * (crop ? crop[1] - crop[0] : 1) <= 0.5;
 
 /** A disc scan is square. */
 export const discFits = (aspect: number | null | undefined) => !!aspect && aspect >= 0.9 && aspect <= 1.12;
@@ -46,4 +46,68 @@ export function useAspect(url?: string | null): number | null | undefined {
     return () => { live = false; };
   }, [url]);
   return a;
+}
+
+/**
+ * Finds the printed spine strips at the edges of a back-and-spine tray card (`rgba` is the picture's pixels).
+ * Only a strip on white paper with a sharp, straight edge counts: a coloured strip cannot be told from the
+ * artwork reliably, and a wrong guess would cut real artwork, so those cards are left whole.
+ */
+export function detectTrayStrips(rgba: Uint8ClampedArray, w: number, h: number): { inner: Crop; spine?: Crop } | null {
+  const ratio = w / h;
+  if (w < 120 || ratio < 1.15 || ratio > 1.45) return null;
+  const lum = new Float32Array(w * h), sat = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+    lum[i] = (r + g + b) / 3; sat[i] = Math.max(r, g, b) - Math.min(r, g, b);
+  }
+  const lo = Math.max(5, Math.round(w * 0.025)), hi = Math.round(w * 0.08);
+  const strip = (side: 'L' | 'R'): number | null => {
+    let best: { mag: number; cons: number; s: number } | null = null;
+    for (let s = lo; s <= hi; s++) {
+      let sum = 0, abs = 0;
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
+        let ins = 0, out = 0;
+        for (let k = 0; k < 3; k++) {
+          ins += side === 'L' ? lum[row + s - 4 + k] : lum[row + w - s + 1 + k];
+          out += side === 'L' ? lum[row + s + 1 + k] : lum[row + w - s - 4 + k];
+        }
+        const j = (ins - out) / 3;
+        sum += j; abs += Math.abs(j);
+      }
+      const mag = abs / h, cons = Math.abs(sum / h) / (mag + 1e-6);
+      if (!best || mag > best.mag) best = { mag, cons, s };
+    }
+    if (!best || best.mag < 50 || best.cons < 0.9) return null;
+    let l = 0, sa = 0, n = 0;
+    for (let y = 0; y < h; y++) for (let x = side === 'L' ? 0 : w - best.s + 1; x < (side === 'L' ? best.s - 1 : w); x++) { l += lum[y * w + x]; sa += sat[y * w + x]; n++; }
+    return n && l / n > 190 && sa / n < 45 ? best.s : null;
+  };
+  const left = strip('L'), right = strip('R');
+  if (left === null && right === null) return null;
+  const inset = 0.003;
+  const from = left === null ? 0 : left / w + inset, to = right === null ? 1 : 1 - right / w - inset;
+  if (to - from < 0.7) return null;
+  const spine: Crop | undefined = right !== null ? [1 - right / w + inset, 1 - inset] : left !== null ? [inset, left / w - inset] : undefined;
+  return { inner: [from, to], spine };
+}
+
+/** Reads the pixels of a picture and looks for tray-card strips. null when it cannot be read (e.g. blocked cross-origin). */
+export function findTrayStrips(url: string): Promise<{ inner: Crop; spine?: Crop } | null> {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const W = 500, H = Math.round(img.naturalHeight * W / img.naturalWidth);
+        const c = document.createElement('canvas'); c.width = W; c.height = H;
+        const ctx = c.getContext('2d', { willReadFrequently: true })!;
+        ctx.drawImage(img, 0, 0, W, H);
+        resolve(detectTrayStrips(ctx.getImageData(0, 0, W, H).data, W, H));
+      } catch { resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
 }

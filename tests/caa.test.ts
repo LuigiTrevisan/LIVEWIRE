@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cleanArt, findAlbumArt, mergeArt, parseCaaListing, pickReleases } from '../src/caa';
+import { applyTrayStrips, cleanArt, findAlbumArt, mergeArt, parseCaaListing, pickReleases } from '../src/caa';
+import dirt from './fixtures/mb-dirt-releases.json';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const img = (types: string[], url: string, thumbs?: Record<string, string>) => ({ types, image: url, thumbnails: thumbs ?? {} });
@@ -123,11 +124,47 @@ describe('findAlbumArt', () => {
     expect(art.back).toBe('https://x.test/clean.jpg');
     expect(art.disc).toBe('https://x.test/m.jpg');
   });
-  it('returns an empty set when there is no artwork anywhere', async () => {
-    const get = async (u: string) => (u.includes('release-group') ? group : null);
+  it('returns an empty set when the releases have no artwork', async () => {
+    const get = async (u: string) => (u.includes('release-group') ? group : { images: [] });
     expect(await findAlbumArt(id(9), null, get)).toEqual({});
+  });
+  it('fails, so nothing is remembered, when none of the releases can be read', async () => {
+    const get = async (u: string) => (u.includes('release-group') ? group : null);
+    await expect(findAlbumArt(id(9), null, get)).rejects.toThrow(/Cover Art Archive/);
   });
   it('fails, so nothing is remembered, when MusicBrainz does not answer', async () => {
     await expect(findAlbumArt(id(9), null, async () => null)).rejects.toThrow();
+  });
+});
+
+describe('real MusicBrainz data for Dirt (19 releases)', () => {
+  it('prefers the releases that have a back cover and the most pictures', () => {
+    const picked = pickReleases(dirt, null);
+    expect(picked).toHaveLength(3);
+    const byId = new Map((dirt.releases as { id: string; 'cover-art-archive': { back: boolean } }[]).map(r => [r.id, r]));
+    for (const p of picked) expect(byId.get(p)!['cover-art-archive'].back).toBe(true);
+  });
+  it('puts the release with a matching barcode first', () => {
+    expect(pickReleases(dirt, '074645247526')[0]).toBe('a3b8b872-0b2c-3824-bffa-a2dddb6f6760');
+  });
+});
+
+describe('applyTrayStrips', () => {
+  const tray = { back: 'https://x.test/tray.jpg', backRank: 2 as const };
+  it('cuts the back between the strips and takes the spine from the strip', () => {
+    expect(applyTrayStrips(tray, { inner: [0.05, 0.95], spine: [0.96, 0.997] }))
+      .toEqual({ ...tray, backCrop: [0.05, 0.95], spine: tray.back, spineCrop: [0.96, 0.997] });
+  });
+  it('leaves a card alone when no strips were found, and never touches a clean back', () => {
+    expect(applyTrayStrips(tray, null)).toEqual(tray);
+    expect(applyTrayStrips({ back: 'https://x.test/b.jpg', backRank: 1 }, { inner: [0.05, 0.95] })).toEqual({ back: 'https://x.test/b.jpg', backRank: 1 });
+  });
+  it('keeps a standalone spine when there is one', () => {
+    const out = applyTrayStrips({ ...tray, spine: 'https://x.test/s.jpg' }, { inner: [0.05, 0.95], spine: [0.96, 0.99] });
+    expect(out.spine).toBe('https://x.test/s.jpg');
+    expect(out.spineCrop).toBeUndefined();
+  });
+  it('keeps the strip crop when stored art is read back', () => {
+    expect(cleanArt({ back: 'https://x.test/t.jpg', backRank: 2, spine: 'https://x.test/t.jpg', spineCrop: [0.96, 0.99] }).spineCrop).toEqual([0.96, 0.99]);
   });
 });

@@ -6,7 +6,7 @@ export interface ArtFinder {
   art: Record<string, AlbumArtEntry>;
   loaded: boolean;
   looking: string | null;
-  look: (id: string) => Promise<void>;
+  look: (album: Album) => Promise<void>;
   /** Looks up every album that has not been looked up yet, one at a time. */
   findAll: (albums: Album[]) => void;
   stop: () => void;
@@ -30,9 +30,10 @@ export function useAlbumArt(active: boolean): ArtFinder {
     return () => { live = false; };
   }, [active, loaded]);
 
-  const look = useCallback(async (id: string) => {
+  const look = useCallback(async (album: Album) => {
+    const id = album.id;
     setLooking(id);
-    try { const entry = await api.findAlbumArt(id); setArt(prev => ({ ...prev, [id]: entry })); }
+    try { const entry = await api.findAlbumArt(album); setArt(prev => ({ ...prev, [id]: entry })); }
     finally { setLooking(cur => (cur === id ? null : cur)); }
   }, []);
 
@@ -46,7 +47,7 @@ export function useAlbumArt(active: boolean): ArtFinder {
       let done = 0, stopped: string | null = null;
       for (const a of todo) {
         if (cancel.current) break;
-        try { await look(a.id); } catch (e) { stopped = e instanceof Error ? e.message : 'Stopped.'; break; }
+        try { await look(a); } catch (e) { stopped = e instanceof Error ? e.message : 'Stopped.'; break; }
         done++;
         setProgress({ done, total: todo.length, stopped: null });
         await new Promise(r => setTimeout(r, PAUSE_MS));

@@ -13,8 +13,8 @@ export type Crop = [number, number];
 export type ArtRank = 1 | 2 | 3;
 export interface AlbumArtLinks {
   back?: string; backCrop?: Crop; backRank?: ArtRank;
-  /** Only a picture of the spine on its own: slivers cut from a tray card or a spread proved unreliable. */
-  spine?: string;
+  /** A picture of the spine: a standalone one, or the printed strip of a tray card (then `spineCrop` says which part). */
+  spine?: string; spineCrop?: Crop;
   disc?: string;
 }
 
@@ -50,7 +50,7 @@ export function parseCaaListing(json: unknown): AlbumArtLinks {
     if (types.includes('booklet')) continue;
     const front = types.includes('front'), back = types.includes('back'), spine = types.includes('spine'), medium = types.includes('medium');
     if (front && back) { const link = linkOf(img, true); if (link) offerBack(link, 3, SPREAD_BACK); }
-    else if (back && spine) { const link = linkOf(img); if (link) offerBack(link, 2); }
+    else if (back && spine) { const link = linkOf(img, true); if (link) offerBack(link, 2); }
     else if (back) { const link = linkOf(img); if (link) offerBack(link, 1); }
     else if (spine && !front) { const link = linkOf(img, true); if (link && !out.spine) out.spine = link; }
     else if (medium && !out.disc) { const link = linkOf(img); if (link) out.disc = link; }
@@ -63,7 +63,7 @@ export const mergeArt = (list: AlbumArtLinks[]): AlbumArtLinks => {
   const out: AlbumArtLinks = {};
   for (const a of list) {
     if (a.back && (!out.back || (a.backRank ?? 1) < (out.backRank ?? 1))) { out.back = a.back; out.backRank = a.backRank ?? 1; if (a.backCrop) out.backCrop = a.backCrop; else delete out.backCrop; }
-    out.spine ??= a.spine;
+    if (!out.spine && a.spine) { out.spine = a.spine; if (a.spineCrop) out.spineCrop = a.spineCrop; }
     out.disc ??= a.disc;
   }
   for (const k of ['spine', 'disc'] as const) if (!out[k]) delete out[k];
@@ -79,7 +79,7 @@ export function cleanArt(v: unknown): AlbumArtLinks {
   const out: AlbumArtLinks = {};
   const back = url(r.back), spine = url(r.spine), disc = url(r.disc);
   if (back) { out.back = back; const c = crop(r.backCrop); if (c) out.backCrop = c; const k = rank(r.backRank); if (k) out.backRank = k; }
-  if (spine) out.spine = spine;
+  if (spine) { out.spine = spine; const c = crop(r.spineCrop); if (c) out.spineCrop = c; }
   if (disc) out.disc = disc;
   return out;
 }
@@ -110,12 +110,27 @@ export async function findAlbumArt(mbid: string, barcode: string | null | undefi
   const group = await getJson(`${MB}/release?release-group=${encodeURIComponent(mbid)}&limit=100&fmt=json`);
   if (group === null) throw new Error('MusicBrainz is not answering right now.');
   const found: AlbumArtLinks[] = [];
-  for (const id of pickReleases(group, barcode)) {
+  const ids = pickReleases(group, barcode);
+  let answered = 0;
+  for (const id of ids) {
     const listing = await getJson(`${CAA}/release/${id}`);
-    if (listing) found.push(parseCaaListing(listing));
+    if (listing) { answered++; found.push(parseCaaListing(listing)); }
     const merged = mergeArt(found);
     // A clean back cover and a disc are all there is to wish for; anything cut from a spread keeps the search going.
     if (merged.back && (merged.backRank ?? 1) === 1 && merged.disc) break;
   }
+  // Releases were worth looking at but none of them could be read: that is a failure, not "no artwork".
+  if (ids.length && !answered) throw new Error('The Cover Art Archive is not answering right now.');
   return mergeArt(found);
+}
+
+/**
+ * A tray card carries the spine printed at its edges. When those strips were found, the back is cut
+ * to what lies between them and the spine is the strip itself.
+ */
+export function applyTrayStrips(links: AlbumArtLinks, strips: { inner: Crop; spine?: Crop } | null): AlbumArtLinks {
+  if (!strips || links.backRank !== 2 || !links.back) return links;
+  const out: AlbumArtLinks = { ...links, backCrop: strips.inner };
+  if (strips.spine && !links.spine) { out.spine = links.back; out.spineCrop = strips.spine; }
+  return out;
 }

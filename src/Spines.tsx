@@ -30,15 +30,15 @@ export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: st
 }
 
 /** A real spine picture, once it is known to be a tall thin strip. */
-function useRealSpine(art?: AlbumArt | null): string | null {
+function useRealSpine(art?: AlbumArt | null): CSSProperties | null {
   const aspect = useAspect(art?.spine);
-  return art?.spine && spineFits(aspect) ? art.spine : null;
+  return art?.spine && spineFits(aspect, art.spineCrop) ? artStyle(art.spine, art.spineCrop) : null;
 }
 
 function SpineFace({ album, palette, art }: { album: Album; palette: ShowPalette; art?: AlbumArt | null }) {
   const c = spineColours(palette, album.id);
   const sp = useRealSpine(art);
-  if (sp) return <span className="sp-art" style={artStyle(sp)} aria-hidden="true"/>;
+  if (sp) return <span className="sp-art" style={sp} aria-hidden="true"/>;
   return <span className="sp-face" style={{ '--sp-bg': c.bg, '--sp-fg': c.fg, '--sp-band': c.band } as CSSProperties} aria-hidden="true">
     <i className="sp-top"/>
     <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
@@ -68,7 +68,7 @@ export function CdViewer({ albums, startId, art, loaded, looking, onLookup, onDe
   art: Record<string, AlbumArt & { checked?: number }>;
   loaded: boolean;
   looking: string | null;
-  onLookup: (id: string) => Promise<void>;
+  onLookup: (album: Album) => Promise<void>;
   onDetails: (a: Album) => void;
   onClose: () => void;
 }) {
@@ -101,7 +101,7 @@ export function CdViewer({ albums, startId, art, loaded, looking, onLookup, onDe
   const known = album ? art[album.id] : undefined;
   useEffect(() => {
     if (!album || !loaded || !album.mbid || known?.checked) return;
-    void onLookup(album.id).catch(() => undefined);
+    void onLookup(album).catch(() => undefined);
   }, [album?.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!album) return null;
@@ -212,7 +212,7 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
 
 function SideSpine({ album, art, colours }: { album: Album; art?: AlbumArt; colours: { bg: string; fg: string; band: string } }) {
   const sp = useRealSpine(art);
-  if (sp) return <span className="sp-art" style={artStyle(sp)}/>;
+  if (sp) return <span className="sp-art" style={sp}/>;
   return <span className="sp-face side" style={{ '--sp-bg': colours.bg, '--sp-fg': colours.fg, '--sp-band': colours.band } as CSSProperties}>
     <i className="sp-top"/>
     <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>

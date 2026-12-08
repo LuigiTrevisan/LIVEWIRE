@@ -126,7 +126,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
         </>}
     </div>}
     {spines && shown.length > 0 && <Shelf albums={shown} art={art} onPull={a => setPulled(a.id)}/>}
-    {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={id => finder.look(id)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
+    {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={a => finder.look(a)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
     {view === 'list' && groups.map(items => {
       const band = flat ? undefined : bandOfAlbum(items[0], artists);
       return <section key={flat ? 'flat' : normName(items[0].artist)} className="album-group">

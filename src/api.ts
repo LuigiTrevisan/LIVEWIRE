@@ -1,4 +1,7 @@
+import { applyTrayStrips, findAlbumArt as lookupAlbumArt, isMbid } from './caa';
 import type { AlbumArtLinks } from './caa';
+import { artFetcher } from './artLookup';
+import { findTrayStrips } from './artFit';
 import type { Album, ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, ImportResult, Memory } from './types';
 import { t } from './i18n';
 import { seedArtists, seedEvents } from './seed';
@@ -262,11 +265,22 @@ export const api={
   if(local()) return {};
   return (await request<{art:Record<string,AlbumArtEntry>}>('/api/albums/art')).art;
  },
- /** Looks for the back cover, disc and spine of one album (the server remembers the answer). */
- async findAlbumArt(id:string):Promise<AlbumArtEntry>{
+ /**
+  * Looks for the back cover, disc and spine of one album, from this browser (MusicBrainz refuses the server's shared
+  * address), then has the server remember the answer.
+  */
+ async findAlbumArt(album:Pick<Album,'id'|'mbid'|'barcode'>):Promise<AlbumArtEntry>{
   if(local()) throw new Error(t('Looking for CD pictures only works in the deployed app.'));
-  const r=await request<{art:AlbumArtLinks;checked:number|null}>(`/api/albums/${encodeURIComponent(id)}/art`);
-  return {...r.art,checked:r.checked??Date.now()};
+  if(!isMbid(album.mbid)) return {checked:Date.now()};
+  const get=artFetcher({
+   mb:mbFetch,
+   caa:(u,i)=>globalThis.fetch(u,i),
+   viaServer:id=>request<unknown>(`/api/caa/${encodeURIComponent(id)}`),
+  });
+  let links=await lookupAlbumArt(album.mbid,album.barcode,get);
+  if(links.backRank===2&&links.back) links=applyTrayStrips(links,await findTrayStrips(links.back));
+  const r=await request<{art:AlbumArtLinks;checked:number}>(`/api/albums/${encodeURIComponent(album.id)}/art`,{method:'PUT',body:JSON.stringify({mbid:album.mbid,art:links})});
+  return {...r.art,checked:r.checked};
  },
  hasServer():boolean{ return !local(); },
  async findSetlists(artist:string,date:string):Promise<SetlistCandidate[]>{
