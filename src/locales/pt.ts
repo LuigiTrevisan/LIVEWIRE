@@ -448,7 +448,7 @@ export const pt: Record<string, string> = {
   "Rating (1–10)": "Nota (1–10)",
   "Rating must be between 1 and 10.": "A nota precisa estar entre 1 e 10.",
   "Ratings": "Notas",
-  "Real pictures found: {back} back covers · {disc} discs · {spine} spines (of {n} albums checked)": "Imagens reais encontradas: {back} capas traseiras · {disc} discos · {spine} lombadas (de {n} álbuns verificados)",
+  "Real pictures found: {back} back covers · {disc} discs (of {n} albums checked)": "Imagens reais encontradas: {back} capas traseiras · {disc} discos (de {n} álbuns verificados)",
   "Recent shows by this band:": "Shows recentes da banda:",
   "Region / province": "Região / província",
   "Releases by decade": "Lançamentos por década",

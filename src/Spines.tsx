@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Info, RotateCw, X } from 'lucide-react';
 import { t } from './i18n';
 import type { Album, ShowPalette } from './types';
@@ -7,7 +7,7 @@ import { useCoverPalette } from './coverColors';
 import { contrast, onColour } from './posterPalette';
 import { useDialogLayer } from './components';
 import type { AlbumArtLinks, Crop } from './caa';
-import { discFits, fitBack, spineFits, useAspect } from './artFit';
+import { discFits, fitBack, useAspect } from './artFit';
 
 export type AlbumArt = AlbumArtLinks;
 
@@ -29,33 +29,53 @@ export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: st
   return { bg, fg, band };
 }
 
-/** A real spine picture, once it is known to be a tall thin strip. */
-function useRealSpine(art?: AlbumArt | null): CSSProperties | null {
-  const aspect = useAspect(art?.spine);
-  return art?.spine && spineFits(aspect, art.spineCrop) ? artStyle(art.spine, art.spineCrop) : null;
+/**
+ * Artist and title on a spine. Both are as large as the spine allows: they shrink together until they fit, and are
+ * cut with "…" only when even the smallest size is not enough.
+ */
+const SIZES = { artist: [9, 6.5], title: [14, 9.5] } as const;
+function SpineText({ album, big = false }: { album: Album; big?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const [artist, title] = Array.from(root.children) as HTMLElement[];
+    const scale = big ? 1.25 : 1;
+    const apply = (f: number) => {
+      artist.style.fontSize = `${Math.max(SIZES.artist[1] * scale, SIZES.artist[0] * scale * f)}px`;
+      title.style.fontSize = `${Math.max(SIZES.title[1] * scale, SIZES.title[0] * scale * f)}px`;
+    };
+    const overflows = () => [artist, title].some(el => el.scrollHeight > el.clientHeight + 0.5) || root.scrollHeight > root.clientHeight + 0.5;
+    const fit = () => {
+      let f = 1;
+      apply(f);
+      while (overflows() && f > 0.5) { f -= 0.04; apply(f); }
+    };
+    fit();
+    void document.fonts?.ready.then(fit);
+  }, [album.artist, album.title, big]);
+  return <span className="sp-text" ref={ref}><b>{album.artist}</b><em>{album.title}</em></span>;
 }
 
-function SpineFace({ album, palette, art }: { album: Album; palette: ShowPalette; art?: AlbumArt | null }) {
+function SpineFace({ album, palette }: { album: Album; palette: ShowPalette }) {
   const c = spineColours(palette, album.id);
-  const sp = useRealSpine(art);
-  if (sp) return <span className="sp-art" style={sp} aria-hidden="true"/>;
   return <span className="sp-face" style={{ '--sp-bg': c.bg, '--sp-fg': c.fg, '--sp-band': c.band } as CSSProperties} aria-hidden="true">
     <i className="sp-top"/>
-    <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
+    <SpineText album={album}/>
     {album.year != null && <small className="sp-year">{String(album.year).slice(-2)}</small>}
   </span>;
 }
 
-function Spine({ album, art, onOpen }: { album: Album; art?: AlbumArt | null; onOpen: () => void }) {
+function Spine({ album, onOpen }: { album: Album; onOpen: () => void }) {
   const palette = useCoverPalette(albumCover(album), album.artist + album.title);
   const w = 28 + (hash(album.id) % 3) * 2;
   return <li><button type="button" className="spine" style={{ width: w }} onClick={onOpen} aria-label={t('Open {name}', { name: `${album.artist} — ${album.title}` })}>
-    <SpineFace album={album} palette={palette} art={art}/>
+    <SpineFace album={album} palette={palette}/>
   </button></li>;
 }
 
-export function Shelf({ albums, art, onPull }: { albums: Album[]; art: Record<string, AlbumArt>; onPull: (a: Album) => void }) {
-  return <ul className="shelf">{albums.map(a => <Spine key={a.id} album={a} art={art[a.id]} onOpen={() => onPull(a)}/>)}</ul>;
+export function Shelf({ albums, onPull }: { albums: Album[]; onPull: (a: Album) => void }) {
+  return <ul className="shelf">{albums.map(a => <Spine key={a.id} album={a} onOpen={() => onPull(a)}/>)}</ul>;
 }
 
 /* ------------------------------------------------------------------ viewer */
@@ -176,7 +196,7 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
                 : <BackFallback album={album} palette={palette} src={big}/>}
               <i className="gloss"/>
             </div>
-            <div className="cf side left"><SideSpine album={album} art={art} colours={colours}/></div>
+            <div className="cf side left"><SideSpine album={album} colours={colours}/></div>
             <div className="cf side right"/>
             <div className="cf cap top"/><div className="cf cap bottom"/>
           </div>
@@ -210,12 +230,10 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
   </div>;
 }
 
-function SideSpine({ album, art, colours }: { album: Album; art?: AlbumArt; colours: { bg: string; fg: string; band: string } }) {
-  const sp = useRealSpine(art);
-  if (sp) return <span className="sp-art" style={sp}/>;
+function SideSpine({ album, colours }: { album: Album; colours: { bg: string; fg: string; band: string } }) {
   return <span className="sp-face side" style={{ '--sp-bg': colours.bg, '--sp-fg': colours.fg, '--sp-band': colours.band } as CSSProperties}>
     <i className="sp-top"/>
-    <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
+    <SpineText album={album} big/>
     {album.year != null && <small className="sp-year">{String(album.year).slice(-2)}</small>}
   </span>;
 }

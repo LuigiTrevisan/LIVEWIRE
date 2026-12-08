@@ -11,9 +11,6 @@ export function fitBack(aspect: number | null | undefined, crop?: Crop): { crop?
   return ok(aspect) ? {} : null;
 }
 
-/** A spine on its own is a tall thin strip. A sideways scan would need turning, so it is not used. */
-export const spineFits = (aspect: number | null | undefined, crop?: Crop) => !!aspect && aspect * (crop ? crop[1] - crop[0] : 1) <= 0.5;
-
 /** A disc scan is square. */
 export const discFits = (aspect: number | null | undefined) => !!aspect && aspect >= 0.9 && aspect <= 1.12;
 
@@ -49,11 +46,11 @@ export function useAspect(url?: string | null): number | null | undefined {
 }
 
 /**
- * Finds the printed spine strips at the edges of a back-and-spine tray card (`rgba` is the picture's pixels).
+ * Finds the printed spine strips at the edges of a back-and-spine tray card, so the back can be cut between them (`rgba` is the picture's pixels).
  * Only a strip on white paper with a sharp, straight edge counts: a coloured strip cannot be told from the
  * artwork reliably, and a wrong guess would cut real artwork, so those cards are left whole.
  */
-export function detectTrayStrips(rgba: Uint8ClampedArray, w: number, h: number): { inner: Crop; spine?: Crop } | null {
+export function detectTrayStrips(rgba: Uint8ClampedArray, w: number, h: number): { inner: Crop } | null {
   const ratio = w / h;
   if (w < 120 || ratio < 1.15 || ratio > 1.45) return null;
   const lum = new Float32Array(w * h), sat = new Float32Array(w * h);
@@ -89,12 +86,11 @@ export function detectTrayStrips(rgba: Uint8ClampedArray, w: number, h: number):
   const inset = 0.003;
   const from = left === null ? 0 : left / w + inset, to = right === null ? 1 : 1 - right / w - inset;
   if (to - from < 0.7) return null;
-  const spine: Crop | undefined = right !== null ? [1 - right / w + inset, 1 - inset] : left !== null ? [inset, left / w - inset] : undefined;
-  return { inner: [from, to], spine };
+  return { inner: [from, to] };
 }
 
 /** Reads the pixels of a picture and looks for tray-card strips. null when it cannot be read (e.g. blocked cross-origin). */
-export function findTrayStrips(url: string): Promise<{ inner: Crop; spine?: Crop } | null> {
+export function findTrayStrips(url: string): Promise<{ inner: Crop } | null> {
   return new Promise(resolve => {
     const img = new Image();
     img.crossOrigin = 'anonymous';

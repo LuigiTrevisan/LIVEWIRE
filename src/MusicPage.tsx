@@ -65,7 +65,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   const { art } = finder;
   const withMbid = shown.filter(a => a.mbid);
   const checked = withMbid.filter(a => art[a.id]?.checked);
-  const found = (k: 'back' | 'disc' | 'spine') => checked.filter(a => art[a.id]?.[k]).length;
+  const found = (k: 'back' | 'disc') => checked.filter(a => art[a.id]?.[k]).length;
   const groups = useMemo(() => {
     if (flat) return shown.length ? [shown] : [];
     const m = new Map<string, Album[]>();
@@ -121,11 +121,11 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
         ? <><span>{t('Looking for CD pictures… {done} of {total}', { done: finder.progress.done, total: finder.progress.total })}</span><button type="button" className="plain-link" onClick={finder.stop}>{t('Stop')}</button></>
         : <>
           {checked.length < withMbid.length && <button type="button" className="ghost-button" onClick={() => finder.findAll(shown)}><Search size={14}/> {t('Find back covers and discs')}</button>}
-          {checked.length > 0 && <span>{t('Real pictures found: {back} back covers · {disc} discs · {spine} spines (of {n} albums checked)', { back: found('back'), disc: found('disc'), spine: found('spine'), n: checked.length })}</span>}
+          {checked.length > 0 && <span>{t('Real pictures found: {back} back covers · {disc} discs (of {n} albums checked)', { back: found('back'), disc: found('disc'), n: checked.length })}</span>}
           {finder.progress?.stopped && <span className="art-warn">{t('Stopped: {why}', { why: finder.progress.stopped })}</span>}
         </>}
     </div>}
-    {spines && shown.length > 0 && <Shelf albums={shown} art={art} onPull={a => setPulled(a.id)}/>}
+    {spines && shown.length > 0 && <Shelf albums={shown} onPull={a => setPulled(a.id)}/>}
     {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={a => finder.look(a)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
     {view === 'list' && groups.map(items => {
       const band = flat ? undefined : bandOfAlbum(items[0], artists);

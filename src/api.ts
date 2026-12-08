@@ -266,7 +266,7 @@ export const api={
   return (await request<{art:Record<string,AlbumArtEntry>}>('/api/albums/art')).art;
  },
  /**
-  * Looks for the back cover, disc and spine of one album, from this browser (MusicBrainz refuses the server's shared
+  * Looks for the back cover and disc of one album, from this browser (MusicBrainz refuses the server's shared
   * address), then has the server remember the answer.
   */
  async findAlbumArt(album:Pick<Album,'id'|'mbid'|'barcode'>):Promise<AlbumArtEntry>{

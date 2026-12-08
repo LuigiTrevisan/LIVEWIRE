@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { discFits, fitBack, spineFits } from '../src/artFit';
+import { discFits, fitBack } from '../src/artFit';
 
 describe('fitBack', () => {
   it('takes a square-ish back as it is', () => {
@@ -22,11 +22,8 @@ describe('fitBack', () => {
   });
 });
 
-describe('spineFits and discFits', () => {
-  it('wants a tall thin spine and a square disc', () => {
-    expect(spineFits(0.08)).toBe(true);
-    expect(spineFits(12)).toBe(false);
-    expect(spineFits(null)).toBe(false);
+describe('discFits', () => {
+  it('wants a square disc', () => {
     expect(discFits(1)).toBe(true);
     expect(discFits(1.6)).toBe(false);
     expect(discFits(undefined)).toBe(false);
@@ -52,12 +49,11 @@ describe('detectTrayStrips', () => {
     const r = detectTrayStrips(card(500, 390, { left: 20, right: 20 }), 500, 390)!;
     expect(r.inner[0]).toBeGreaterThan(0.035); expect(r.inner[0]).toBeLessThan(0.06);
     expect(r.inner[1]).toBeGreaterThan(0.94); expect(r.inner[1]).toBeLessThan(0.965);
-    expect(r.spine![0]).toBeGreaterThan(0.94); expect(r.spine![1]).toBeLessThanOrEqual(1);
   });
-  it('finds a single strip, and uses it as the spine', () => {
+  it('finds a single strip', () => {
     const r = detectTrayStrips(card(500, 390, { right: 22 }), 500, 390)!;
     expect(r.inner[0]).toBe(0);
-    expect(r.spine![0]).toBeGreaterThan(0.94);
+    expect(r.inner[1]).toBeLessThan(0.97);
   });
   it('finds nothing in plain artwork, in a square picture, or in a coloured strip', () => {
     expect(detectTrayStrips(card(500, 390, {}), 500, 390)).toBeNull();
@@ -66,9 +62,3 @@ describe('detectTrayStrips', () => {
   });
 });
 
-describe('spineFits with a crop', () => {
-  it('judges the strip, not the whole card it was cut from', () => {
-    expect(spineFits(1.28)).toBe(false);
-    expect(spineFits(1.28, [0.96, 0.997])).toBe(true);
-  });
-});

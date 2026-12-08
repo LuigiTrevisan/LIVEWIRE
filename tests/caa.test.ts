@@ -6,14 +6,14 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const img = (types: string[], url: string, thumbs?: Record<string, string>) => ({ types, image: url, thumbnails: thumbs ?? {} });
 
 describe('parseCaaListing', () => {
-  it('finds back, spine and disc, using the 500px picture when there is one', () => {
+  it('finds the back and disc, using the 500px picture when there is one', () => {
     const out = parseCaaListing({ images: [
       img(['Front'], 'http://coverartarchive.org/release/a/1.jpg'),
       img(['Back'], 'http://coverartarchive.org/release/a/2.jpg', { '500': 'http://coverartarchive.org/release/a/2-500.jpg' }),
       img(['Spine'], 'http://coverartarchive.org/release/a/3.jpg'),
       img(['Medium'], 'http://coverartarchive.org/release/a/4.jpg', { large: 'http://coverartarchive.org/release/a/4-500.jpg' }),
     ] });
-    expect(out).toEqual({ back: 'https://coverartarchive.org/release/a/2-500.jpg', backRank: 1, spine: 'https://coverartarchive.org/release/a/3.jpg', disc: 'https://coverartarchive.org/release/a/4-500.jpg' });
+    expect(out).toEqual({ back: 'https://coverartarchive.org/release/a/2-500.jpg', backRank: 1, disc: 'https://coverartarchive.org/release/a/4-500.jpg' });
   });
   it('uses a back-and-spine tray card whole, as a back, without guessing at a spine strip', () => {
     const out = parseCaaListing({ images: [img(['Back', 'Spine'], 'https://x.test/tray.jpg')] });
@@ -25,21 +25,20 @@ describe('parseCaaListing', () => {
     expect(out.back).toBe('https://x.test/s1200.jpg');
     expect(out.backCrop![0]).toBeLessThan(0.05);
     expect(out.backCrop![1]).toBeLessThan(0.5);
-    expect(out.spine).toBeUndefined();
   });
   it('never takes a scanned booklet for a back cover, even when it is also tagged as one', () => {
     expect(parseCaaListing({ images: [img(['Booklet', 'Back', 'Spine'], 'https://x.test/booklet.jpg'), img(['Back', 'Spine'], 'https://x.test/tray.jpg')] }))
       .toEqual({ back: 'https://x.test/tray.jpg', backRank: 2 });
     expect(parseCaaListing({ images: [img(['Booklet', 'Medium'], 'https://x.test/b.jpg')] })).toEqual({});
   });
-  it('prefers a clean back and a lone spine over anything cut from a shared picture, wherever they appear', () => {
+  it('prefers a clean back over anything cut from a shared picture, wherever they appear', () => {
     const out = parseCaaListing({ images: [
       img(['Front', 'Back', 'Spine'], 'https://x.test/spread.jpg'),
       img(['Back', 'Spine'], 'https://x.test/tray.jpg'),
       img(['Back'], 'https://x.test/back.jpg'),
       img(['Spine'], 'https://x.test/spine.jpg'),
     ] });
-    expect(out).toEqual({ back: 'https://x.test/back.jpg', backRank: 1, spine: 'https://x.test/spine.jpg' });
+    expect(out).toEqual({ back: 'https://x.test/back.jpg', backRank: 1 });
   });
   it('ignores a plain front, inner views and trays on their own', () => {
     expect(parseCaaListing({ images: [img(['Front'], 'https://x.test/f.jpg'), img(['Other', 'Tray'], 'https://x.test/t.jpg'), img(['Booklet'], 'https://x.test/bk.jpg')] })).toEqual({});
@@ -89,7 +88,7 @@ describe('mergeArt', () => {
 
 describe('cleanArt', () => {
   it('keeps good links, crops and ranks and drops the rest', () => {
-    expect(cleanArt({ back: 'https://x.test/b.jpg', backCrop: [0, 0.5], backRank: 3, spine: 'http://x.test/s.jpg', disc: 'https://x.test/d.jpg' }))
+    expect(cleanArt({ back: 'https://x.test/b.jpg', backCrop: [0, 0.5], backRank: 3, disc: 'https://x.test/d.jpg' }))
       .toEqual({ back: 'https://x.test/b.jpg', backCrop: [0, 0.5], backRank: 3, disc: 'https://x.test/d.jpg' });
   });
   it('rejects crops that are backwards or out of range, and links that could break out of a style', () => {
@@ -151,20 +150,11 @@ describe('real MusicBrainz data for Dirt (19 releases)', () => {
 
 describe('applyTrayStrips', () => {
   const tray = { back: 'https://x.test/tray.jpg', backRank: 2 as const };
-  it('cuts the back between the strips and takes the spine from the strip', () => {
-    expect(applyTrayStrips(tray, { inner: [0.05, 0.95], spine: [0.96, 0.997] }))
-      .toEqual({ ...tray, backCrop: [0.05, 0.95], spine: tray.back, spineCrop: [0.96, 0.997] });
+  it('cuts the back to what lies between the strips', () => {
+    expect(applyTrayStrips(tray, { inner: [0.05, 0.95] })).toEqual({ ...tray, backCrop: [0.05, 0.95] });
   });
   it('leaves a card alone when no strips were found, and never touches a clean back', () => {
     expect(applyTrayStrips(tray, null)).toEqual(tray);
     expect(applyTrayStrips({ back: 'https://x.test/b.jpg', backRank: 1 }, { inner: [0.05, 0.95] })).toEqual({ back: 'https://x.test/b.jpg', backRank: 1 });
-  });
-  it('keeps a standalone spine when there is one', () => {
-    const out = applyTrayStrips({ ...tray, spine: 'https://x.test/s.jpg' }, { inner: [0.05, 0.95], spine: [0.96, 0.99] });
-    expect(out.spine).toBe('https://x.test/s.jpg');
-    expect(out.spineCrop).toBeUndefined();
-  });
-  it('keeps the strip crop when stored art is read back', () => {
-    expect(cleanArt({ back: 'https://x.test/t.jpg', backRank: 2, spine: 'https://x.test/t.jpg', spineCrop: [0.96, 0.99] }).spineCrop).toEqual([0.96, 0.99]);
   });
 });

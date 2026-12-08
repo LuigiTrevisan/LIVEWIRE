@@ -1,5 +1,5 @@
 /**
- * Finding photos of the physical CD (back cover, disc, spine) in the Cover Art Archive.
+ * Finding photos of the physical CD (back cover and disc) in the Cover Art Archive.
  * A release group only points at one release's front, so the other pictures are looked for on
  * the group's releases themselves, best candidates first. Pure: the caller supplies the fetching.
  */
@@ -13,8 +13,6 @@ export type Crop = [number, number];
 export type ArtRank = 1 | 2 | 3;
 export interface AlbumArtLinks {
   back?: string; backCrop?: Crop; backRank?: ArtRank;
-  /** A picture of the spine: a standalone one, or the printed strip of a tray card (then `spineCrop` says which part). */
-  spine?: string; spineCrop?: Crop;
   disc?: string;
 }
 
@@ -52,7 +50,6 @@ export function parseCaaListing(json: unknown): AlbumArtLinks {
     if (front && back) { const link = linkOf(img, true); if (link) offerBack(link, 3, SPREAD_BACK); }
     else if (back && spine) { const link = linkOf(img, true); if (link) offerBack(link, 2); }
     else if (back) { const link = linkOf(img); if (link) offerBack(link, 1); }
-    else if (spine && !front) { const link = linkOf(img, true); if (link && !out.spine) out.spine = link; }
     else if (medium && !out.disc) { const link = linkOf(img); if (link) out.disc = link; }
   }
   return out;
@@ -63,10 +60,9 @@ export const mergeArt = (list: AlbumArtLinks[]): AlbumArtLinks => {
   const out: AlbumArtLinks = {};
   for (const a of list) {
     if (a.back && (!out.back || (a.backRank ?? 1) < (out.backRank ?? 1))) { out.back = a.back; out.backRank = a.backRank ?? 1; if (a.backCrop) out.backCrop = a.backCrop; else delete out.backCrop; }
-    if (!out.spine && a.spine) { out.spine = a.spine; if (a.spineCrop) out.spineCrop = a.spineCrop; }
     out.disc ??= a.disc;
   }
-  for (const k of ['spine', 'disc'] as const) if (!out[k]) delete out[k];
+  if (!out.disc) delete out.disc;
   return out;
 };
 
@@ -77,9 +73,8 @@ export function cleanArt(v: unknown): AlbumArtLinks {
   const crop = (x: unknown): Crop | undefined => (Array.isArray(x) && x.length === 2 && x.every(n => typeof n === 'number' && n >= 0 && n <= 1) && x[0] < x[1] ? [x[0], x[1]] : undefined);
   const rank = (x: unknown): ArtRank | undefined => (x === 1 || x === 2 || x === 3 ? x : undefined);
   const out: AlbumArtLinks = {};
-  const back = url(r.back), spine = url(r.spine), disc = url(r.disc);
+  const back = url(r.back), disc = url(r.disc);
   if (back) { out.back = back; const c = crop(r.backCrop); if (c) out.backCrop = c; const k = rank(r.backRank); if (k) out.backRank = k; }
-  if (spine) { out.spine = spine; const c = crop(r.spineCrop); if (c) out.spineCrop = c; }
   if (disc) out.disc = disc;
   return out;
 }
@@ -103,7 +98,7 @@ export function pickReleases(json: unknown, barcode?: string | null, limit = 3):
 export type JsonFetch = (url: string) => Promise<unknown | null>;
 
 /**
- * Looks for the back, disc and spine pictures of an album. Throws when MusicBrainz cannot be
+ * Looks for the back and disc pictures of an album. Throws when MusicBrainz cannot be
  * reached (so nothing is remembered); returns an empty set when it is reachable but has nothing.
  */
 export async function findAlbumArt(mbid: string, barcode: string | null | undefined, getJson: JsonFetch): Promise<AlbumArtLinks> {
@@ -124,13 +119,8 @@ export async function findAlbumArt(mbid: string, barcode: string | null | undefi
   return mergeArt(found);
 }
 
-/**
- * A tray card carries the spine printed at its edges. When those strips were found, the back is cut
- * to what lies between them and the spine is the strip itself.
- */
-export function applyTrayStrips(links: AlbumArtLinks, strips: { inner: Crop; spine?: Crop } | null): AlbumArtLinks {
+/** A tray card carries its spine printed at the edges. When those strips were found, the back is what lies between them. */
+export function applyTrayStrips(links: AlbumArtLinks, strips: { inner: Crop } | null): AlbumArtLinks {
   if (!strips || links.backRank !== 2 || !links.back) return links;
-  const out: AlbumArtLinks = { ...links, backCrop: strips.inner };
-  if (strips.spine && !links.spine) { out.spine = links.back; out.spineCrop = strips.spine; }
-  return out;
+  return { ...links, backCrop: strips.inner };
 }
