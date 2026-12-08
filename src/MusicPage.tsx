@@ -9,7 +9,9 @@ import { albumCover, bandOfAlbum, findDuplicate, musicTotals, sortAlbums, sortBy
 import type { CoverSource } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
-import { CdViewer, Shelf, type AlbumArt } from './Spines';
+import { CdViewer, Shelf } from './Spines';
+import { useAlbumArt } from './useAlbumArt';
+import { api } from './api';
 
 export const money = (n: number, currency = 'BRL') => {
   try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, maximumFractionDigits: 2 }).format(n); } catch { return `${currency} ${Math.round(n)}`; }
@@ -59,7 +61,11 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   const covers = view === 'covers';
   const spines = view === 'spines';
   const [pulled, setPulled] = useState<string | null>(null);
-  const art: Record<string, AlbumArt> = {};
+  const finder = useAlbumArt(spines);
+  const { art } = finder;
+  const withMbid = shown.filter(a => a.mbid);
+  const checked = withMbid.filter(a => art[a.id]?.checked);
+  const found = (k: 'back' | 'disc' | 'spine') => checked.filter(a => art[a.id]?.[k]).length;
   const groups = useMemo(() => {
     if (flat) return shown.length ? [shown] : [];
     const m = new Map<string, Album[]>();
@@ -110,8 +116,17 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
         <small>{[a.artist, a.year].filter(Boolean).join(' · ')}</small>
       </button></li>)}
     </ul>}
+    {spines && shown.length > 0 && api.hasServer() && withMbid.length > 0 && <div className="art-finder">
+      {finder.progress && !finder.progress.stopped
+        ? <><span>{t('Looking for CD pictures… {done} of {total}', { done: finder.progress.done, total: finder.progress.total })}</span><button type="button" className="plain-link" onClick={finder.stop}>{t('Stop')}</button></>
+        : <>
+          {checked.length < withMbid.length && <button type="button" className="ghost-button" onClick={() => finder.findAll(shown)}><Search size={14}/> {t('Find back covers and discs')}</button>}
+          {checked.length > 0 && <span>{t('Real pictures found: {back} back covers · {disc} discs · {spine} spines (of {n} albums checked)', { back: found('back'), disc: found('disc'), spine: found('spine'), n: checked.length })}</span>}
+          {finder.progress?.stopped && <span className="art-warn">{t('Stopped: {why}', { why: finder.progress.stopped })}</span>}
+        </>}
+    </div>}
     {spines && shown.length > 0 && <Shelf albums={shown} art={art} onPull={a => setPulled(a.id)}/>}
-    {pulled && <CdViewer albums={shown} startId={pulled} art={art} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
+    {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={id => finder.look(id)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
     {view === 'list' && groups.map(items => {
       const band = flat ? undefined : bandOfAlbum(items[0], artists);
       return <section key={flat ? 'flat' : normName(items[0].artist)} className="album-group">

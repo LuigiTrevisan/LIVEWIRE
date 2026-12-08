@@ -1,3 +1,4 @@
+import type { AlbumArtLinks } from './caa';
 import type { Album, ArchiveExport, Artist, Attachment, Bootstrap, ConcertEvent, ImportResult, Memory } from './types';
 import { t } from './i18n';
 import { seedArtists, seedEvents } from './seed';
@@ -81,6 +82,7 @@ function prepareLineup(d:LocalData,names:unknown,mainArtistId:string,genres?:Rec
 
 const albumDup=(a:{artist:string;title:string})=>t('“{title}” by {artist} is already in your library.',{title:a.title,artist:a.artist});
 
+export type AlbumArtEntry=AlbumArtLinks&{checked:number};
 export const api={
  async bootstrap():Promise<Bootstrap>{
   if(local()){
@@ -255,6 +257,18 @@ export const api={
   }
   return request(`/api/events/${id}`,{method:'PATCH',body:JSON.stringify(patch)});
  },
+ /** Real pictures of the CD found so far, keyed by album. Empty in demo mode, which has no server. */
+ async albumArtAll():Promise<Record<string,AlbumArtEntry>>{
+  if(local()) return {};
+  return (await request<{art:Record<string,AlbumArtEntry>}>('/api/albums/art')).art;
+ },
+ /** Looks for the back cover, disc and spine of one album (the server remembers the answer). */
+ async findAlbumArt(id:string):Promise<AlbumArtEntry>{
+  if(local()) throw new Error(t('Looking for CD pictures only works in the deployed app.'));
+  const r=await request<{art:AlbumArtLinks;checked:number|null}>(`/api/albums/${encodeURIComponent(id)}/art`);
+  return {...r.art,checked:r.checked??Date.now()};
+ },
+ hasServer():boolean{ return !local(); },
  async findSetlists(artist:string,date:string):Promise<SetlistCandidate[]>{
   try{ return (await request<{setlists:SetlistCandidate[]}>(`/api/setlist?${new URLSearchParams({artist,date})}`)).setlists; }
   catch(err){

@@ -6,9 +6,9 @@ import { albumCover, albumCoverLarge } from './music';
 import { useCoverPalette } from './coverColors';
 import { contrast, onColour } from './posterPalette';
 import { useDialogLayer } from './components';
+import type { AlbumArtLinks } from './caa';
 
-/** Real pictures of the physical CD, when someone has uploaded them to the Cover Art Archive. */
-export interface AlbumArt { back?: string | null; spine?: string | null; disc?: string | null }
+export type AlbumArt = AlbumArtLinks;
 
 const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 
@@ -47,10 +47,13 @@ export function Shelf({ albums, art, onPull }: { albums: Album[]; art: Record<st
 
 type Mode = 'case' | 'disc';
 
-export function CdViewer({ albums, startId, art, onDetails, onClose }: {
+export function CdViewer({ albums, startId, art, loaded, looking, onLookup, onDetails, onClose }: {
   albums: Album[];
   startId: string;
-  art: Record<string, AlbumArt>;
+  art: Record<string, AlbumArt & { checked?: number }>;
+  loaded: boolean;
+  looking: string | null;
+  onLookup: (id: string) => Promise<void>;
   onDetails: (a: Album) => void;
   onClose: () => void;
 }) {
@@ -80,8 +83,14 @@ export function CdViewer({ albums, startId, art, onDetails, onClose }: {
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; previous?.focus?.({ preventScroll: true }); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const known = album ? art[album.id] : undefined;
+  useEffect(() => {
+    if (!album || !loaded || !album.mbid || known?.checked) return;
+    void onLookup(album.id).catch(() => undefined);
+  }, [album?.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!album) return null;
-  const mine = art[album.id];
+  const mine = known;
   return <div className="cdv" role="dialog" aria-modal="true" aria-label={`${album.artist} — ${album.title}`}>
     <div className="cdv-top">
       <div className="cdv-title"><b>{album.title}</b><small>{[album.artist, album.year].filter(Boolean).join(' · ')}</small></div>
@@ -89,7 +98,7 @@ export function CdViewer({ albums, startId, art, onDetails, onClose }: {
     </div>
     <div className="cdv-stage">
       {albums.length > 1 && <button type="button" className="cdv-nav prev" aria-label={t('Previous album')} onClick={() => go(-1)}><ChevronLeft size={22}/></button>}
-      <Scene key={album.id} album={album} art={mine} mode={mode}/>
+      <Scene key={album.id} album={album} art={mine} mode={mode} looking={looking === album.id}/>
       {albums.length > 1 && <button type="button" className="cdv-nav next" aria-label={t('Next album')} onClick={() => go(1)}><ChevronRight size={22}/></button>}
     </div>
     <div className="cdv-bar">
@@ -124,7 +133,7 @@ function useDrag(initial: { x: number; y: number }, limits: { y: number }) {
   return { ref, bind, rot, turnTo };
 }
 
-function Scene({ album, art, mode }: { album: Album; art?: AlbumArt; mode: Mode }) {
+function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mode: Mode; looking: boolean }) {
   const small = albumCover(album);
   const big = albumCoverLarge(album);
   const palette = useCoverPalette(small, album.artist + album.title);
@@ -155,7 +164,7 @@ function Scene({ album, art, mode }: { album: Album; art?: AlbumArt; mode: Mode 
         </div>
         <div className="cdv-hint">
           <button type="button" className="ghost-button" onClick={flip}><RotateCw size={14}/> {t('Flip')}</button>
-          <small>{art?.back ? t('Back cover from the Cover Art Archive') : t('Back cover not on file')}</small>
+          <small>{art?.back ? t('Back cover from the Cover Art Archive') : looking ? t('Looking for the real back cover…') : t('Back cover not on file')}</small>
         </div>
       </>
       : <>
@@ -170,7 +179,7 @@ function Scene({ album, art, mode }: { album: Album; art?: AlbumArt; mode: Mode 
         </div>
         <div className="cdv-hint">
           <button type="button" className="ghost-button" onClick={() => setSpinning(s => !s)}>{spinning ? t('Stop') : t('Spin')}</button>
-          <small>{art?.disc ? t('Disc from the Cover Art Archive') : t('Disc is drawn from the cover')}</small>
+          <small>{art?.disc ? t('Disc from the Cover Art Archive') : looking ? t('Looking for the real disc…') : t('Disc is drawn from the cover')}</small>
         </div>
       </>}
   </div>;
