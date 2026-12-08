@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ClipboardList, Disc3, LayoutGrid, Library, List, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
+import { ClipboardList, Dices, Disc3, LayoutGrid, Library, List, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
@@ -10,6 +10,7 @@ import type { CoverSource } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
 import { CdViewer, Shelf } from './Spines';
+import { Roll } from './Roll';
 import { useAlbumArt } from './useAlbumArt';
 import { api } from './api';
 
@@ -61,6 +62,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   const covers = view === 'covers';
   const spines = view === 'spines';
   const [pulled, setPulled] = useState<string | null>(null);
+  const [rolling, setRolling] = useState(false);
   const finder = useAlbumArt(spines);
   const { art } = finder;
   const withMbid = shown.filter(a => a.mbid);
@@ -89,6 +91,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
       <button type="button" className="ghost-button" onClick={onDiscography}><ListMusic size={14}/> {t('Pick from a discography')}</button>
       <button type="button" className="ghost-button" onClick={onPaste}><ClipboardList size={14}/> {t('Paste a list')}</button>
       <button type="button" className="ghost-button" onClick={onScan}><ScanLine size={14}/> {t('Scan to check')}</button>
+      {albums.some(a => a.status !== 'buy') && <button type="button" className="ghost-button" onClick={() => setRolling(true)}><Dices size={14}/> {t('Roll')}</button>}
     </div>
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band or album…')} aria-label={t('Search albums')} type="search"/></label>
     <FilterChips label={t('Filter albums')} value={list} onChange={onList} options={[
@@ -126,6 +129,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
         </>}
     </div>}
     {spines && shown.length > 0 && <Shelf albums={shown} onPull={a => setPulled(a.id)}/>}
+    {rolling && <Roll albums={albums} onClose={() => setRolling(false)} onOpen={a => { setRolling(false); onOpen(a); }}/>}
     {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={a => finder.look(a)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
     {view === 'list' && groups.map(items => {
       const band = flat ? undefined : bandOfAlbum(items[0], artists);
