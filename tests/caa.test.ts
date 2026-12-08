@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findAlbumArt, mergeArt, parseCaaListing, pickReleases } from '../src/caa';
+import { cleanArt, findAlbumArt, mergeArt, parseCaaListing, pickReleases } from '../src/caa';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const img = (types: string[], url: string, thumbs?: Record<string, string>) => ({ types, image: url, thumbnails: thumbs ?? {} });
@@ -12,14 +12,38 @@ describe('parseCaaListing', () => {
       img(['Spine'], 'http://coverartarchive.org/release/a/3.jpg'),
       img(['Medium'], 'http://coverartarchive.org/release/a/4.jpg', { large: 'http://coverartarchive.org/release/a/4-500.jpg' }),
     ] });
-    expect(out).toEqual({ back: 'https://coverartarchive.org/release/a/2-500.jpg', spine: 'https://coverartarchive.org/release/a/3.jpg', disc: 'https://coverartarchive.org/release/a/4-500.jpg' });
+    expect(out).toEqual({ back: 'https://coverartarchive.org/release/a/2-500.jpg', backRank: 1, spine: 'https://coverartarchive.org/release/a/3.jpg', spineRank: 1, disc: 'https://coverartarchive.org/release/a/4-500.jpg' });
   });
-  it('treats a picture of back and spine together as a back cover only', () => {
-    expect(parseCaaListing({ images: [img(['Back', 'Spine'], 'https://x.test/b.jpg')] })).toEqual({ back: 'https://x.test/b.jpg' });
+  it('cuts a back-and-spine tray card into the back panel and the spine strip', () => {
+    const out = parseCaaListing({ images: [img(['Back', 'Spine'], 'https://x.test/tray.jpg')] });
+    expect(out).toMatchObject({ back: 'https://x.test/tray.jpg', backRank: 2, spine: 'https://x.test/tray.jpg', spineRank: 2 });
+    expect(out.backCrop![0]).toBeGreaterThan(0);
+    expect(out.backCrop![1]).toBeLessThan(1);
+    expect(out.spineCrop![0]).toBe(0);
+  });
+  it('cuts a whole digipak spread: back on the left, spine in the middle, and never shows the front as the back', () => {
+    const out = parseCaaListing({ images: [img(['Front', 'Back', 'Spine'], 'https://x.test/spread.jpg')] });
+    expect(out.backRank).toBe(3);
+    expect(out.backCrop![0]).toBe(0);
+    expect(out.backCrop![1]).toBeLessThan(0.5);
+    expect(out.spineCrop![0]).toBeGreaterThan(0.4);
+    expect(out.spineCrop![1]).toBeLessThan(0.6);
+  });
+  it('prefers a clean back and a lone spine over anything cut from a shared picture, wherever they appear', () => {
+    const out = parseCaaListing({ images: [
+      img(['Front', 'Back', 'Spine'], 'https://x.test/spread.jpg'),
+      img(['Back', 'Spine'], 'https://x.test/tray.jpg'),
+      img(['Back'], 'https://x.test/back.jpg'),
+      img(['Spine'], 'https://x.test/spine.jpg'),
+    ] });
+    expect(out).toEqual({ back: 'https://x.test/back.jpg', backRank: 1, spine: 'https://x.test/spine.jpg', spineRank: 1 });
+  });
+  it('ignores a plain front, inner views and trays on their own', () => {
+    expect(parseCaaListing({ images: [img(['Front'], 'https://x.test/f.jpg'), img(['Other', 'Tray'], 'https://x.test/t.jpg'), img(['Booklet'], 'https://x.test/bk.jpg')] })).toEqual({});
   });
   it('keeps the first of each kind and ignores odd entries', () => {
     const out = parseCaaListing({ images: [img(['Back'], 'https://x.test/1.jpg'), img(['Back'], 'https://x.test/2.jpg'), { types: 'Back' }, null, img(['Medium'], 'javascript:alert(1)')] });
-    expect(out).toEqual({ back: 'https://x.test/1.jpg' });
+    expect(out).toEqual({ back: 'https://x.test/1.jpg', backRank: 1 });
   });
   it('copes with garbage', () => {
     expect(parseCaaListing(null)).toEqual({});
@@ -52,7 +76,24 @@ describe('pickReleases', () => {
 
 describe('mergeArt', () => {
   it('fills gaps from later releases without overwriting earlier finds', () => {
-    expect(mergeArt([{ back: 'a' }, { back: 'b', disc: 'd' }])).toEqual({ back: 'a', disc: 'd' });
+    expect(mergeArt([{ back: 'a' }, { back: 'b', disc: 'd' }])).toEqual({ back: 'a', backRank: 1, disc: 'd' });
+  });
+  it('lets a cleaner back from a later release replace one cut from a spread', () => {
+    const out = mergeArt([{ back: 'spread', backCrop: [0, 0.484], backRank: 3 }, { back: 'clean', backRank: 1 }]);
+    expect(out).toEqual({ back: 'clean', backRank: 1 });
+  });
+});
+
+describe('cleanArt', () => {
+  it('keeps good links, crops and ranks and drops the rest', () => {
+    expect(cleanArt({ back: 'https://x.test/b.jpg', backCrop: [0, 0.5], backRank: 3, spine: 'http://x.test/s.jpg', disc: 'https://x.test/d.jpg' }))
+      .toEqual({ back: 'https://x.test/b.jpg', backCrop: [0, 0.5], backRank: 3, disc: 'https://x.test/d.jpg' });
+  });
+  it('rejects crops that are backwards or out of range, and links that could break out of a style', () => {
+    expect(cleanArt({ back: 'https://x.test/b.jpg', backCrop: [0.6, 0.2] })).toEqual({ back: 'https://x.test/b.jpg' });
+    expect(cleanArt({ back: 'https://x.test/b.jpg', backCrop: [0, 2] })).toEqual({ back: 'https://x.test/b.jpg' });
+    expect(cleanArt({ back: 'https://x.test/a")b.jpg' })).toEqual({});
+    expect(cleanArt(null)).toEqual({});
   });
 });
 
@@ -65,12 +106,20 @@ describe('findAlbumArt', () => {
     const asked: string[] = [];
     const get = async (u: string) => { asked.push(u); return u.includes('release-group') ? group : { images: [img(['Back'], 'https://x.test/b.jpg'), img(['Medium'], 'https://x.test/m.jpg')] }; };
     const art = await findAlbumArt(id(9), null, get);
-    expect(art).toEqual({ back: 'https://x.test/b.jpg', disc: 'https://x.test/m.jpg' });
+    expect(art).toEqual({ back: 'https://x.test/b.jpg', backRank: 1, disc: 'https://x.test/m.jpg' });
     expect(asked).toHaveLength(2);
   });
   it('keeps looking on the next release for what is missing', async () => {
     const get = async (u: string) => u.includes('release-group') ? group : u.endsWith(id(1)) ? { images: [img(['Back'], 'https://x.test/b.jpg')] } : { images: [img(['Medium'], 'https://x.test/m.jpg')] };
-    expect(await findAlbumArt(id(9), null, get)).toEqual({ back: 'https://x.test/b.jpg', disc: 'https://x.test/m.jpg' });
+    expect(await findAlbumArt(id(9), null, get)).toEqual({ back: 'https://x.test/b.jpg', backRank: 1, disc: 'https://x.test/m.jpg' });
+  });
+  it('keeps looking for a clean back when the first release only has a spread', async () => {
+    const get = async (u: string) => u.includes('release-group') ? group : u.endsWith(id(1))
+      ? { images: [img(['Front', 'Back', 'Spine'], 'https://x.test/spread.jpg'), img(['Medium'], 'https://x.test/m.jpg')] }
+      : { images: [img(['Back'], 'https://x.test/clean.jpg')] };
+    const art = await findAlbumArt(id(9), null, get);
+    expect(art.back).toBe('https://x.test/clean.jpg');
+    expect(art.disc).toBe('https://x.test/m.jpg');
   });
   it('returns an empty set when there is no artwork anywhere', async () => {
     const get = async (u: string) => (u.includes('release-group') ? group : null);

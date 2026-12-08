@@ -9,7 +9,7 @@ import { ROLE_ORDER, isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigrat
 import type { NightPlan, ShowType } from '../src/nights';
 import type { Album, AlbumStatus, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
 import { parsePalette } from '../src/posterPalette';
-import { findAlbumArt, isMbid, type AlbumArtLinks } from '../src/caa';
+import { cleanArt, findAlbumArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
 import type { RecentSetlists, SetlistCandidate } from '../src/setlist';
@@ -152,14 +152,10 @@ const genreMap=(v:unknown):Record<string,string>=>{
   if(v&&typeof v==='object'&&!Array.isArray(v)) for(const [k,g] of Object.entries(v as Row)) out[k]=String(g??'');
   return out;
 };
-const parseArtColumn=(raw:string):AlbumArtLinks=>{
-  try{
-    const v=JSON.parse(raw) as Record<string,unknown>;
-    const out:AlbumArtLinks={};
-    for(const k of ['back','spine','disc'] as const){ const u=v?.[k]; if(typeof u==='string'&&/^https:\/\/[^\s"')]+$/.test(u)) out[k]=u; }
-    return out;
-  }catch{return {};}
-};
+/** Bump when the way pictures are picked changes: older answers are then looked up again. */
+const ART_VERSION=2;
+const artVersionOk=(raw:string)=>{ try{ return (JSON.parse(raw) as {v?:number}).v===ART_VERSION; }catch{ return false; } };
+const parseArtColumn=(raw:string):AlbumArtLinks=>{ try{ return cleanArt(JSON.parse(raw)); }catch{ return {}; } };
 const EVENT_COLS=['artist_id','event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role','palette'];
 
 async function loadArchive(db:D1Database){
@@ -743,7 +739,7 @@ export default {
    if(url.pathname==='/api/albums/art'&&request.method==='GET'){
     const rows=(await env.DB.prepare('SELECT a.album_id,a.art,a.checked_at FROM album_art a JOIN albums b ON b.id=a.album_id').all<{album_id:string;art:string;checked_at:number}>()).results;
     const art:Record<string,AlbumArtLinks&{checked:number}>={};
-    for(const r of rows) art[r.album_id]={...parseArtColumn(r.art),checked:r.checked_at};
+    for(const r of rows) if(artVersionOk(r.art)) art[r.album_id]={...parseArtColumn(r.art),checked:r.checked_at};
     return json({art});
    }
    const artMatch=url.pathname.match(/^\/api\/albums\/([^/]+)\/art$/);
@@ -753,7 +749,7 @@ export default {
     if(!isMbid(album.mbid)) return json({art:{},checked:null});
     const cached=await env.DB.prepare('SELECT art,checked_at,mbid FROM album_art WHERE album_id=?').bind(album.id).first<{art:string;checked_at:number;mbid:string|null}>();
     const now=Date.now();
-    if(cached&&cached.mbid===album.mbid&&url.searchParams.get('refresh')!=='1'){
+    if(cached&&cached.mbid===album.mbid&&artVersionOk(cached.art)&&url.searchParams.get('refresh')!=='1'){
       const links=parseArtColumn(cached.art);
       const ttl=Object.keys(links).length?90*86_400_000:14*86_400_000;
       if(now-cached.checked_at<ttl) return json({art:links,checked:cached.checked_at});
@@ -767,7 +763,7 @@ export default {
     };
     try{
       const links=await findAlbumArt(album.mbid,album.barcode,getJson);
-      await env.DB.prepare('INSERT INTO album_art(album_id,mbid,art,checked_at) VALUES(?,?,?,?) ON CONFLICT(album_id) DO UPDATE SET mbid=excluded.mbid,art=excluded.art,checked_at=excluded.checked_at').bind(album.id,album.mbid,JSON.stringify(links),now).run();
+      await env.DB.prepare('INSERT INTO album_art(album_id,mbid,art,checked_at) VALUES(?,?,?,?) ON CONFLICT(album_id) DO UPDATE SET mbid=excluded.mbid,art=excluded.art,checked_at=excluded.checked_at').bind(album.id,album.mbid,JSON.stringify({...links,v:ART_VERSION}),now).run();
       return json({art:links,checked:now});
     }catch(err){return json({error:err instanceof Error?err.message:'The Cover Art Archive is not answering right now.'},502);}
    }

@@ -6,9 +6,16 @@ import { albumCover, albumCoverLarge } from './music';
 import { useCoverPalette } from './coverColors';
 import { contrast, onColour } from './posterPalette';
 import { useDialogLayer } from './components';
-import type { AlbumArtLinks } from './caa';
+import type { AlbumArtLinks, Crop } from './caa';
 
 export type AlbumArt = AlbumArtLinks;
+
+/** Shows only a horizontal slice of a picture, stretched to fill its box. */
+export function artStyle(url: string, crop?: Crop): CSSProperties {
+  if (!crop) return { backgroundImage: `url("${url}")` };
+  const w = crop[1] - crop[0];
+  return { backgroundImage: `url("${url}")`, backgroundSize: `${100 / w}% 100%`, backgroundPosition: `${(crop[0] / (1 - w)) * 100}% 0` };
+}
 
 const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 
@@ -23,7 +30,7 @@ export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: st
 
 function SpineFace({ album, palette, art }: { album: Album; palette: ShowPalette; art?: AlbumArt | null }) {
   const c = spineColours(palette, album.id);
-  if (art?.spine) return <span className="sp-art" style={{ backgroundImage: `url("${art.spine}")` }} aria-hidden="true"/>;
+  if (art?.spine) return <span className="sp-art" style={artStyle(art.spine, art.spineCrop)} aria-hidden="true"/>;
   return <span className="sp-face" style={{ '--sp-bg': c.bg, '--sp-fg': c.fg, '--sp-band': c.band } as CSSProperties} aria-hidden="true">
     <i className="sp-top"/>
     <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
@@ -152,7 +159,7 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
             <div className="cf front">{big ? <img src={big} alt="" draggable={false}/> : <span className="cf-blank" style={{ background: palette.deep, color: onColour(palette.deep) }}>{album.title}</span>}<i className="gloss"/></div>
             <div className="cf back">
               {art?.back
-                ? <img src={art.back} alt="" draggable={false}/>
+                ? <span className="cf-art" style={artStyle(art.back, art.backCrop)}/>
                 : <BackFallback album={album} palette={palette} src={big}/>}
               <i className="gloss"/>
             </div>
@@ -171,8 +178,8 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
         <div className="disc-wrap" {...discDrag.bind}>
           <div className="disc3d" ref={discDrag.ref}>
             <div className={`disc${spinning ? ' spin' : ''}`}>
-              <span className="disc-face" style={art?.disc ? { backgroundImage: `url("${art.disc}")` } : big ? { backgroundImage: `url("${big}")` } : { background: palette.deep }}/>
-              <span className="disc-ring"/>
+              <span className={`disc-face${art?.disc ? ' real' : ''}`} style={art?.disc ? { backgroundImage: `url("${art.disc}")` } : big ? { backgroundImage: `url("${big}")` } : { background: palette.deep }}/>
+              {!art?.disc && <span className="disc-ring"/>}
             </div>
             <span className="disc-shine"/>
           </div>
@@ -186,7 +193,7 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
 }
 
 function SideSpine({ album, art, colours }: { album: Album; art?: AlbumArt; colours: { bg: string; fg: string; band: string } }) {
-  if (art?.spine) return <span className="sp-art" style={{ backgroundImage: `url("${art.spine}")` }}/>;
+  if (art?.spine) return <span className="sp-art" style={artStyle(art.spine, art.spineCrop)}/>;
   return <span className="sp-face side" style={{ '--sp-bg': colours.bg, '--sp-fg': colours.fg, '--sp-band': colours.band } as CSSProperties}>
     <i className="sp-top"/>
     <span className="sp-text"><b>{album.artist}</b><em>{album.title}</em></span>
