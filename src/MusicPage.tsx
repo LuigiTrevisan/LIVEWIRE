@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Archive, ClipboardList, Dices, Disc3, LayoutGrid, List, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
+import { Archive, ClipboardList, Dices, Disc3, LayoutGrid, List, ListMusic, Plus, ScanLine, Search, UserPlus, Users } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
-import type { Album, AlbumStatus, Artist } from './types';
+import type { Album, AlbumStatus, Artist, ConcertEvent } from './types';
+import { PeopleSheet } from './People';
 import { ActionMenu, FilterChips } from './components';
 import { norm, statusLabel } from './format';
 import { albumCover, bandOfAlbum, findDuplicate, musicTotals, sortAlbums, sortByRating } from './music';
@@ -31,9 +32,10 @@ export function Cover({ album, size = 56 }: { album: CoverSource; size?: number 
   </span>;
 }
 
-export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onOpen, onEdit, onDelete, onMove, onQueue, onAddBand, onOpenBand }: {
+export function MusicPage({ albums, artists, events, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onOpen, onEdit, onDelete, onMove, onQueue, onAddBand, onOpenBand }: {
   albums: Album[];
   artists: Artist[];
+  events: ConcertEvent[];
   list: AlbumStatus;
   onList: (s: AlbumStatus) => void;
   query: string; onQuery: (v: string) => void;
@@ -64,6 +66,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   const crate = view === 'crate';
   const [pulled, setPulled] = useState<string | null>(null);
   const [rolling, setRolling] = useState(false);
+  const [credits, setCredits] = useState(false);
   const finder = useAlbumArt(crate);
   const { art } = finder;
   const withMbid = shown.filter(a => a.mbid);
@@ -93,6 +96,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
       <button type="button" className="ghost-button" onClick={onPaste}><ClipboardList size={14}/> {t('Paste a list')}</button>
       <button type="button" className="ghost-button" onClick={onScan}><ScanLine size={14}/> {t('Scan to check')}</button>
       {albums.some(a => a.status !== 'buy') && <button type="button" className="ghost-button" onClick={() => setRolling(true)}><Dices size={14}/> {t('Roll')}</button>}
+      {api.hasServer() && albums.some(a => a.status === 'owned' && a.mbid) && <button type="button" className="ghost-button" onClick={() => setCredits(true)}><Users size={14}/> {t('Behind the records')}</button>}
     </div>
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band or album…')} aria-label={t('Search albums')} type="search"/></label>
     <FilterChips label={t('Filter albums')} value={list} onChange={onList} options={[
@@ -130,6 +134,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
         </>}
     </div>}
     {crate && shown.length > 0 && <Crate albums={shown} onPull={a => setPulled(a.id)}/>}
+    {credits && <PeopleSheet albums={albums} events={events} artists={artists} onOpenAlbum={a => { setCredits(false); onOpen(a); }} onClose={() => setCredits(false)}/>}
     {rolling && <Roll albums={albums} onClose={() => setRolling(false)} onOpen={a => { setRolling(false); onOpen(a); }}/>}
     {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={a => finder.look(a)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
     {view === 'list' && groups.map(items => {

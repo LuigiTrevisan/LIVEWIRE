@@ -283,6 +283,15 @@ export const api={
   return {...r.art,checked:r.checked};
  },
  hasServer():boolean{ return !local(); },
+ /** Facts looked up before (weather, CD credits, band members), by key. Nothing when there is no server. */
+ async facts<T>(kind:'wx'|'cr'|'ar'):Promise<Record<string,{data:T;checked:number}>>{
+  if(local()) return {};
+  return (await request<{facts:Record<string,{data:T;checked:number}>}>(`/api/facts?kind=${kind}`)).facts;
+ },
+ async keepFact(key:string,data:unknown):Promise<number>{
+  if(local()) return Date.now();
+  return (await request<{checked:number}>(`/api/facts/${encodeURIComponent(key)}`,{method:'PUT',body:JSON.stringify({data})})).checked;
+ },
  async findSetlists(artist:string,date:string):Promise<SetlistCandidate[]>{
   try{ return (await request<{setlists:SetlistCandidate[]}>(`/api/setlist?${new URLSearchParams({artist,date})}`)).setlists; }
   catch(err){

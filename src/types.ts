@@ -1,3 +1,4 @@
+import type { LoudnessSummary } from './loudness';
 import type { SetlistSet } from './setlist';
 
 export type ArtistStatus = 'want' | 'ticketed' | 'attended';
@@ -43,6 +44,8 @@ export interface ConcertEvent {
   setlist?: SetlistSet[] | null;
   /** Ticket colours taken from the poster, or picked by hand. A night shares one. */
   palette?: ShowPalette | null;
+  /** How loud it was, measured with the phone. */
+  loudness?: LoudnessSummary | null;
 }
 
 export interface ShowPalette {

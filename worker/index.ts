@@ -9,6 +9,7 @@ import { ROLE_ORDER, isEmptyPlan, isRole, nightIdsOf, nightRows, planNightMigrat
 import type { NightPlan, ShowType } from '../src/nights';
 import type { Album, AlbumStatus, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
 import { parsePalette } from '../src/posterPalette';
+import { cleanLoudness } from '../src/loudness';
 import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
@@ -122,7 +123,7 @@ const parseLineup=(v:unknown):string[]|null=>{
   if(typeof v!=='string') return null;
   try{ const arr=JSON.parse(v); return Array.isArray(arr)?arr.map(String):null; }catch{ return null; }
 };
-const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null,setlist:parseSetlistColumn(e.setlist),...('palette' in e?{palette:parsePalette(e.palette)}:{})});
+const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null,setlist:parseSetlistColumn(e.setlist),...('palette' in e?{palette:parsePalette(e.palette)}:{}),...('loudness' in e?{loudness:cleanLoudness(e.loudness)}:{})});
 
 async function getArtist(db:D1Database,artistId:string){
   return db.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists WHERE id=?').bind(artistId).first<{id:string;name:string;genre:string;status:ArtistStatus;priority:number;notes:string|null;status_source:'manual'|'derived'}>();
@@ -145,7 +146,7 @@ async function syncStatuses(db:D1Database,before:Snapshot){
   await runBatches(db,updates.map(u=>db.prepare('UPDATE artists SET status=?,status_source=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(u.status,u.status_source,u.id)));
 }
 type Row=Record<string,unknown>;
-const rowToEvent=(r:Row):ConcertEvent=>({...r,lineup:parseLineup(r.lineup),setlist:parseSetlistColumn(r.setlist),palette:parsePalette(r.palette)}) as unknown as ConcertEvent;
+const rowToEvent=(r:Row):ConcertEvent=>({...r,lineup:parseLineup(r.lineup),setlist:parseSetlistColumn(r.setlist),palette:parsePalette(r.palette),loudness:cleanLoudness(r.loudness)}) as unknown as ConcertEvent;
 const isShowType=(v:unknown):v is ShowType=>v==='support'||v==='cobill'||v==='festival';
 const genreMap=(v:unknown):Record<string,string>=>{
   const out:Record<string,string>={};
@@ -154,9 +155,11 @@ const genreMap=(v:unknown):Record<string,string>=>{
 };
 /** Bump when the way pictures are picked changes: older answers are then looked up again. */
 const ART_VERSION=4;
+const FACT_KINDS=['wx','cr','ar'];
+const isFactKey=(k:string)=>k.length<=300&&FACT_KINDS.includes(k.split(':')[0])&&k.indexOf(':')>1&&!/[\u0000-\u001f]/.test(k);
 const artVersionOk=(raw:string)=>{ try{ return (JSON.parse(raw) as {v?:number}).v===ART_VERSION; }catch{ return false; } };
 const parseArtColumn=(raw:string):AlbumArtLinks=>{ try{ return cleanArt(JSON.parse(raw)); }catch{ return {}; } };
-const EVENT_COLS=['artist_id','event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role','palette'];
+const EVENT_COLS=['artist_id','event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','night_id','role','palette','loudness'];
 
 async function loadArchive(db:D1Database){
   const [a,e,m,f]=await Promise.all([
@@ -465,7 +468,7 @@ export default {
     if(!existing) return json({error:'Concert not found.'},404);
     const before=await snapshot(env.DB);
     const b=await readJson(request) as Record<string,unknown>;
-    const allowed=['event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','palette'];
+    const allowed=['event_name','tour','event_date','venue','city','state','country','ticket_status','ticket_price','currency','ticket_url','travel_notes','rating','review','setlist_url','setlist','palette','loudness'];
     const fields:Record<string,unknown>={};
     for(const k of allowed){
       if(!(k in b)) continue;
@@ -477,6 +480,7 @@ export default {
       else if(k==='tour'){value=strOrNull(value);if(typeof value==='string')value=value.slice(0,120);}
       else if(k==='ticket_url'||k==='setlist_url'){value=strOrNull(value);if(value&&!isUrl(value as string))return json({error:'URL must start with http:// or https://.'},400);}
       else if(k==='palette'){if(value===null||value===''){value=null;}else{const p=parsePalette(value);if(!p)return json({error:'Palette must be hex colours.'},400);value=JSON.stringify(p);}}
+      else if(k==='loudness'){if(value===null||value===''){value=null;}else{const l=cleanLoudness(value);if(!l)return json({error:'Loudness reading is not valid.'},400);value=JSON.stringify(l);}}
       else if(k==='setlist'){const p=planSetlist(value);if(!p.ok)return json({error:p.error},400);value=p.value?JSON.stringify(p.value):null;}
       else value=strOrNull(value);
       fields[k]=value;
@@ -735,6 +739,27 @@ export default {
     await runBatches(env.DB,plan.fields.map(f=>insert.bind(id(),...albumValues(f))));
     return json({added:plan.fields.length,skipped:plan.skipped},201);
    }
+   /* ---------- facts looked up by the browser and kept: weather, CD credits, band members ---------- */
+   if(url.pathname==='/api/facts'&&request.method==='GET'){
+    const kind=url.searchParams.get('kind')??'';
+    if(!FACT_KINDS.includes(kind)) return json({error:'Unknown kind.'},400);
+    const rows=(await env.DB.prepare('SELECT key,data,checked_at FROM facts WHERE key LIKE ?').bind(`${kind}:%`).all<{key:string;data:string;checked_at:number}>()).results;
+    const facts:Record<string,{data:unknown;checked:number}>={};
+    for(const r of rows){ try{ facts[r.key]={data:JSON.parse(r.data),checked:r.checked_at}; }catch{ /* skip a broken row */ } }
+    return json({facts});
+   }
+   const factMatch=url.pathname.match(/^\/api\/facts\/(.+)$/);
+   if(factMatch&&request.method==='PUT'){
+    let key='';
+    try{ key=decodeURIComponent(factMatch[1]); }catch{ return json({error:'Bad key.'},400); }
+    if(!isFactKey(key)) return json({error:'Bad key.'},400);
+    const body=await readJson(request) as {data?:unknown};
+    const text=JSON.stringify(body?.data??null);
+    if(text.length>60_000) return json({error:'Too large.'},413);
+    const now=Date.now();
+    await env.DB.prepare('INSERT INTO facts(key,data,checked_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data,checked_at=excluded.checked_at').bind(key,text,now).run();
+    return json({key,checked:now});
+   }
    /* ---------- real pictures of the CD (back, disc, spine) from the Cover Art Archive ---------- */
    if(url.pathname==='/api/albums/art'&&request.method==='GET'){
     const rows=(await env.DB.prepare('SELECT a.album_id,a.art,a.checked_at FROM album_art a JOIN albums b ON b.id=a.album_id').all<{album_id:string;art:string;checked_at:number}>()).results;
@@ -869,8 +894,8 @@ export default {
       if((ticketUrl&&!isUrl(ticketUrl))||(setlistUrl&&!isUrl(setlistUrl))){skipped++;continue;}
       const ticketStatus=isTicketStatus(e.ticket_status)?e.ticket_status:'none';
       const importedSetlist=parseSetlistColumn(e.setlist);
-      st.push(env.DB.prepare('INSERT INTO events(id,artist_id,event_name,tour,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role,palette) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),strOrNull(e.tour)?.slice(0,120)??null,date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null,(()=>{const pal=parsePalette(e.palette);return pal?JSON.stringify(pal):null;})()));
+      st.push(env.DB.prepare('INSERT INTO events(id,artist_id,event_name,tour,event_date,venue,city,state,country,ticket_status,ticket_price,currency,ticket_url,travel_notes,rating,review,setlist_url,setlist,lineup,night_id,role,palette,loudness) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(sourceEventId,mappedArtistId,strOrNull(e.event_name),strOrNull(e.tour)?.slice(0,120)??null,date,strOrNull(e.venue),strOrNull(e.city),strOrNull(e.state),strOrNull(e.country)??'Brazil',ticketStatus,price,strOrNull(e.currency),ticketUrl,strOrNull(e.travel_notes),clampRating(e.rating),strOrNull(e.review),setlistUrl,importedSetlist?JSON.stringify(importedSetlist):null,lineupOrNull(e.lineup),strOrNull(e.night_id),isRole(e.role)?e.role:null,(()=>{const pal=parsePalette(e.palette);return pal?JSON.stringify(pal):null;})(),(()=>{const l=cleanLoudness(e.loudness);return l?JSON.stringify(l):null;})()));
       eventIds.add(sourceEventId);
       eventMap.set(sourceEventId,sourceEventId);
       importedEvents++;

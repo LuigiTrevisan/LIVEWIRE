@@ -61,6 +61,16 @@ export function StatsPage({ events, artists, albums, nameOf, onOpenEvent, onOpen
   const scope = pick === 'all' || years.includes(pick) ? pick : 'all';
   const s = useMemo(() => computeStats(events, artists, scope), [events, artists, scope]);
   const m = useMemo(() => computeMusicStats(albums, artists, scope), [albums, artists, scope]);
+  const ears = useMemo(() => {
+    const measured = events.filter(e => e.loudness && (scope === 'all' || (e.event_date ?? '').startsWith(scope)));
+    const name = (e: ConcertEvent) => artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name ?? '';
+    return {
+      nights: measured.length,
+      over100: measured.reduce((n, e) => n + e.loudness!.over100, 0),
+      dose: Math.round(measured.reduce((n, e) => n + e.loudness!.dose, 0)),
+      loudest: [...measured].sort((a, b) => b.loudness!.leq - a.loudness!.leq).slice(0, 5).map(e => ({ e, name: name(e) })),
+    };
+  }, [events, artists, scope]);
   const hasMusic = albums.length > 0;
   const pad = (n: number) => String(n).padStart(2, '0');
   const busiest = s.weekdays.some(n => n > 0) ? s.weekdays.indexOf(Math.max(...s.weekdays)) : -1;
@@ -106,6 +116,20 @@ export function StatsPage({ events, artists, albums, nameOf, onOpenEvent, onOpen
         {s.topVenues.length > 0 && <Panel title={t('Favourite venues')}><Rows bars={s.topVenues}/></Panel>}
         {s.topCities.length > 1 && <Panel title={t('Cities')}><Rows bars={s.topCities}/></Panel>}
         {s.genres.length > 0 && <Panel title={t('Sounds you chase')}><Rows bars={s.genres} suffix=""/></Panel>}
+        {ears.nights > 0 && <Panel title={t('Your ears')}>
+          <div className="rating-head">
+            <strong>{Math.round(ears.over100)}</strong>
+            <span>{t('min over 100 dB(A) · {n} nights measured', { n: ears.nights })}</span>
+          </div>
+          <ol className="rowbars">
+            {ears.loudest.map(x => <li key={x.e.id}>
+              <span className="rb-label" title={x.name}>{x.name}</span>
+              <span className="rb-track"><i style={{ width: `${Math.max(4, ((x.e.loudness!.leq - 80) / Math.max(1, ears.loudest[0].e.loudness!.leq - 80)) * 100)}%` }}/></span>
+              <span className="rb-val">{x.e.loudness!.leq}</span>
+            </li>)}
+          </ol>
+          <p className="stat-note">{t('Loudest night: {name}, {db} dB(A) on average. Noise dose over all measured nights: {dose}% of a day’s safe sound.', { name: ears.loudest[0].name, db: ears.loudest[0].e.loudness!.leq, dose: ears.dose })}</p>
+        </Panel>}
 
         {s.ratings.count > 0 && <Panel title={t('How you rate')}>
           <div className="rating-head">

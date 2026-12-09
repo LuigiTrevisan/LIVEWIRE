@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from './api';
+import { t } from './i18n';
+import { artFetcher } from './artLookup';
+import { isMbid } from './caa';
+import { mbFetch } from './music';
+import { normName } from './status';
+import type { Album, Artist, ConcertEvent } from './types';
+import {
+  artistRelsUrl, artistSearchUrl, creditReleases, creditsUrl, hasCredits, readArtist, readCredits, releasesUrl, pickArtist,
+  type ArtistSheet, type CreditSheet, type SeenBand,
+} from './credits';
+
+interface CreditFact { mbid: string; sheet: CreditSheet | null }
+interface NameFact { mbid: string | null }
+
+/** Bands you have been to see, with the dates. */
+export function seenBandNames(events: ConcertEvent[], artists: Artist[]): { name: string; dates: string[] }[] {
+  const by = new Map<string, { name: string; dates: string[] }>();
+  for (const e of events) {
+    if (e.ticket_status !== 'attended') continue;
+    const name = artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name;
+    if (!name) continue;
+    const k = normName(name);
+    const row = by.get(k) ?? { name, dates: [] };
+    if (e.event_date) row.dates.push(e.event_date);
+    by.set(k, row);
+  }
+  return [...by.values()];
+}
+
+export interface CreditsState {
+  loaded: boolean;
+  sheets: Record<string, CreditSheet>;
+  bands: Record<string, ArtistSheet>;
+  seen: SeenBand[];
+  /** How much is still to read: CDs without credits, bands without members. */
+  todo: { cds: number; bands: number };
+  progress: { done: number; total: number; stopped: string | null } | null;
+  readAll: () => void;
+  stop: () => void;
+}
+
+/**
+ * Credits for the CDs you own and the members of the bands you have seen, read from MusicBrainz in this browser
+ * (one request a second, as it asks) and kept on the server so each is read once.
+ */
+export function useCredits(albums: Album[], events: ConcertEvent[], artists: Artist[]): CreditsState {
+  const [cr, setCr] = useState<Record<string, CreditFact>>({});
+  const [ar, setAr] = useState<Record<string, ArtistSheet | NameFact>>({});
+  const [loaded, setLoaded] = useState(false);
+  const [progress, setProgress] = useState<CreditsState['progress']>(null);
+  const cancel = useRef(false);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    void Promise.all([api.facts<CreditFact>('cr'), api.facts<ArtistSheet | NameFact>('ar')])
+      .then(([c, a]) => {
+        if (!live) return;
+        setCr(Object.fromEntries(Object.entries(c).map(([k, v]) => [k.slice(3), v.data])));
+        setAr(Object.fromEntries(Object.entries(a).map(([k, v]) => [k.slice(3), v.data])));
+      })
+      .catch(() => undefined)
+      .finally(() => { if (live) setLoaded(true); });
+    return () => { live = false; };
+  }, []);
+
+  const owned = useMemo(() => albums.filter(a => a.status === 'owned' && isMbid(a.mbid)), [albums]);
+  const sheets = useMemo(() => {
+    const out: Record<string, CreditSheet> = {};
+    for (const a of owned) { const f = cr[a.id]; if (f?.sheet && f.mbid === a.mbid) out[a.id] = f.sheet; }
+    return out;
+  }, [owned, cr]);
+  const bands = useMemo(() => Object.fromEntries(Object.entries(ar).filter((e): e is [string, ArtistSheet] => 'members' in e[1])), [ar]);
+  const seenNames = useMemo(() => seenBandNames(events, artists), [events, artists]);
+  const seen = useMemo(() => seenNames.flatMap(b => {
+    const id = (ar[`name:${normName(b.name)}`] as NameFact | undefined)?.mbid;
+    const sheet = id ? bands[id] : undefined;
+    return sheet ? [{ ...b, sheet }] : [];
+  }), [seenNames, ar, bands]);
+
+  const cdsToRead = owned.filter(a => cr[a.id]?.mbid !== a.mbid);
+  const albumArtists = [...new Set(Object.values(sheets).flatMap(s => s.artists.map(x => x.mbid)))].filter(id => !ar[id]);
+  const namesToFind = seenNames.filter(b => !(`name:${normName(b.name)}` in ar));
+  const seenToRead = seenNames.flatMap(b => { const id = (ar[`name:${normName(b.name)}`] as NameFact | undefined)?.mbid; return id && !ar[id] ? [id] : []; });
+  const todo = { cds: cdsToRead.length, bands: albumArtists.length + namesToFind.length + seenToRead.length };
+
+  const readAll = useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
+    cancel.current = false;
+    const get = artFetcher({ mb: mbFetch, caa: (u, i) => globalThis.fetch(u, i) });
+    const keepCr = async (a: Album, sheet: CreditSheet | null) => {
+      const fact: CreditFact = { mbid: a.mbid!, sheet };
+      await api.keepFact(`cr:${a.id}`, fact);
+      setCr(prev => ({ ...prev, [a.id]: fact }));
+    };
+    const keepAr = async (key: string, v: ArtistSheet | NameFact) => { await api.keepFact(`ar:${key}`, v); setAr(prev => ({ ...prev, [key]: v })); };
+    const readArtistSheet = async (id: string) => {
+      const sheet = readArtist(await get(artistRelsUrl(id)));
+      if (sheet) await keepAr(id, sheet);
+      return sheet;
+    };
+
+    void (async () => {
+      const total = cdsToRead.length + namesToFind.length + seenToRead.length + albumArtists.length;
+      let done = 0;
+      const step = () => setProgress({ done: ++done, total: Math.max(total, done), stopped: null });
+      setProgress({ done: 0, total, stopped: null });
+      const knownArtists = new Set(Object.keys(ar));
+      try {
+        for (const a of cdsToRead) {
+          if (cancel.current) break;
+          const list = await get(releasesUrl(a.mbid!));
+          if (list === null) throw new Error(t('MusicBrainz is not answering right now.'));
+          let found: CreditSheet | null = null;
+          for (const id of creditReleases(list, a.barcode)) {
+            const sheet = readCredits(await get(creditsUrl(id)));
+            if (sheet && (!found || hasCredits(sheet))) found = sheet;
+            if (sheet && hasCredits(sheet)) break;
+          }
+          await keepCr(a, found);
+          step();
+          // The album's own band: its members tell a player in the band from a hand from outside.
+          for (const x of found?.artists ?? []) {
+            if (cancel.current || knownArtists.has(x.mbid)) continue;
+            knownArtists.add(x.mbid);
+            await readArtistSheet(x.mbid);
+          }
+        }
+        for (const b of namesToFind) {
+          if (cancel.current) break;
+          const hit = pickArtist(await get(artistSearchUrl(b.name)), b.name);
+          await keepAr(`name:${normName(b.name)}`, { mbid: hit?.mbid ?? null });
+          if (hit && !knownArtists.has(hit.mbid)) { knownArtists.add(hit.mbid); await readArtistSheet(hit.mbid); }
+          step();
+        }
+        for (const id of [...seenToRead, ...albumArtists]) {
+          if (cancel.current || knownArtists.has(id)) continue;
+          knownArtists.add(id);
+          await readArtistSheet(id);
+          step();
+        }
+        setProgress(p => (p ? { ...p, stopped: cancel.current ? t('Stopped.') : null } : null));
+        if (!cancel.current) setProgress(null);
+      } catch (err) {
+        setProgress(p => ({ done: p?.done ?? 0, total: p?.total ?? 0, stopped: err instanceof Error ? err.message : t('Stopped.') }));
+      } finally { busy.current = false; }
+    })();
+  }, [cdsToRead, namesToFind, seenToRead, albumArtists, ar]);
+
+  const stop = useCallback(() => { cancel.current = true; }, []);
+  return { loaded, sheets, bands, seen, todo, progress, readAll, stop };
+}

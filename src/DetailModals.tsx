@@ -1,8 +1,11 @@
 import { PosterImage, type PosterItem } from './Posters';
 import { t } from './i18n';
 import { useRef, useState } from 'react';
-import { Check, ExternalLink, Headphones, ImagePlus, ListMusic, ListOrdered, Paperclip, Pencil, Plus, Share2, Star, Ticket, Trash2, Upload } from 'lucide-react';
+import { Check, Ear, ExternalLink, Headphones, ImagePlus, ListMusic, ListOrdered, Paperclip, Pencil, Plus, Share2, Star, Ticket, Trash2, Upload } from 'lucide-react';
 import type { Album, Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role, ShowPalette } from './types';
+import type { LoudnessSummary } from './loudness';
+import { LoudnessCell, LoudnessMeter } from './LoudnessMeter';
+import { NightSky } from './NightSky';
 import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
 import { FileViewer } from './FileViewer';
@@ -81,11 +84,12 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onAddDis
 
 /* ---------- Concert detail ---------- */
 
-export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetlist, onShare, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, palette, onPalette, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
+export function ConcertDetailModal({ event, artist, sameNight, onSaveLoudness, onPrepare, onSetlist, onShare, onOpenSibling, memories, attachments, posters, onOpenPoster, onAddPoster, palette, onPalette, onClose, onEdit, onDelete, onMarkAttended, onAddMemory, onEditMemory, onDeleteMemory, onUploadAttachment, onDeleteAttachment }:{
   event:ConcertEvent;
   artist?:Artist;
   sameNight:{event:ConcertEvent;name:string;role?:Role|null}[];
   onOpenSibling:(e:ConcertEvent)=>void;
+  onSaveLoudness:(l:LoudnessSummary)=>Promise<void>;
   onPrepare:(bands:string[])=>void;
   onSetlist:()=>void;
   onShare:()=>void;
@@ -118,6 +122,9 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetl
   const isLocalFile=(a:Attachment)=>a.key.startsWith('local-');
   const files=attachments.filter(a=>a.kind!=='poster');
   const [viewFile,setViewFile]=useState<string|null>(null);
+  const [metering,setMetering]=useState(false);
+  // Show day: the date is today, or it was yesterday and the night is still going.
+  const showDay=!!event.event_date&&(event.event_date===localToday()||(new Date().getHours()<6&&event.event_date===localToday(new Date(Date.now()-86_400_000))));
   const nightBands=[...new Map([artist?.name??event.artist_name,...sameNight.map(s=>s.name),...(Array.isArray(event.lineup)?event.lineup:[])]
     .filter((n):n is string=>Boolean(n&&n.trim())).map(n=>[normName(n),n.trim()] as const)).values()];
 
@@ -149,6 +156,7 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetl
     <div className="detail-actions">
       {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={()=>onPrepare(nightBands)}><Headphones size={14}/> {t('Prepare for the show')}</button>}
       {event.ticket_status!=='attended'&&<button className="ghost-button" onClick={onMarkAttended}><Check size={14}/> {t('Mark attended')}</button>}
+      {showDay&&<button className="ghost-button" onClick={()=>setMetering(true)}><Ear size={14}/> {event.loudness?t('Measure again'):t('Measure loudness')}</button>}
       <button className="ghost-button" onClick={onShare}><Share2 size={14}/> {t('Share')}</button>
       <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> {t('Edit')}</button>
       <button className="ghost-button danger" onClick={onDelete}><Trash2 size={14}/> {t('Delete')}</button>
@@ -161,9 +169,12 @@ export function ConcertDetailModal({ event, artist, sameNight, onPrepare, onSetl
       <div className="detail-cell"><span>{t('TICKET')}</span><strong>{ticketLabel[event.ticket_status]}{event.ticket_price!=null?` · ${event.ticket_price} ${event.currency??''}`:''}</strong></div>
       {event.ticket_url&&<div className="detail-cell"><span>{t('TICKET URL')}</span><strong><a href={event.ticket_url} target="_blank" rel="noreferrer">{t('Open link')} <ExternalLink size={11}/></a></strong></div>}
       {event.rating!=null&&<div className="detail-cell"><span>{t('RATING')}</span><strong>{event.rating}/10 <Star size={11} className="star"/></strong></div>}
+      <NightSky event={event}/>
+      {event.loudness&&<LoudnessCell l={event.loudness}/>}
       {event.setlist_url&&<div className="detail-cell"><span>{t('SETLIST')}</span><strong><a href={event.setlist_url} target="_blank" rel="noreferrer">{t('View setlist')} <ExternalLink size={11}/></a></strong></div>}
     </div>
 
+    {metering&&<LoudnessMeter eventId={event.id} title={artist?.name??event.artist_name??t('Concert')} onSave={onSaveLoudness} onClose={()=>setMetering(false)}/>}
     <div className="form-label">{t('SETLIST /')} {setlistSongCount(event.setlist)}</div>
     {event.setlist?.length?<SetlistView sets={event.setlist} source={event.setlist_url}/>:<div className="muted-note">{t('No setlist saved yet.')}</div>}
     <button type="button" className="upload-button" onClick={onSetlist}><ListOrdered size={14}/> {event.setlist?.length?t('Edit setlist'):t('Find or add setlist')}</button>

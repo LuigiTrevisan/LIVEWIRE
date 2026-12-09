@@ -489,7 +489,7 @@ function App() {
           onGoShows={f => { setShowQuery(''); setShowFilter(f); setTab('events'); }}
           posters={posters} onOpenPoster={(list, i) => setLightbox({ items: list, startId: i.att.id })} onGoPosters={() => setTab('posters')}
         />}
-        {tab === 'music' && <MusicPage albums={albums} artists={data.artists} list={albumList} onList={setAlbumList} query={albumQuery} onQuery={setAlbumQuery}
+        {tab === 'music' && <MusicPage albums={albums} artists={data.artists} events={data.events} list={albumList} onList={setAlbumList} query={albumQuery} onQuery={setAlbumQuery}
           onAdd={() => setAlbumForm({ open: true, album: null, status: albumList })} onDiscography={() => setBulk({ kind: 'discography', status: albumList })} onPaste={() => setBulk({ kind: 'paste', status: albumList })} onScan={() => setScanCheck(true)} onHeard={setHeardAlbum} onOpen={a => setAlbumSheetId(a.id)} onEdit={a => setAlbumForm({ open: true, album: a })} onDelete={askDeleteAlbum}
           onMove={moveAlbum} onQueue={queueAlbum} onAddBand={addBandFromAlbum} onOpenBand={setSelectedArtist}/>}
         {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} albums={albums} nameOf={nameOf} onOpenEvent={setSelectedEvent} onOpenAlbum={a => setAlbumSheetId(a.id)}/>}
@@ -546,6 +546,7 @@ function App() {
       artist={artistById(selectedEvent.artist_id)}
       sameNight={sameNight(selectedEvent)}
       onOpenSibling={setSelectedEvent}
+      onSaveLoudness={async loudness => { const ok = await run(() => api.updateEvent(selectedEvent.id, { loudness }), t('Loudness saved.')); if (!ok) throw new Error(t('Could not save.')); }}
       onPrepare={bands => { setSelectedEvent(null); setBulk({ kind: 'discography', bands, status: 'listen' }); }}
       onSetlist={() => setSetlistFor(selectedEvent)}
       onShare={() => setShareFor(selectedEvent)}
