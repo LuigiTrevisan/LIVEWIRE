@@ -933,12 +933,36 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .tk-preview b { flex: 1; font-weight: 800; }
 .tk-preview span { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3); }
 
-/* CD spines shelf */
-.shelf { --sh: 208px; list-style: none; margin: 22px 0 0; padding: 0 2px 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); align-items: end; gap: 0 2px; row-gap: 16px;
-  background: linear-gradient(to bottom, transparent 0 var(--sh), color-mix(in srgb, var(--bone) 26%, var(--black)) var(--sh) calc(var(--sh) + 2px), color-mix(in srgb, var(--bone) 9%, var(--black)) calc(var(--sh) + 2px) calc(var(--sh) + 16px)) 0 0 / 100% calc(var(--sh) + 16px) repeat-y; }
-.spine { position: relative; display: block; width: 100%; height: var(--sh); padding: 0; border: 0; background: none; cursor: pointer; transition: transform .16s; }
-.spine:hover, .spine:focus-visible { transform: translateY(-9px); }
-.spine:focus-visible { outline: 2px solid var(--second); outline-offset: 2px; }
+/* Crate: the collection as a record-shop bin */
+.crate { --cc: min(60vw, 300px, 40svh); margin: 14px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.crate-stack { position: relative; width: 100%; height: calc(var(--cc) + 6 * 15px + 6px); perspective: 1000px; perspective-origin: 50% -30%;
+  touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
+.crate-stack::after { content: ''; position: absolute; left: 50%; bottom: -10px; width: calc(var(--cc) * 1.08); height: 22px; transform: translateX(-50%);
+  background: radial-gradient(ellipse at 50% 30%, rgb(0 0 0 / .55), transparent 70%); pointer-events: none; }
+.crate-case { position: absolute; bottom: 0; left: calc(50% - var(--cc) / 2); width: var(--cc); height: var(--cc); padding: 0; border: 0; border-radius: 2px;
+  background: #111; overflow: hidden; cursor: pointer; transform-origin: 50% 100%; will-change: transform;
+  box-shadow: 0 -1px 0 rgb(255 255 255 / .18), 0 10px 24px -8px rgb(0 0 0 / .6); }
+.crate-stack.settle .crate-case { transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .3s, filter .38s; }
+.crate-case img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.crate-case:focus-visible { outline: 2px solid var(--second); outline-offset: 3px; }
+/* The hinge strip on the left of a jewel case's lid. */
+.crate-hinge { position: absolute; top: 0; bottom: 0; left: 0; width: 5.5%; pointer-events: none;
+  background: linear-gradient(90deg, rgb(255 255 255 / .28), rgb(255 255 255 / .06) 40%, rgb(0 0 0 / .25) 85%, rgb(255 255 255 / .12)); }
+.crate-case .gloss { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(118deg, rgb(255 255 255 / .22), transparent 34%, transparent 62%, rgb(255 255 255 / .07)); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .08); }
+.crate-blank { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; width: 100%; height: 100%; padding: 18px 18px 18px 26px; text-align: left; }
+.crate-blank b { font: 500 11px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; opacity: .85; }
+.crate-blank em { font: 800 26px/1 var(--display); font-style: normal; text-transform: uppercase; overflow-wrap: anywhere; }
+.crate-caption { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: min(100%, 420px); }
+.crate-what { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; text-align: center; }
+.crate-what b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 20px/1.1 var(--display); text-transform: uppercase; }
+.crate-what small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 400 12px/1.3 var(--mono); letter-spacing: .03em; }
+.crate-what .crate-count { font-size: 11px; opacity: .8; }
+.crate-rail { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 460px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.crate-rail button { min-width: 26px; height: 30px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 600 13px/1 var(--mono); cursor: pointer; }
+.crate-rail button.on { background: var(--bone); color: var(--black); }
+@media (prefers-reduced-motion: reduce) { .crate-stack.settle .crate-case { transition: none; } }
+
+/* Spine of the 3D case */
 .sp-face { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 2px 2px 0 0; background: var(--sp-bg); color: var(--sp-fg);
   box-shadow: inset 2px 0 0 rgb(255 255 255 / .22), inset -2px 0 0 rgb(0 0 0 / .32); }
 .sp-face::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgb(255 255 255 / .2), transparent 28%, transparent 68%, rgb(0 0 0 / .28)); }
@@ -1034,7 +1058,7 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 /* The sheen stays where the light is while the disc turns under it. */
 .disc.spin .disc-shine { animation: disc-spin 4.2s linear infinite reverse; }
 @keyframes disc-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .disc.spin { animation: none; } .case3d.easing { transition: none; } .spine { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .disc.spin { animation: none; } .case3d.easing { transition: none; } }
 
 .art-finder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 14px 0 0; color: var(--muted); font: 400 12px/1.4 var(--mono); letter-spacing: .03em; }
 .art-warn { color: var(--danger-text); }

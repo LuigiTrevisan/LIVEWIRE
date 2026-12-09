@@ -107,3 +107,70 @@ export function findTrayStrips(url: string): Promise<{ inner: Crop } | null> {
     img.src = url;
   });
 }
+
+/**
+ * The colour printed along one edge of a picture: the median of a thin band of columns, top and bottom margins
+ * left out. On a tray card the spine is printed on the same paper as the back, so this is the spine's colour.
+ * `from` and `to` are fractions of the width.
+ */
+export function edgeColour(rgba: Uint8ClampedArray, w: number, h: number, from: number, to: number): string | null {
+  const x0 = Math.max(0, Math.min(w - 1, Math.floor(from * w)));
+  const x1 = Math.max(x0 + 1, Math.min(w, Math.ceil(to * w)));
+  const y0 = Math.floor(h * 0.04), y1 = Math.ceil(h * 0.96);
+  const ch: number[][] = [[], [], []];
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * w + x) * 4;
+    if (rgba[i + 3] < 128) continue;
+    ch[0].push(rgba[i]); ch[1].push(rgba[i + 1]); ch[2].push(rgba[i + 2]);
+  }
+  if (!ch[0].length) return null;
+  const med = (v: number[]) => { v.sort((a, b) => a - b); return v[v.length >> 1]; };
+  return '#' + ch.map(v => med(v).toString(16).padStart(2, '0')).join('');
+}
+
+/** Where the right edge of a back cover falls in its picture, once cut to `crop` or cropped square by `cover`. */
+export function rightEdgeOf(aspect: number, crop?: Crop): [number, number] {
+  const end = crop ? crop[1] : aspect > 1 ? 0.5 + 0.5 / aspect : 1;
+  const band = 0.025 * (crop ? crop[1] - crop[0] : aspect > 1 ? 1 / aspect : 1);
+  return [end - band, end];
+}
+
+const edges = new Map<string, Promise<string | null>>();
+export function findEdgeColour(url: string, part: [number, number]): Promise<string | null> {
+  const key = `${url}|${part.join(',')}`;
+  let p = edges.get(key);
+  if (!p) {
+    p = new Promise(resolve => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const W = 300, H = Math.max(1, Math.round(img.naturalHeight * W / img.naturalWidth));
+          const c = document.createElement('canvas'); c.width = W; c.height = H;
+          const ctx = c.getContext('2d', { willReadFrequently: true })!;
+          ctx.drawImage(img, 0, 0, W, H);
+          resolve(edgeColour(ctx.getImageData(0, 0, W, H).data, W, H, part[0], part[1]));
+        } catch { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    edges.set(key, p);
+  }
+  return p;
+}
+
+/** The colour along a back cover's right edge, the one that meets the spine; null until known or when unreadable. */
+export function useEdgeColour(url: string | null | undefined, aspect: number | null | undefined, crop?: Crop): string | null {
+  const [c, setC] = useState<string | null>(null);
+  const part = url && aspect ? rightEdgeOf(aspect, crop) : null;
+  const key = part ? `${url}|${part.join(',')}` : '';
+  useEffect(() => {
+    setC(null);
+    if (!url || !part) return;
+    let live = true;
+    void findEdgeColour(url, part).then(v => { if (live) setC(v); });
+    return () => { live = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return c;
+}

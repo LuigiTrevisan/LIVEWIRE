@@ -4,10 +4,10 @@ import { t } from './i18n';
 import type { Album, ShowPalette } from './types';
 import { albumCover, albumCoverLarge } from './music';
 import { useCoverPalette } from './coverColors';
-import { contrast, onColour } from './posterPalette';
+import { onColour } from './posterPalette';
 import { useDialogLayer } from './components';
 import type { AlbumArtLinks, Crop } from './caa';
-import { discFits, fitBack, useAspect } from './artFit';
+import { discFits, fitBack, useAspect, useEdgeColour } from './artFit';
 
 export type AlbumArt = AlbumArtLinks;
 
@@ -18,15 +18,9 @@ export function artStyle(url: string, crop?: Crop): CSSProperties {
   return { backgroundImage: `url("${url}")`, backgroundSize: `${100 / w}% 100%`, backgroundPosition: `${(crop[0] / (1 - w)) * 100}% 0` };
 }
 
-const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
-
-/** Spine colours: the cover's own colours, with a different pick for each album so the shelf is not one tone. */
-export function spineColours(p: ShowPalette, seed: string): { bg: string; fg: string; band: string } {
-  const pool = [p.deep, p.accent, ...(p.swatches ?? []).slice(0, 5)];
-  const bg = pool[hash(seed) % pool.length];
-  const fg = onColour(bg);
-  const band = pool.filter(c => contrast(c, bg) >= 1.8)[hash(seed + 'b') % Math.max(1, pool.filter(c => contrast(c, bg) >= 1.8).length)] ?? fg;
-  return { bg, fg, band };
+/** Spine colours: the colour of the back's edge it continues from, the text in whatever reads on it. */
+export function spineColours(bg: string): { bg: string; fg: string; band: string } {
+  return { bg, fg: onColour(bg), band: `color-mix(in srgb, ${bg} 82%, #000)` };
 }
 
 /**
@@ -55,26 +49,6 @@ function SpineText({ album, big = false }: { album: Album; big?: boolean }) {
     void document.fonts?.ready.then(fit);
   }, [album.artist, album.title, big]);
   return <span className="sp-text" ref={ref}><b>{album.artist}</b><em>{album.title}</em></span>;
-}
-
-function SpineFace({ album, palette }: { album: Album; palette: ShowPalette }) {
-  const c = spineColours(palette, album.id);
-  return <span className="sp-face" style={{ '--sp-bg': c.bg, '--sp-fg': c.fg, '--sp-band': c.band } as CSSProperties} aria-hidden="true">
-    <i className="sp-top"/>
-    <SpineText album={album}/>
-    {album.year != null && <small className="sp-year">{String(album.year).slice(-2)}</small>}
-  </span>;
-}
-
-function Spine({ album, onOpen }: { album: Album; onOpen: () => void }) {
-  const palette = useCoverPalette(albumCover(album), album.artist + album.title);
-  return <li><button type="button" className="spine" onClick={onOpen} aria-label={t('Open {name}', { name: `${album.artist} — ${album.title}` })}>
-    <SpineFace album={album} palette={palette}/>
-  </button></li>;
-}
-
-export function Shelf({ albums, onPull }: { albums: Album[]; onPull: (a: Album) => void }) {
-  return <ul className="shelf">{albums.map(a => <Spine key={a.id} album={a} onOpen={() => onPull(a)}/>)}</ul>;
 }
 
 /* ------------------------------------------------------------------ viewer */
@@ -171,7 +145,6 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
   const small = albumCover(album);
   const big = albumCoverLarge(album);
   const palette = useCoverPalette(small, album.artist + album.title);
-  const colours = spineColours(palette, album.id);
   const caseDrag = useDrag({ x: -24, y: 8 }, { y: 30 });
   const discDrag = useDrag({ x: 0, y: 50 }, { y: 80 });
   const backAspect = useAspect(art?.back);
@@ -179,6 +152,10 @@ function Scene({ album, art, mode, looking }: { album: Album; art?: AlbumArt; mo
   const discAspect = useAspect(art?.disc);
   const realDisc = !!art?.disc && discFits(discAspect);
   const backLoading = !!art?.back && backAspect === undefined;
+  // The spine is printed on the same card as the back: take its colour from the back's edge that meets it.
+  const realBack = !!art?.back && !!backFit;
+  const edge = useEdgeColour(realBack ? art!.back : null, backAspect, backFit?.crop);
+  const colours = spineColours(realBack ? edge ?? '#16161a' : palette.deep);
   const flip = () => caseDrag.turnTo(Math.round(caseDrag.rot.current.x / 180) * 180 + 180, 8);
   const [spinning, setSpinning] = useState(true);
   const style = { '--cv-a': palette.accent, '--cv-d': palette.deep } as CSSProperties;

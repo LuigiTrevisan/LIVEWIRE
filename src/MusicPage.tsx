@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ClipboardList, Dices, Disc3, LayoutGrid, Library, List, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
+import { Archive, ClipboardList, Dices, Disc3, LayoutGrid, List, ListMusic, Plus, ScanLine, Search, UserPlus } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
@@ -9,7 +9,8 @@ import { albumCover, bandOfAlbum, findDuplicate, musicTotals, sortAlbums, sortBy
 import type { CoverSource } from './music';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { normName } from './status';
-import { CdViewer, Shelf } from './Spines';
+import { CdViewer } from './Spines';
+import { Crate } from './Crate';
 import { Roll } from './Roll';
 import { useAlbumArt } from './useAlbumArt';
 import { api } from './api';
@@ -19,8 +20,8 @@ export const money = (n: number, currency = 'BRL') => {
 };
 
 const VIEW_KEY = 'livewire-music-view';
-type MusicView = 'list' | 'covers' | 'spines';
-const savedView = (): MusicView => { try { const v = localStorage.getItem(VIEW_KEY); return v === 'covers' || v === 'spines' ? v : 'list'; } catch { return 'list'; } };
+type MusicView = 'list' | 'covers' | 'crate';
+const savedView = (): MusicView => { try { const v = localStorage.getItem(VIEW_KEY); return v === 'covers' ? v : v === 'crate' || v === 'spines' ? 'crate' : 'list'; } catch { return 'list'; } };
 
 export function Cover({ album, size = 56 }: { album: CoverSource; size?: number | 'fill' }) {
   const src = albumCover(album);
@@ -60,10 +61,10 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
   }, [albums, list, query, byRating]);
   const flat = byRating;
   const covers = view === 'covers';
-  const spines = view === 'spines';
+  const crate = view === 'crate';
   const [pulled, setPulled] = useState<string | null>(null);
   const [rolling, setRolling] = useState(false);
-  const finder = useAlbumArt(spines);
+  const finder = useAlbumArt(crate);
   const { art } = finder;
   const withMbid = shown.filter(a => a.mbid);
   const checked = withMbid.filter(a => art[a.id]?.checked);
@@ -106,7 +107,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
       <span className="view-toggle" role="group" aria-label={t('View')}>
         <button type="button" className={view === 'list' ? 'chosen' : ''} aria-pressed={view === 'list'} aria-label={t('List')} onClick={() => chooseView('list')}><List size={15}/></button>
         <button type="button" className={covers ? 'chosen' : ''} aria-pressed={covers} aria-label={t('Covers')} onClick={() => chooseView('covers')}><LayoutGrid size={15}/></button>
-        <button type="button" className={spines ? 'chosen' : ''} aria-pressed={spines} aria-label={t('Spines')} onClick={() => chooseView('spines')}><Library size={15}/></button>
+        <button type="button" className={crate ? 'chosen' : ''} aria-pressed={crate} aria-label={t('Crate')} onClick={() => chooseView('crate')}><Archive size={15}/></button>
       </span>
     </div>}
     {list === 'owned' && (spent || totals.average !== null) && <p className="music-note">{[spent && t('Spent on CDs: {amount}', { amount: spent }), totals.average !== null && t('Average rating: {avg} · {n} rated', { avg: totals.average, n: totals.rated })].filter(Boolean).join(' · ')}</p>}
@@ -119,7 +120,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
         <small>{[a.artist, a.year].filter(Boolean).join(' · ')}</small>
       </button></li>)}
     </ul>}
-    {spines && shown.length > 0 && api.hasServer() && withMbid.length > 0 && <div className="art-finder">
+    {crate && shown.length > 0 && api.hasServer() && withMbid.length > 0 && <div className="art-finder">
       {finder.progress && !finder.progress.stopped
         ? <><span>{t('Looking for CD pictures… {done} of {total}', { done: finder.progress.done, total: finder.progress.total })}</span><button type="button" className="plain-link" onClick={finder.stop}>{t('Stop')}</button></>
         : <>
@@ -128,7 +129,7 @@ export function MusicPage({ albums, artists, list, onList, query, onQuery, onAdd
           {finder.progress?.stopped && <span className="art-warn">{t('Stopped: {why}', { why: finder.progress.stopped })}</span>}
         </>}
     </div>}
-    {spines && shown.length > 0 && <Shelf albums={shown} onPull={a => setPulled(a.id)}/>}
+    {crate && shown.length > 0 && <Crate albums={shown} onPull={a => setPulled(a.id)}/>}
     {rolling && <Roll albums={albums} onClose={() => setRolling(false)} onOpen={a => { setRolling(false); onOpen(a); }}/>}
     {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={a => finder.look(a)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
     {view === 'list' && groups.map(items => {
