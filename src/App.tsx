@@ -3,7 +3,7 @@ import { t, tn } from './i18n';
 import { useLang } from './i18nReact';
 import { LanguageSwitch } from './LanguageSwitch';
 import { PaletteSwitch } from './PaletteSwitch';
-import { Archive, CalendarDays, Disc3, Download, BarChart3, Guitar, Images, LayoutDashboard, Plus, Upload } from 'lucide-react';
+import { Archive, BarChart3, CalendarDays, Disc3, Download, Guitar, Images, LayoutDashboard, MoreHorizontal, Plus, Upload } from 'lucide-react';
 import { api } from './api';
 import type { EventInput } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent, ShowPalette } from './types';
@@ -106,7 +106,7 @@ function App() {
     if (!mobileArchiveOpen) return;
     const onPointer = (e: PointerEvent) => {
       const t = e.target as Element | null;
-      if (!t?.closest('.mobile-archive-menu, button[aria-label="Archive actions"]')) setMobileArchiveOpen(false);
+      if (!t?.closest('.mobile-archive-menu, button[data-more]')) setMobileArchiveOpen(false);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMobileArchiveOpen(false); };
     document.addEventListener('pointerdown', onPointer);
@@ -512,18 +512,19 @@ function App() {
       </>}
     </main>
 
-    {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label={t('Archive actions')}>
-      <button className="export-button" onClick={() => { setMobileArchiveOpen(false); setTab('stats'); }}><BarChart3 size={14}/> {t('The stats')}</button>
+    {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label={t('More')}>
+      <button className={`export-button${tab === 'events' ? ' on' : ''}`} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => { setMobileArchiveOpen(false); setTab('events'); }}><CalendarDays size={14}/> {t('Shows')}</button>
+      <button className={`export-button${tab === 'posters' ? ' on' : ''}`} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> {t('Posters')}</button>
+      <button className={`export-button${tab === 'stats' ? ' on' : ''}`} aria-current={tab === 'stats' ? 'page' : undefined} onClick={() => { setMobileArchiveOpen(false); setTab('stats'); }}><BarChart3 size={14}/> {t('The stats')}</button>
+      <div className="more-rule" role="separator"/>
       {archiveButtons(() => setMobileArchiveOpen(false))}
     </div>}
     <nav className="mobile-nav" aria-label={t('Mobile navigation')}>
       <button className={tab === 'overview' ? 'active' : ''} aria-current={tab === 'overview' ? 'page' : undefined} onClick={() => setTab('overview')}><LayoutDashboard size={20}/><span>{t('Wall')}</span></button>
       <button className={tab === 'artists' ? 'active' : ''} aria-current={tab === 'artists' ? 'page' : undefined} onClick={() => setTab('artists')}><Guitar size={20}/><span>{t('Bands')}</span></button>
-      <button className={tab === 'events' ? 'active' : ''} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => setTab('events')}><CalendarDays size={20}/><span>{t('Shows')}</span></button>
       <button className="log" onClick={() => openLog()} aria-label={t('Log a show')}><span className="log-mark"><Plus size={22}/></span></button>
       <button className={tab === 'music' ? 'active' : ''} aria-current={tab === 'music' ? 'page' : undefined} onClick={() => setTab('music')}><Disc3 size={20}/><span>{t('Music')}</span></button>
-      <button className={tab === 'posters' ? 'active' : ''} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => setTab('posters')}><Images size={20}/><span>{t('Posters')}</span></button>
-      <button onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-label={t('Archive actions')}><Archive size={20}/><span>{t('Archive')}</span></button>
+      <button className={['events', 'posters', 'stats'].includes(tab) ? 'active' : ''} onClick={()=>setMobileArchiveOpen(v=>!v)} aria-expanded={mobileArchiveOpen} aria-haspopup="true" aria-label={t('More')} data-more><MoreHorizontal size={20}/><span>{t('More')}</span></button>
     </nav>
 
     {selectedArtist && <ArtistDetailModal

@@ -62,8 +62,6 @@ export const pt: Record<string, string> = {
   "An artist named “{name}” already exists.": "Já existe uma banda chamada “{name}”.",
   "Anyone with the link can see this one show: the date, the place, the other bands, and the posters and files you pick. Never prices, notes, reviews, your setlist or your other shows. It stops working the day after the show.": "Quem tiver o link vê só este show: a data, o local, as outras bandas e os pôsteres e arquivos que você escolher. Nunca preços, anotações, avaliações, seu setlist nem seus outros shows. Ele deixa de funcionar no dia seguinte ao show.",
   "Anything": "Qualquer um",
-  "Archive": "Arquivo",
-  "Archive actions": "Ações do arquivo",
   "Archive exported. Uploaded files are not in this file; use \"Export with files\" for those.": "Arquivo exportado. Os arquivos enviados não estão nele; use “Exportar com arquivos” para incluí-los.",
   "Archive file is missing artists or concerts.": "O arquivo não tem bandas ou shows.",
   "Artist name cannot be empty.": "O nome da banda não pode ficar vazio.",
@@ -847,4 +845,5 @@ export const pt: Record<string, string> = {
   "Heavy traffic": "Trânsito pesado",
   "A conversation": "Uma conversa",
   "Quiet": "Silêncio",
+  "More": "Mais",
 };
