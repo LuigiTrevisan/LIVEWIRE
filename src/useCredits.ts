@@ -7,22 +7,23 @@ import { mbFetch } from './music';
 import { normName } from './status';
 import type { Album, Artist, ConcertEvent } from './types';
 import {
-  artistRelsUrl, artistSearchUrl, creditReleases, creditsUrl, hasCredits, readArtist, readCredits, releasesUrl, pickArtist,
+  artistRelsUrl, artistSearchUrl, creditReleases, creditsUrl, hasCredits, lineupOf, readArtist, readCredits, releasesUrl, pickArtist,
   type ArtistSheet, type CreditSheet, type SeenBand,
 } from './credits';
 
 interface CreditFact { mbid: string; sheet: CreditSheet | null }
 interface NameFact { mbid: string | null }
 
-/** Bands you have been to see, with the dates. */
-export function seenBandNames(events: ConcertEvent[], artists: Artist[]): { name: string; dates: string[] }[] {
-  const by = new Map<string, { name: string; dates: string[] }>();
+/** Bands you have been to see, with the dates, and their band page details if they have them. */
+export function seenBandNames(events: ConcertEvent[], artists: Artist[]): { name: string; dates: string[]; artist?: Artist }[] {
+  const by = new Map<string, { name: string; dates: string[]; artist?: Artist }>();
   for (const e of events) {
     if (e.ticket_status !== 'attended') continue;
-    const name = artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name;
+    const artist = artists.find(a => a.id === e.artist_id);
+    const name = artist?.name ?? e.artist_name;
     if (!name) continue;
     const k = normName(name);
-    const row = by.get(k) ?? { name, dates: [] };
+    const row = by.get(k) ?? { name, dates: [], artist };
     if (e.event_date) row.dates.push(e.event_date);
     by.set(k, row);
   }
@@ -87,15 +88,22 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
   const bands = useMemo(() => bandSheets(ar), [ar]);
   const seenNames = useMemo(() => seenBandNames(events, artists), [events, artists]);
   const seen = useMemo(() => seenNames.flatMap(b => {
-    const id = (ar[`name:${normName(b.name)}`] as NameFact | undefined)?.mbid;
+    // The band page's own MusicBrainz id wins over a name search.
+    const id = b.artist?.mbid ?? (ar[`name:${normName(b.name)}`] as NameFact | undefined)?.mbid;
     const sheet = id ? bands[id] : undefined;
-    return sheet ? [{ ...b, sheet }] : [];
+    return sheet ? [{ name: b.name, dates: b.dates, sheet, lineup: lineupOf(sheet, b.artist?.mbid === id ? b.artist?.profile?.members : null) }] : [];
   }), [seenNames, ar, bands]);
 
   const cdsToRead = owned.filter(a => cr[a.id]?.mbid !== a.mbid);
   const albumArtists = [...new Set(Object.values(sheets).flatMap(s => s.artists.map(x => x.mbid)))].filter(id => !ar[id]);
-  const namesToFind = seenNames.filter(b => !(`name:${normName(b.name)}` in ar));
-  const seenToRead = seenNames.flatMap(b => { const id = (ar[`name:${normName(b.name)}`] as NameFact | undefined)?.mbid; return id && !ar[id] ? [id] : []; });
+  const namesToFind = seenNames.filter(b => !b.artist?.mbid && !(`name:${normName(b.name)}` in ar));
+  // A seen band's sheet is read again when it was kept without member years and the band page has none either.
+  const seenToRead = seenNames.flatMap(b => {
+    const id = b.artist?.mbid ?? (ar[`name:${normName(b.name)}`] as NameFact | undefined)?.mbid;
+    if (!id) return [];
+    const sheet = bands[id];
+    return !sheet || (!sheet.dated && !(b.artist?.mbid === id && b.artist.profile?.members.length)) ? [id] : [];
+  });
   // Members of those bands: their other bands are what threads run through.
   const membersToRead = [...new Set(Object.values(bands).flatMap(b => b.members.map(m => m.mbid)))].filter(id => !ar[id]);
   const todo = { cds: cdsToRead.length, bands: albumArtists.length + namesToFind.length + seenToRead.length + membersToRead.length };
@@ -152,8 +160,10 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
           if (hit && !knownArtists.has(hit.mbid)) { knownArtists.add(hit.mbid); const sheet = await readArtistSheet(hit.mbid); if (sheet) read.push(sheet); }
           step();
         }
+        const reread = new Set(seenToRead);
         for (const id of [...seenToRead, ...albumArtists]) {
-          if (cancel.current || knownArtists.has(id)) continue;
+          if (cancel.current || (knownArtists.has(id) && !reread.has(id))) continue;
+          reread.delete(id);
           knownArtists.add(id);
           const sheet = await readArtistSheet(id);
           if (sheet) read.push(sheet);

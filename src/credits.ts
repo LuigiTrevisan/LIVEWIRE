@@ -20,12 +20,22 @@ export interface CreditSheet {
 }
 
 /** One artist: a band and its members, or a person and the bands they are in. */
+/** A stretch of time someone was in a band, in years as far as MusicBrainz knows them. */
+export interface Tenure { from?: string; to?: string; current: boolean }
+
 export interface ArtistSheet {
   mbid: string;
   name: string;
-  /** For a band: its members, past and present. For a person: the bands they are in. */
-  members: Named[];
+  /** For a band: its members, past and present, with when they were in it. For a person: the bands they are in. */
+  members: (Named & { spans?: Tenure[] })[];
   memberOf: Named[];
+  /** Read with member years. Sheets kept before that have none. */
+  dated?: true;
+}
+
+/** Whether a member's stretches in the band cover a year. A stretch ending that same year counts. */
+export function inBandIn(spans: Tenure[], year: string): boolean {
+  return spans.some(t => (!t.from || t.from <= year) && (t.current || !t.to || t.to >= year));
 }
 
 const MB = 'https://musicbrainz.org/ws/2';
@@ -103,14 +113,23 @@ export function pickArtist(json: unknown, name: string): Named | null {
 export function readArtist(json: unknown): ArtistSheet | null {
   const self = named(json);
   if (!self) return null;
-  const members = new Map<string, Named>(), memberOf = new Map<string, Named>();
+  const members = new Map<string, Named & { spans: Tenure[] }>(), memberOf = new Map<string, Named>();
+  const year = (v: unknown) => (typeof v === 'string' && /^\d{4}/.test(v) ? v.slice(0, 4) : undefined);
   for (const rel of arr((json as Obj).relations)) {
     if (rel.type !== 'member of band' || rel['target-type'] !== 'artist') continue;
     const other = named(rel.artist);
     if (!other) continue;
-    (rel.direction === 'backward' ? members : memberOf).set(other.mbid, other);
+    if (rel.direction === 'backward') {
+      const m = members.get(other.mbid) ?? { ...other, spans: [] };
+      const t: Tenure = { current: rel.ended !== true };
+      const from = year(rel.begin), to = year(rel.end);
+      if (from) t.from = from;
+      if (to) t.to = to;
+      m.spans.push(t);
+      members.set(other.mbid, m);
+    } else memberOf.set(other.mbid, other);
   }
-  return { ...self, members: [...members.values()], memberOf: [...memberOf.values()] };
+  return { ...self, members: [...members.values()], memberOf: [...memberOf.values()], dated: true };
 }
 
 /* ------------------------------------------------------------------ the hidden people on your shelf */
@@ -159,7 +178,22 @@ export function shelfNames(albums: Album[], sheets: Record<string, CreditSheet>,
 
 /* ------------------------------------------------------------------ six degrees: stage to shelf */
 
-export interface SeenBand { name: string; sheet: ArtistSheet; dates: string[] }
+export interface SeenBand {
+  name: string;
+  sheet: ArtistSheet;
+  dates: string[];
+  /** Who was in the band when, by MusicBrainz id, when known. Without it everyone who was ever in it counts. */
+  lineup?: Record<string, { name: string; spans: Tenure[] }>;
+}
+
+/** The lineup of a band you saw: from its band page details if it has them, else from its sheet if that has years. */
+export function lineupOf(sheet: ArtistSheet, profileMembers?: { mbid: string; name: string; from?: string; to?: string; current: boolean }[] | null): SeenBand['lineup'] {
+  if (profileMembers?.length) {
+    return Object.fromEntries(profileMembers.map(m => [m.mbid, { name: m.name, spans: [{ current: m.current, ...(m.from ? { from: m.from } : {}), ...(m.to ? { to: m.to } : {}) }] }]));
+  }
+  if (sheet.dated) return Object.fromEntries(sheet.members.map(m => [m.mbid, { name: m.name, spans: m.spans ?? [] }]));
+  return undefined;
+}
 export interface StageLink {
   person: Named;
   /** The band you saw them in (or the band itself, when it is credited on the CD). */
@@ -176,8 +210,21 @@ export function stageToShelf(albums: Album[], sheets: Record<string, CreditSheet
   const owned = albums.filter(a => a.status === 'owned' && sheets[a.id]);
   const links = new Map<string, StageLink>();
   for (const band of seen) {
-    const people: Named[] = [{ mbid: band.sheet.mbid, name: band.sheet.name }, ...band.sheet.members];
+    const everyone = new Map<string, Named>(band.sheet.members.map(m => [m.mbid, { mbid: m.mbid, name: m.name }]));
+    for (const [mbid, m] of Object.entries(band.lineup ?? {})) if (!everyone.has(mbid)) everyone.set(mbid, { mbid, name: m.name });
+    const people: Named[] = [{ mbid: band.sheet.mbid, name: band.sheet.name }, ...everyone.values()];
     for (const person of people) {
+      // Only who was on stage: with a known lineup, a member counts for the shows that fall in their years.
+      let when = band.dates;
+      if (person.mbid !== band.sheet.mbid && band.lineup) {
+        const spans = band.lineup[person.mbid]?.spans;
+        if (!spans) continue;
+        const dated = band.dates.filter(d => /^\d{4}/.test(d));
+        if (dated.length) {
+          when = dated.filter(d => inBandIn(spans, d.slice(0, 4)));
+          if (!when.length) continue;
+        }
+      }
       for (const album of owned) {
         const s = sheets[album.id];
         if (s.artists.some(a => a.mbid === band.sheet.mbid || normName(a.name) === normName(band.name))) continue;
@@ -188,7 +235,7 @@ export function stageToShelf(albums: Album[], sheets: Record<string, CreditSheet
         for (const a of s.artists) if (bands[a.mbid]?.members.some(m => m.mbid === person.mbid)) hows.push(`member of ${a.name}`);
         if (!hows.length) continue;
         const key = `${person.mbid}|${band.sheet.mbid}`;
-        const l = links.get(key) ?? { person, seen: band, cds: [] };
+        const l = links.get(key) ?? { person, seen: { ...band, dates: when }, cds: [] };
         l.cds.push({ album, how: [...new Set(hows)].join(' · ') });
         links.set(key, l);
       }

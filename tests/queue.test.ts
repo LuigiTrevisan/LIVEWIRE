@@ -95,7 +95,7 @@ describe('credits', () => {
   it('finds the band by its exact name and reads its members', () => {
     expect(pickArtist({ artists: [{ id: id(1), name: 'Sleep Token' }, { id: id(2), name: 'Sleep' }] }, 'sleep')).toEqual({ mbid: id(2), name: 'Sleep' });
     const a = readArtist({ id: id(2), name: 'Sleep', relations: [{ type: 'member of band', 'target-type': 'artist', direction: 'backward', artist: { id: id(31), name: 'Al Cisneros' } }] })!;
-    expect(a.members).toEqual([{ mbid: id(31), name: 'Al Cisneros' }]);
+    expect(a.members).toEqual([{ mbid: id(31), name: 'Al Cisneros', spans: [{ current: true }] }]);
   });
   it('puts producers across bands first and leaves out band members', () => {
     const albums = [album(1, 'Sleep'), album(2, 'Sleep'), album(3, 'Melvins'), album(4, 'Neurosis')];
@@ -182,5 +182,35 @@ describe('kept band facts', () => {
   it('keeps band sheets and skips name lookups and missing covers', () => {
     const sheet = { mbid: id(1), name: 'Sleep', members: [], memberOf: [] };
     expect(bandSheets({ [id(1)]: sheet, 'name:sleep': { mbid: id(1) }, [`cover:${id(2)}`]: null, [`cover:${id(3)}`]: { rg: id(4), title: 'x' } })).toEqual({ [id(1)]: sheet });
+  });
+});
+
+import { inBandIn, lineupOf } from '../src/credits';
+describe('who was on stage', () => {
+  const apc: ArtistSheet = { mbid: id(7), name: 'A Perfect Circle', members: [{ mbid: id(71), name: 'Josh Freese' }, { mbid: id(72), name: 'Matt McJunkins' }], memberOf: [] };
+  const albums = [album(1, 'Evanescence'), album(2, 'Thirty Seconds to Mars')];
+  const sheets = { a1: sheet([1, 'Evanescence'], [[71, 'Josh Freese', ['drums']]]), a2: sheet([2, 'Thirty Seconds to Mars'], [[72, 'Matt McJunkins', ['bass']]]) };
+  const profile = [
+    { mbid: id(71), name: 'Josh Freese', from: '2003', to: '2004', current: false },
+    { mbid: id(72), name: 'Matt McJunkins', from: '2010', current: true },
+  ];
+  it('counts a member only for shows inside their years', () => {
+    expect(inBandIn([{ from: '2003', to: '2004', current: false }], '2026')).toBe(false);
+    expect(inBandIn([{ from: '2003', to: '2004', current: false }, { from: '2010', current: true }], '2026')).toBe(true);
+    expect(inBandIn([{ from: '2003', to: '2026', current: false }], '2026')).toBe(true);
+    const links = stageToShelf(albums, sheets, {}, [{ name: 'A Perfect Circle', sheet: apc, dates: ['2026-11-27'], lineup: lineupOf(apc, profile) }]);
+    expect(links.map(l => l.person.name)).toEqual(['Matt McJunkins']);
+  });
+  it('keeps everyone when the band has no member years yet', () => {
+    const links = stageToShelf(albums, sheets, {}, [{ name: 'A Perfect Circle', sheet: apc, dates: ['2026-11-27'], lineup: lineupOf(apc, null) }]);
+    expect(links.map(l => l.person.name).sort()).toEqual(['Josh Freese', 'Matt McJunkins']);
+  });
+  it('reads member years from MusicBrainz, a return as a second stretch', () => {
+    const s = readArtist({ id: id(7), name: 'A Perfect Circle', relations: [
+      { type: 'member of band', 'target-type': 'artist', direction: 'backward', begin: '2003', end: '2004', ended: true, artist: { id: id(71), name: 'Josh Freese' } },
+      { type: 'member of band', 'target-type': 'artist', direction: 'backward', begin: '2010', end: '2011', ended: true, artist: { id: id(71), name: 'Josh Freese' } },
+    ] })!;
+    expect(s.dated).toBe(true);
+    expect(s.members[0].spans).toEqual([{ current: false, from: '2003', to: '2004' }, { current: false, from: '2010', to: '2011' }]);
   });
 });
