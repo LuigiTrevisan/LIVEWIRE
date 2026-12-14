@@ -72,38 +72,40 @@ export function findThread(g: Graph, a: Album, b: Album): Step[] | null {
   return ids.map((id, i) => ({ node: g.nodes.get(id)!, edge: i ? g.links.get(ids[i - 1])!.get(id)! : null }));
 }
 
-/** One link in plain words, whichever way round the two nodes come. */
-function sentence(a: Node, b: Node, e: Edge): string {
+/**
+ * One link as a sentence. The template keeps its {placeholders} (translated, not filled in) so the page can set the
+ * names in bold; `vars` holds the names.
+ */
+export interface Sentence { template: string; vars: Record<string, string> }
+function sentence(a: Node, b: Node, e: Edge): Sentence {
   if (e.kind === 'credit') {
     const [album, person] = a.album ? [a, b] : [b, a];
-    return t('{person}: {roles} on {album}', { person: person.name, roles: e.roles.join(', ') || t('credited'), album: album.name });
+    return e.roles.length
+      ? { template: t('{person} worked on {album} ({roles}).'), vars: { person: person.name, album: album.name, roles: e.roles.join(', ') } }
+      : { template: t('{person} worked on {album}.'), vars: { person: person.name, album: album.name } };
   }
   if (e.kind === 'by') {
     const [album, band] = a.album ? [a, b] : [b, a];
-    return t('{album} is by {band}', { album: album.name, band: band.name });
+    return { template: t('{album} is by {band}.'), vars: { album: album.name, band: band.name } };
   }
   const [band, person] = e.band === a.id ? [a, b] : [b, a];
-  return t('{person} played in {band}', { person: person.name, band: band.name });
+  return { template: t('{person} played in {band}.'), vars: { person: person.name, band: band.name } };
 }
 
 /**
- * The thread as it is told: each card says how it meets the card before it. The band right next to either CD is not
- * a card of its own, as the CD's card already names it.
+ * The thread as it is told: the first CD, one sentence per link, the last CD. The link between each end CD and its
+ * own band is left out, as the CD already names its band.
  */
-export interface Told { node: Node; how: string | null }
-export function tell(steps: Step[]): Told[] {
+export interface Told { first: Album; links: Sentence[]; last: Album }
+export function tell(steps: Step[]): Told {
   const k = steps.length - 1;
-  const foldFirst = k >= 3 && steps[1].edge?.kind === 'by';
-  const foldLast = k >= 3 && steps[k].edge?.kind === 'by' && !(foldFirst && k - 1 === 1);
-  const out: Told[] = [];
-  for (let j = 0; j <= k; j++) {
-    if ((foldFirst && j === 1) || (foldLast && j === k - 1)) continue;
-    if (j === 0) { out.push({ node: steps[0].node, how: null }); continue; }
-    // The last CD, past its folded band: tell how the band was reached instead of "the CD is by the band".
-    const i = foldLast && j === k ? k - 1 : j;
-    out.push({ node: steps[j].node, how: sentence(steps[i - 1].node, steps[i].node, steps[i].edge!) });
+  const links: Sentence[] = [];
+  for (let i = 1; i <= k; i++) {
+    const e = steps[i].edge!;
+    if (e.kind === 'by' && (i === 1 || i === k) && k > 2) continue;
+    links.push(sentence(steps[i - 1].node, steps[i].node, e));
   }
-  return out;
+  return { first: steps[0].node.album!, links, last: steps[k].node.album! };
 }
 
 /**

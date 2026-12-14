@@ -1,16 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Search, Shuffle, X } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Search, X } from 'lucide-react';
 import { t, tn } from './i18n';
 import { useDialogLayer } from './components';
 import { Cover } from './MusicPage';
 import { norm } from './format';
 import type { Album, Artist, ConcertEvent } from './types';
 import { useCredits } from './useCredits';
-import { buildGraph, findThread, surprisePair, tell, type Told } from './thread';
+import { buildGraph, findThread, surprisePair, tell, type Sentence, type Told } from './thread';
 
-/**
- * The thread: two of your CDs pinned to a corkboard, and the people between them on a red string.
- */
+/** The thread: the people who connect two of your CDs, told as plain sentences between them. */
 export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
   albums: Album[]; events: ConcertEvent[]; artists: Artist[]; onOpenAlbum: (a: Album) => void; onClose: () => void;
 }) {
@@ -42,17 +40,17 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
 
   return <div className="thread" role="dialog" aria-modal="true" aria-label={t('The thread')}>
     <div className="thread-top">
-      <div><small>{t('THE THREAD')}</small><b>{t('Who connects two of your CDs')}</b></div>
+      <h1>{t('The thread')}</h1>
       <button type="button" className="icon-button" aria-label={t('Close')} onClick={onClose}><X size={18}/></button>
     </div>
     <div className="thread-pick">
       {[0, 1].map(i => {
         const al = pair[i as 0 | 1];
         return <button key={i} type="button" className="thread-slot" onClick={() => setPicking(i as 0 | 1)} aria-label={al ? t('Change {name}', { name: al.title }) : t('Pick a CD')}>
-          {al ? <><Cover album={al} size={40}/><span><b>{al.title}</b><small>{al.artist}</small></span></> : <span><b>{t('Pick a CD')}</b></span>}
+          {al ? <><Cover album={al} size={40}/><span><b>{al.title}</b><small>{al.artist}</small></span></> : <span className="none">{t('Pick a CD')}</span>}
         </button>;
       })}
-      <button type="button" className="ghost-button" onClick={surprise} disabled={threadable.length < 2}><Shuffle size={14}/> {t('Surprise me')}</button>
+      <button type="button" className="plain-link thread-random" onClick={surprise} disabled={threadable.length < 2}>{t('Pick two for me')}</button>
     </div>
 
     <div className="thread-board">
@@ -60,10 +58,10 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
         ? <Board key={`${a!.id}|${b!.id}|${round}`} told={told} onOpenAlbum={onOpenAlbum}/>
         : <div className="thread-empty">
           {threadable.length < 2
-            ? <p>{t('The thread runs through the credits of your CDs, and LIVEWIRE has not read enough of them yet.')}</p>
+            ? <p>{t('This needs the credits of your CDs, and not enough have been read yet.')}</p>
             : a && b && a.id !== b.id
-              ? <p>{t('Nothing joins these two yet. The more credits LIVEWIRE reads, the more threads turn up.')}</p>
-              : <p>{t('Pick two CDs, or let LIVEWIRE pick.')}</p>}
+              ? <p>{t('Nothing connects these two yet. Reading more credits can change that.')}</p>
+              : <p>{t('Pick two CDs.')}</p>}
         </div>}
     </div>
 
@@ -71,8 +69,8 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
       {c.progress && !c.progress.stopped
         ? <><span>{t('Reading credits… {done} of {total}', { done: c.progress.done, total: c.progress.total })}</span><button type="button" className="plain-link" onClick={c.stop}>{t('Stop')}</button></>
         : <>
-          <span>{tn(threadable.length, 'Threads run through {n} CD so far.', 'Threads run through {n} CDs so far.')}</span>
-          {c.loaded && left > 0 && <button type="button" className="plain-link" onClick={c.readAll}>{t('Read more ({n} left)', { n: left })}</button>}
+          <span>{tn(threadable.length, 'Based on the credits of {n} CD.', 'Based on the credits of {n} CDs.')}</span>
+          {c.loaded && left > 0 && <button type="button" className="plain-link" onClick={c.readAll}>{t('Read more credits ({n} left)', { n: left })}</button>}
           {c.progress?.stopped && <span className="art-warn">{t('Stopped: {why}', { why: c.progress.stopped })}</span>}
         </>}
     </div>
@@ -81,54 +79,27 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
   </div>;
 }
 
-/** The pinned cards and the red string between their pins. */
-function Board({ told, onOpenAlbum }: { told: Told[]; onOpenAlbum: (a: Album) => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [path, setPath] = useState('');
-  const [size, setSize] = useState({ w: 0, h: 0 });
+/** A sentence with its names set in bold. */
+function Said({ s }: { s: Sentence }) {
+  const parts = s.template.split(/(\{\w+\})/);
+  return <>{parts.map((p, i) => {
+    const m = /^\{(\w+)\}$/.exec(p);
+    if (!m) return <Fragment key={i}>{p}</Fragment>;
+    return m[1] === 'roles' ? <Fragment key={i}>{s.vars.roles}</Fragment> : <b key={i}>{s.vars[m[1]]}</b>;
+  })}</>;
+}
 
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const draw = () => {
-      const r = el.getBoundingClientRect();
-      const pins = [...el.querySelectorAll<HTMLElement>('.pin')].map(p => { const q = p.getBoundingClientRect(); return { x: q.left + q.width / 2 - r.left, y: q.top + q.height / 2 - r.top }; });
-      let d = '';
-      pins.forEach((p, i) => {
-        if (!i) { d = `M${p.x},${p.y}`; return; }
-        const o = pins[i - 1];
-        // String hangs a little between pins.
-        d += ` Q${(o.x + p.x) / 2},${(o.y + p.y) / 2 + 22} ${p.x},${p.y}`;
-      });
-      setPath(d);
-      setSize({ w: r.width, h: r.height });
-    };
-    draw();
-    const ro = new ResizeObserver(draw);
-    ro.observe(el);
-    void document.fonts?.ready.then(draw);
-    el.querySelectorAll('img').forEach(img => img.addEventListener('load', draw, { once: true }));
-    return () => ro.disconnect();
-  }, [told]);
-
-  return <div className="thread-cards" ref={box}>
-    <svg className="thread-string" width={size.w} height={size.h} aria-hidden="true">
-      {path && <path d={path} pathLength={1}/>}
-    </svg>
-    {told.map((x, i) => {
-      const side = i % 2 ? 'r' : 'l';
-      const tilt = ((i * 37) % 7) - 3;
-      return <div key={x.node.id} className={`thread-card ${x.node.album ? 'cd' : 'tag'} ${side}`} style={{ '--tilt': `${tilt}deg`, '--i': i } as CSSProperties}>
-        <i className="pin" aria-hidden="true"/>
-        {x.how && <small className="how">{x.how}</small>}
-        {x.node.album
-          ? <button type="button" className="cd-face" onClick={() => onOpenAlbum(x.node.album!)} aria-label={t('Open {name}', { name: `${x.node.album.artist} — ${x.node.album.title}` })}>
-            <Cover album={x.node.album} size={72}/><span><b>{x.node.album.title}</b><small>{x.node.album.artist}{x.node.album.year ? ` · ${x.node.album.year}` : ''}</small></span>
-          </button>
-          : <b className="who">{x.node.name}</b>}
-      </div>;
-    })}
-    <p className="thread-count">{tn(told.length - 2, '{n} step between them', '{n} steps between them')}</p>
+function Board({ told, onOpenAlbum }: { told: Told; onOpenAlbum: (a: Album) => void }) {
+  const end = (al: Album, i: number) => <button type="button" className="thread-cd" style={{ '--i': i } as CSSProperties} onClick={() => onOpenAlbum(al)}
+    aria-label={t('Open {name}', { name: `${al.artist} — ${al.title}` })}>
+    <Cover album={al} size={64}/><span><b>{al.title}</b><small>{[al.artist, al.year].filter(Boolean).join(', ')}</small></span>
+  </button>;
+  return <div className="thread-cards">
+    {end(told.first, 0)}
+    <ol className="thread-links">
+      {told.links.map((l, i) => <li key={i} style={{ '--i': i + 1 } as CSSProperties}><Said s={l}/></li>)}
+    </ol>
+    {end(told.last, told.links.length + 1)}
   </div>;
 }
 

@@ -123,6 +123,8 @@ describe('credits', () => {
 
 import { buildGraph, findThread, surprisePair, tell } from '../src/thread';
 
+const fill = (x: { template: string; vars: Record<string, string> }) => x.template.replace(/\{(\w+)\}/g, (_, k: string) => x.vars[k]);
+
 describe('the thread', () => {
   const albums = [album(1, 'Alice in Chains'), album(2, 'Pearl Jam'), album(3, 'Mad Season'), album(4, 'Melvins'), album(5, 'Neurosis')];
   const sheets = {
@@ -141,17 +143,18 @@ describe('the thread', () => {
   it('finds the chain through members and their other bands, and tells it plainly', () => {
     const steps = findThread(g, albums[0], albums[1])!;
     expect(steps.map(s => s.node.name)).toEqual(['T1', 'Alice in Chains', 'Layne Staley', 'Mad Season', 'Mike McCready', 'Pearl Jam', 'T2']);
-    expect(tell(steps).map(x => [x.node.name, x.how])).toEqual([
-      ['T1', null],
-      ['Layne Staley', 'Layne Staley played in Alice in Chains'],
-      ['Mad Season', 'Layne Staley played in Mad Season'],
-      ['Mike McCready', 'Mike McCready played in Mad Season'],
-      ['T2', 'Mike McCready played in Pearl Jam'],
+    const told = tell(steps);
+    expect([told.first.title, told.last.title]).toEqual(['T1', 'T2']);
+    expect(told.links.map(fill)).toEqual([
+      'Layne Staley played in Alice in Chains.',
+      'Layne Staley played in Mad Season.',
+      'Mike McCready played in Mad Season.',
+      'Mike McCready played in Pearl Jam.',
     ]);
   });
   it('joins two CDs through a shared producer', () => {
     const told = tell(findThread(g, albums[3], albums[4])!);
-    expect(told.map(x => x.how)).toEqual([null, 'Billy Anderson: producer on T4', 'Billy Anderson: producer on T5']);
+    expect(told.links.map(fill)).toEqual(['Billy Anderson worked on T4 (producer).', 'Billy Anderson worked on T5 (producer).']);
   });
   it('says so when nothing joins them, and picks far-apart pairs to surprise', () => {
     expect(findThread(g, albums[0], albums[3])).toBeNull();
