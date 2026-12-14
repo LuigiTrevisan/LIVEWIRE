@@ -1222,3 +1222,32 @@ span.thread-art { cursor: default; }
   .mobile-archive-menu .palette-menu, .mobile-archive-menu .lang-menu { top: auto; bottom: calc(100% + 6px); }
   .mobile-archive-menu .palette-menu { right: auto; left: 0; }
 }
+
+/* Band form: what MusicBrainz knows about the picked band */
+.band-found { display: flex; align-items: center; gap: 12px; margin: -4px 0 14px; padding: 10px; border: 1px solid var(--rule); border-radius: var(--r-btn); background: var(--well); }
+.band-found img, .band-found-blank { flex: none; width: 56px; height: 56px; border-radius: 6px; object-fit: cover; background: var(--panel); }
+.band-found span { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.band-found b { font-weight: 600; font-size: 14px; }
+.band-found small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+
+/* Band page: photo, years, genres and members from MusicBrainz */
+.band-facts { margin: 12px 0 4px; }
+.band-facts.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.band-photo { margin: 0 0 12px; }
+.band-photo img { display: block; width: 100%; max-height: 260px; object-fit: cover; border-radius: var(--r-btn); background: var(--well); }
+.band-photo figcaption { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+.band-photo figcaption a { color: inherit; }
+.band-life { margin: 0; font-size: 15px; color: var(--bone); }
+.band-genres { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+.band-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.band-members li { display: flex; flex-direction: column; gap: 1px; }
+.band-members b { font-weight: 600; font-size: 14.5px; }
+.band-members small { color: var(--muted); font-size: 12.5px; }
+.band-past { margin-top: 10px; }
+.band-past summary { cursor: pointer; color: var(--bone-dim); font-size: 14px; margin-bottom: 8px; }
+.band-source { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+.band-source a { color: inherit; }
+.band-choices { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.band-choices button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-btn); background: var(--well); color: inherit; text-align: left; cursor: pointer; }
+.band-choices small { color: var(--muted); font-size: 12px; }
+.fill-result { flex-wrap: wrap; }

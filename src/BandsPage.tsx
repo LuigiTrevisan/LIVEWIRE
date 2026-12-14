@@ -3,6 +3,7 @@ import { t, tn } from './i18n';
 import { Plus, Search } from 'lucide-react';
 import type { Artist, ArtistStatus, ConcertEvent } from './types';
 import { ActionMenu, FilterChips, useEdgeFade, useRowLongPress } from './components';
+import { FillBar, useBandFill } from './BandFill';
 import { fmtDate, norm, statusLabel, today } from './format';
 import { phaseOf } from './shows';
 import { featuringEvents } from './status';
@@ -14,7 +15,7 @@ const letterOf = (name: string) => {
   return /[A-Z]/.test(c) ? c : '#';
 };
 
-export function BandsPage({ artists, events, query, onQuery, filter, onFilter, onOpen, onAdd, onEdit, onDelete }: {
+export function BandsPage({ artists, events, query, onQuery, filter, onFilter, onOpen, onAdd, onEdit, onDelete, onFilled }: {
   artists: Artist[];
   events: ConcertEvent[];
   query: string; onQuery: (v: string) => void;
@@ -23,7 +24,10 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
   onAdd: () => void;
   onEdit: (a: Artist) => void;
   onDelete: (a: Artist) => void;
+  /** Called once a run of filling in band details ends, so the list can reload. */
+  onFilled: () => void;
 }) {
+  const fill = useBandFill(artists, onFilled);
   const longPress = useRowLongPress();
   const jumpRow = useEdgeFade<HTMLElement>();
   const now = today();
@@ -64,6 +68,7 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
       <div><p className="page-kicker">{tn(artists.length, '{n} band', '{n} bands')}</p><h1>{t('The bands')}</h1></div>
       <button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add band')}</button>
     </div>
+    <FillBar fill={fill} onOpen={onOpen}/>
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band…')} aria-label={t('Search bands')} type="search"/></label>
     <FilterChips label={t('Filter bands')} value={filter} onChange={onFilter} options={[
       { value: 'all', label: t('All'), count: artists.length },

@@ -8,6 +8,7 @@ import { api } from './api';
 import type { EventInput } from './api';
 import type { ArchiveExport, Artist, Bootstrap, ConcertEvent, ShowPalette } from './types';
 import { ArtistFormModal, type ArtistFormValues } from './ArtistForm';
+import { genreLine } from './bandProfile';
 import { ConcertFormModal, type ConcertFormValues } from './ConcertForm';
 import { ArtistDetailModal, ConcertDetailModal } from './DetailModals';
 import { SetlistModal } from './SetlistModal';
@@ -150,7 +151,7 @@ function App() {
   const submitArtistForm = async (values: ArtistFormValues) => {
     const editing = artistForm.artist;
     const ok = await run(
-      () => editing ? api.updateArtist(editing.id, values) : api.addArtist({ name: values.name, genre: values.genre, status: values.status }),
+      () => editing ? api.updateArtist(editing.id, values) : api.addArtist(values),
       editing ? t('Band updated.') : t('Band added.'),
     );
     if (ok) setArtistForm({ open: false, artist: null });
@@ -497,7 +498,7 @@ function App() {
         {tab === 'artists' && <BandsPage
           artists={data.artists} events={data.events}
           query={bandQuery} onQuery={setBandQuery} filter={bandFilter} onFilter={setBandFilter}
-          onOpen={setSelectedArtist} onAdd={() => setArtistForm({ open: true, artist: null })}
+          onOpen={setSelectedArtist} onAdd={() => setArtistForm({ open: true, artist: null })} onFilled={() => void reload()}
           onEdit={a => setArtistForm({ open: true, artist: a })} onDelete={deleteArtist}
         />}
         {tab === 'events' && <ShowsPage
@@ -530,6 +531,11 @@ function App() {
 
     {selectedArtist && <ArtistDetailModal
       artist={selectedArtist}
+      onSaveProfile={async (mbid, profile) => {
+        const genre = !selectedArtist.genre || selectedArtist.genre === 'Unclassified' ? genreLine(profile) : null;
+        const ok = await run(() => api.updateArtist(selectedArtist.id, { mbid, profile, ...(genre ? { genre } : {}) }), t('Band details saved.'));
+        if (!ok) throw new Error(t('Could not save.'));
+      }}
       events={featuringEvents(selectedArtist, data.events)}
       albums={albumsOfBand(albums, selectedArtist)}
       onAddAlbum={() => { const name = selectedArtist.name; setSelectedArtist(null); setAlbumForm({ open: true, album: null, artist: name, status: 'owned' }); }}

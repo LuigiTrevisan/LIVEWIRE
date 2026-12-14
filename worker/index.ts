@@ -10,6 +10,7 @@ import type { NightPlan, ShowType } from '../src/nights';
 import type { Album, AlbumStatus, Artist, ArtistStatus, ConcertEvent, TicketStatus } from '../src/types';
 import { parsePalette } from '../src/posterPalette';
 import { cleanLoudness } from '../src/loudness';
+import { cleanProfile } from '../src/bandProfile';
 import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
@@ -123,10 +124,11 @@ const parseLineup=(v:unknown):string[]|null=>{
   if(typeof v!=='string') return null;
   try{ const arr=JSON.parse(v); return Array.isArray(arr)?arr.map(String):null; }catch{ return null; }
 };
-const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null,setlist:parseSetlistColumn(e.setlist),...('palette' in e?{palette:parsePalette(e.palette)}:{}),...('loudness' in e?{loudness:cleanLoudness(e.loudness)}:{})});
+const withParsedLineup=<T extends Record<string,unknown>>(e:T):T=>({...e,lineup:parseLineup(e.lineup)??null,setlist:parseSetlistColumn(e.setlist),...('palette' in e?{palette:parsePalette(e.palette)}:{}),...('loudness' in e?{loudness:cleanLoudness(e.loudness)}:{}),...('profile' in e?{profile:cleanProfile(e.profile)}:{})});
 
 async function getArtist(db:D1Database,artistId:string){
-  return db.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists WHERE id=?').bind(artistId).first<{id:string;name:string;genre:string;status:ArtistStatus;priority:number;notes:string|null;status_source:'manual'|'derived'}>();
+  const r=await db.prepare('SELECT id,name,genre,status,priority,notes,status_source,mbid,profile FROM artists WHERE id=?').bind(artistId).first<{id:string;name:string;genre:string;status:ArtistStatus;priority:number;notes:string|null;status_source:'manual'|'derived';mbid:string|null;profile:unknown}>();
+  return r?{...r,profile:cleanProfile(r.profile)}:r;
 }
 
 /**
@@ -368,7 +370,7 @@ export default {
    /* ---------- bootstrap ---------- */
    if(url.pathname==='/api/bootstrap'&&request.method==='GET'){
     const [artists,events,memories,attachments,albums]=await Promise.all([
-     env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
+     env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source,mbid,profile FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT e.*,a.name AS artist_name FROM events e JOIN artists a ON a.id=e.artist_id ORDER BY CASE WHEN e.event_date IS NULL THEN 1 ELSE 0 END,e.event_date').all(),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at DESC').all(),
      env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,kind,width,height,created_at FROM attachments ORDER BY created_at DESC').all(),
@@ -382,8 +384,9 @@ export default {
     const b=await readJson(request) as Record<string,unknown>; const name=String(b.name??'').trim(); if(!name) return json({error:'Artist name is required.'},400);
     const dup=await env.DB.prepare('SELECT id FROM artists WHERE name=? COLLATE NOCASE').bind(name).first();
     if(dup) return json({error:`An artist named “${name}” already exists.`},409);
-    const artist={id:id(),name,genre:String(b.genre??'Unclassified').trim()||'Unclassified',status:isArtistStatus(b.status)?b.status:'want',priority:clampPriority(b.priority),notes:strOrNull(b.notes)};
-    await env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes,status_source) VALUES(?,?,?,?,?,?,?)').bind(artist.id,artist.name,artist.genre,artist.status,artist.priority,artist.notes,artist.status==='want'?'derived':'manual').run();
+    const profile=b.profile==null?null:cleanProfile(b.profile);
+    const artist={id:id(),name,genre:String(b.genre??'Unclassified').trim()||'Unclassified',status:isArtistStatus(b.status)?b.status:'want',priority:clampPriority(b.priority),notes:strOrNull(b.notes),mbid:isMbid(b.mbid)?b.mbid as string:null,profile};
+    await env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes,status_source,mbid,profile) VALUES(?,?,?,?,?,?,?,?,?)').bind(artist.id,artist.name,artist.genre,artist.status,artist.priority,artist.notes,artist.status==='want'?'derived':'manual',artist.mbid,profile?JSON.stringify(profile):null).run();
     return json(artist,201);
    }
    const artistMatch=url.pathname.match(/^\/api\/artists\/([^/]+)$/);
@@ -402,6 +405,14 @@ export default {
     if('status' in b){if(!isArtistStatus(b.status))return json({error:'Invalid status.'},400);fields.push('status=?');values.push(b.status);fields.push('status_source=?');values.push('manual');}
     if('priority' in b){fields.push('priority=?');values.push(clampPriority(b.priority));}
     if('notes' in b){fields.push('notes=?');values.push(strOrNull(b.notes));}
+    if('mbid' in b){if(b.mbid!==null&&!isMbid(b.mbid))return json({error:'Invalid MusicBrainz id.'},400);fields.push('mbid=?');values.push(b.mbid??null);}
+    if('profile' in b){
+      const p=b.profile==null?null:cleanProfile(b.profile);
+      if(b.profile!=null&&!p) return json({error:'Band details are not valid.'},400);
+      const text=p?JSON.stringify(p):null;
+      if(text&&text.length>40_000) return json({error:'Band details are too large.'},413);
+      fields.push('profile=?');values.push(text);
+    }
     if(!fields.length)return json({error:'No editable fields supplied.'},400);
     fields.push('updated_at=CURRENT_TIMESTAMP'); values.push(existing.id); await env.DB.prepare(`UPDATE artists SET ${fields.join(',')} WHERE id=?`).bind(...values).run();
     const renamed=await getArtist(env.DB,existing.id);
@@ -820,7 +831,7 @@ export default {
    /* ---------- export ---------- */
    if(url.pathname==='/api/export'&&request.method==='GET'){
     const [artists,events,memories,attachments,albums]=await Promise.all([
-     env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source FROM artists ORDER BY name COLLATE NOCASE').all(),
+     env.DB.prepare('SELECT id,name,genre,status,priority,notes,status_source,mbid,profile FROM artists ORDER BY name COLLATE NOCASE').all(),
      env.DB.prepare('SELECT * FROM events ORDER BY event_date').all().then(r=>r.results.map(withParsedLineup)),
      env.DB.prepare('SELECT id,event_id,note,created_at FROM memories ORDER BY created_at').all(),
      env.DB.prepare('SELECT id,event_id,key,filename,content_type,size,kind,width,height,created_at FROM attachments ORDER BY created_at').all(),
@@ -868,8 +879,9 @@ export default {
         continue;
       }
       const status=isArtistStatus(a.status)?a.status:'want';
-      st.push(env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes,status_source) VALUES(?,?,?,?,?,?,?)')
-        .bind(sourceId,name,String(a.genre??'Unclassified').trim()||'Unclassified',status,clampPriority(a.priority),strOrNull(a.notes),a.status_source==='manual'?'manual':a.status_source==='derived'?'derived':(status==='want'?'derived':'manual')));
+      const importedProfile=cleanProfile(a.profile);
+      st.push(env.DB.prepare('INSERT INTO artists(id,name,genre,status,priority,notes,status_source,mbid,profile) VALUES(?,?,?,?,?,?,?,?,?)')
+        .bind(sourceId,name,String(a.genre??'Unclassified').trim()||'Unclassified',status,clampPriority(a.priority),strOrNull(a.notes),a.status_source==='manual'?'manual':a.status_source==='derived'?'derived':(status==='want'?'derived':'manual'),isMbid(a.mbid)?a.mbid as string:null,importedProfile?JSON.stringify(importedProfile):null));
       artistIds.add(sourceId); artistByName.set(normName(name),sourceId);
       artistMap.set(sourceId,sourceId);
       importedArtists++;

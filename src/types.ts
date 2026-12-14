@@ -1,4 +1,5 @@
 import type { LoudnessSummary } from './loudness';
+import type { BandProfile } from './bandProfile';
 import type { SetlistSet } from './setlist';
 
 export type ArtistStatus = 'want' | 'ticketed' | 'attended';
@@ -13,6 +14,9 @@ export interface Artist {
   notes?: string | null;
   /** 'manual' = set by hand (never silently downgraded); 'derived' = followed from shows. */
   status_source?: 'manual' | 'derived';
+  /** The band on MusicBrainz, and its details from there. */
+  mbid?: string | null;
+  profile?: BandProfile | null;
 }
 
 export type Role = 'headliner' | 'cohead' | 'opener' | 'act';

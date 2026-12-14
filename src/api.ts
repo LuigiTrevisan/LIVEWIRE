@@ -171,13 +171,13 @@ export const api={
  },
 
  /* ---------- artists ---------- */
- async addArtist(input:Pick<Artist,'name'|'genre'|'status'>):Promise<Artist>{
+ async addArtist(input:Pick<Artist,'name'|'genre'|'status'>&Partial<Pick<Artist,'priority'|'notes'|'mbid'|'profile'>>):Promise<Artist>{
   if(local()){
     const d=readLocal();
     const name=input.name.trim();
     if(!name) throw new Error(t('Artist name is required.'));
     if(d.artists.some(a=>a.name.toLowerCase()===name.toLowerCase())) throw new Error(t('An artist named “{name}” already exists.', { name }));
-    const a:Artist={...input,name,id:crypto.randomUUID(),priority:clampPriority(3),notes:null,status_source:input.status==='want'?'derived':'manual'};
+    const a:Artist={...input,name,id:crypto.randomUUID(),priority:clampPriority(input.priority??3),notes:input.notes??null,status_source:input.status==='want'?'derived':'manual'};
     d.artists.push(a);writeLocal(d);return a;
   }
   return request('/api/artists',{method:'POST',body:JSON.stringify(input)});

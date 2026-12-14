@@ -6,6 +6,8 @@ import type { Album, Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Rol
 import type { LoudnessSummary } from './loudness';
 import { LoudnessCell, LoudnessMeter } from './LoudnessMeter';
 import { NightSky } from './NightSky';
+import { BandFacts } from './BandFacts';
+import type { BandProfile } from './bandProfile';
 import { ROLE_LABEL } from './nights';
 import { ConfirmDialog, Modal } from './components';
 import { FileViewer } from './FileViewer';
@@ -18,10 +20,11 @@ import { fmtDate, statusLabel, ticketLabel, today as localToday } from './format
 
 /* ---------- Artist detail ---------- */
 
-export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onAddDiscography, onOpenMusic, nightMates, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
+export function ArtistDetailModal({ artist, events, albums, onSaveProfile, onAddAlbum, onAddDiscography, onOpenMusic, nightMates, onClose, onStatus, onAddEvent, onEdit, onDelete, onOpenEvent }:{
   artist:Artist;
   events:ConcertEvent[];
   albums:Album[];
+  onSaveProfile:(mbid:string,profile:BandProfile)=>Promise<void>;
   onAddAlbum:()=>void;
   onAddDiscography:()=>void;
   onOpenMusic:()=>void;
@@ -41,6 +44,7 @@ export function ArtistDetailModal({ artist, events, albums, onAddAlbum, onAddDis
   return <Modal title={artist.name} kicker={t('BAND FILE / PRIVATE COLLECTION')} onClose={onClose}>
     <h2 className="modal-title">{artist.name}</h2>
     <div className="modal-sub">{t(artist.genre)} {t('· PRIORITY {n}/5', { n: artist.priority })}</div>
+    <BandFacts artist={artist} onSave={onSaveProfile}/>
     <div className="detail-actions">
       <button className="ghost-button" onClick={onEdit}><Pencil size={14}/> {t('Edit')}</button>
       <button className="ghost-button danger" onClick={onDelete}><Trash2 size={14}/> {t('Delete')}</button>
