@@ -162,3 +162,17 @@ describe('the thread', () => {
     expect(pair[0].artist).not.toBe(pair[1].artist);
   });
 });
+
+import { firstAlbum } from '../src/bandCover';
+describe('a cover for a band you have no album by', () => {
+  it('takes the first studio album, not a live record or a compilation', () => {
+    const json = { 'release-groups': [
+      { id: id(1), title: 'Live at the BBC', 'primary-type': 'Album', 'secondary-types': ['Live'], 'first-release-date': '1990' },
+      { id: id(2), title: 'Above', 'primary-type': 'Album', 'secondary-types': [], 'first-release-date': '1995-03-14' },
+      { id: id(3), title: 'River of Deceit', 'primary-type': 'Single', 'first-release-date': '1995' },
+      { id: id(4), title: 'Later', 'primary-type': 'Album', 'first-release-date': '2001' },
+    ] };
+    expect(firstAlbum(json)).toEqual({ rg: id(2), title: 'Above', year: '1995' });
+    expect(firstAlbum({ 'release-groups': [] })).toBeNull();
+  });
+});

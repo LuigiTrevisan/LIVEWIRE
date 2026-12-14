@@ -6,6 +6,7 @@ import { Cover } from './MusicPage';
 import { norm } from './format';
 import type { Album, Artist, ConcertEvent } from './types';
 import { useCredits } from './useCredits';
+import { useBandCovers } from './bandCover';
 import { buildGraph, findThread, surprisePair, tell, type Sentence, type Told } from './thread';
 
 /** The thread: the people who connect two of your CDs, told as plain sentences between them. */
@@ -55,7 +56,7 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
 
     <div className="thread-board">
       {told
-        ? <Board key={`${a!.id}|${b!.id}|${round}`} told={told} onOpenAlbum={onOpenAlbum}/>
+        ? <Board key={`${a!.id}|${b!.id}|${round}`} told={told} library={albums} onOpenAlbum={onOpenAlbum}/>
         : <div className="thread-empty">
           {threadable.length < 2
             ? <p>{t('This needs the credits of your CDs, and not enough have been read yet.')}</p>
@@ -89,7 +90,20 @@ function Said({ s }: { s: Sentence }) {
   })}</>;
 }
 
-function Board({ told, onOpenAlbum }: { told: Told; onOpenAlbum: (a: Album) => void }) {
+/**
+ * The album to show next to a band's sentence: one of yours by that band (owned first, then best rated), not one of
+ * the two CDs being threaded if there is another.
+ */
+function libraryAlbum(library: Album[], band: string, skip: Set<string>): Album | null {
+  const mine = library.filter(a => norm(a.artist) === norm(band));
+  const rank = (a: Album) => (a.status === 'owned' ? 0 : 1) * 100 - (a.rating ?? 0);
+  return [...mine].sort((x, y) => Number(skip.has(x.id)) - Number(skip.has(y.id)) || rank(x) - rank(y))[0] ?? null;
+}
+
+function Board({ told, library, onOpenAlbum }: { told: Told; library: Album[]; onOpenAlbum: (a: Album) => void }) {
+  const skip = new Set([told.first.id, told.last.id]);
+  const picks = told.links.map(l => l.about.album ?? (l.about.band ? libraryAlbum(library, l.about.band.name, skip) : null));
+  const fetched = useBandCovers(told.links.flatMap((l, i) => (!picks[i] && l.about.band ? [l.about.band.mbid] : [])));
   const end = (al: Album, i: number) => <button type="button" className="thread-cd" style={{ '--i': i } as CSSProperties} onClick={() => onOpenAlbum(al)}
     aria-label={t('Open {name}', { name: `${al.artist} — ${al.title}` })}>
     <Cover album={al} size={64}/><span><b>{al.title}</b><small>{[al.artist, al.year].filter(Boolean).join(', ')}</small></span>
@@ -97,7 +111,19 @@ function Board({ told, onOpenAlbum }: { told: Told; onOpenAlbum: (a: Album) => v
   return <div className="thread-cards">
     {end(told.first, 0)}
     <ol className="thread-links">
-      {told.links.map((l, i) => <li key={i} style={{ '--i': i + 1 } as CSSProperties}><Said s={l}/></li>)}
+      {told.links.map((l, i) => {
+        const mine = picks[i];
+        const theirs = !mine && l.about.band ? fetched[l.about.band.mbid] : null;
+        const caption = mine ? [mine.title, mine.year].filter(Boolean).join(', ') : theirs ? [theirs.title, theirs.year].filter(Boolean).join(', ') : '';
+        const art = mine
+          ? <button type="button" className="thread-art" onClick={() => onOpenAlbum(mine)} aria-label={t('Open {name}', { name: `${mine.artist} — ${mine.title}` })}><Cover album={mine} size={48}/></button>
+          : theirs ? <span className="thread-art"><Cover album={{ mbid: theirs.rg, title: theirs.title }} size={48}/></span>
+          : <span className="thread-art empty" aria-hidden="true"/>;
+        return <li key={i} style={{ '--i': i + 1 } as CSSProperties}>
+          {art}
+          <span className="thread-said"><Said s={l}/>{caption && <small>{caption}</small>}</span>
+        </li>;
+      })}
     </ol>
     {end(told.last, told.links.length + 1)}
   </div>;

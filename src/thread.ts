@@ -76,20 +76,25 @@ export function findThread(g: Graph, a: Album, b: Album): Step[] | null {
  * One link as a sentence. The template keeps its {placeholders} (translated, not filled in) so the page can set the
  * names in bold; `vars` holds the names.
  */
-export interface Sentence { template: string; vars: Record<string, string> }
+export interface Sentence {
+  template: string;
+  vars: Record<string, string>;
+  /** What the sentence is about, for its cover: a CD of yours, or a band (by MusicBrainz id). */
+  about: { album?: Album; band?: { mbid: string; name: string } };
+}
 function sentence(a: Node, b: Node, e: Edge): Sentence {
   if (e.kind === 'credit') {
     const [album, person] = a.album ? [a, b] : [b, a];
     return e.roles.length
-      ? { template: t('{person} worked on {album} ({roles}).'), vars: { person: person.name, album: album.name, roles: e.roles.join(', ') } }
-      : { template: t('{person} worked on {album}.'), vars: { person: person.name, album: album.name } };
+      ? { template: t('{person} worked on {album} ({roles}).'), vars: { person: person.name, album: album.name, roles: e.roles.join(', ') }, about: { album: album.album } }
+      : { template: t('{person} worked on {album}.'), vars: { person: person.name, album: album.name }, about: { album: album.album } };
   }
   if (e.kind === 'by') {
     const [album, band] = a.album ? [a, b] : [b, a];
-    return { template: t('{album} is by {band}.'), vars: { album: album.name, band: band.name } };
+    return { template: t('{album} is by {band}.'), vars: { album: album.name, band: band.name }, about: { album: album.album } };
   }
   const [band, person] = e.band === a.id ? [a, b] : [b, a];
-  return { template: t('{person} played in {band}.'), vars: { person: person.name, band: band.name } };
+  return { template: t('{person} played in {band}.'), vars: { person: person.name, band: band.name }, about: { band: { mbid: band.id.slice(3), name: band.name } } };
 }
 
 /**
