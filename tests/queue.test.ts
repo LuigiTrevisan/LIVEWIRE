@@ -176,3 +176,11 @@ describe('a cover for a band you have no album by', () => {
     expect(firstAlbum({ 'release-groups': [] })).toBeNull();
   });
 });
+
+import { bandSheets } from '../src/useCredits';
+describe('kept band facts', () => {
+  it('keeps band sheets and skips name lookups and missing covers', () => {
+    const sheet = { mbid: id(1), name: 'Sleep', members: [], memberOf: [] };
+    expect(bandSheets({ [id(1)]: sheet, 'name:sleep': { mbid: id(1) }, [`cover:${id(2)}`]: null, [`cover:${id(3)}`]: { rg: id(4), title: 'x' } })).toEqual({ [id(1)]: sheet });
+  });
+});

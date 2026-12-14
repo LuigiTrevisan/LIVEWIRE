@@ -29,6 +29,18 @@ export function seenBandNames(events: ConcertEvent[], artists: Artist[]): { name
   return [...by.values()];
 }
 
+/**
+ * The band and person sheets among the kept "ar:" facts. The same store also keeps name lookups ({ mbid }) and band
+ * covers, which may be null when a band has none, so anything without a member list is left out.
+ */
+export function bandSheets(ar: Record<string, unknown>): Record<string, ArtistSheet> {
+  const out: Record<string, ArtistSheet> = {};
+  for (const [k, v] of Object.entries(ar)) {
+    if (v && typeof v === 'object' && Array.isArray((v as ArtistSheet).members) && Array.isArray((v as ArtistSheet).memberOf)) out[k] = v as ArtistSheet;
+  }
+  return out;
+}
+
 export interface CreditsState {
   loaded: boolean;
   sheets: Record<string, CreditSheet>;
@@ -47,7 +59,7 @@ export interface CreditsState {
  */
 export function useCredits(albums: Album[], events: ConcertEvent[], artists: Artist[]): CreditsState {
   const [cr, setCr] = useState<Record<string, CreditFact>>({});
-  const [ar, setAr] = useState<Record<string, ArtistSheet | NameFact>>({});
+  const [ar, setAr] = useState<Record<string, ArtistSheet | NameFact | null>>({});
   const [loaded, setLoaded] = useState(false);
   const [progress, setProgress] = useState<CreditsState['progress']>(null);
   const cancel = useRef(false);
@@ -55,7 +67,7 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
 
   useEffect(() => {
     let live = true;
-    void Promise.all([api.facts<CreditFact>('cr'), api.facts<ArtistSheet | NameFact>('ar')])
+    void Promise.all([api.facts<CreditFact>('cr'), api.facts<ArtistSheet | NameFact | null>('ar')])
       .then(([c, a]) => {
         if (!live) return;
         setCr(Object.fromEntries(Object.entries(c).map(([k, v]) => [k.slice(3), v.data])));
@@ -72,7 +84,7 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
     for (const a of owned) { const f = cr[a.id]; if (f?.sheet && f.mbid === a.mbid) out[a.id] = f.sheet; }
     return out;
   }, [owned, cr]);
-  const bands = useMemo(() => Object.fromEntries(Object.entries(ar).filter((e): e is [string, ArtistSheet] => 'members' in e[1])), [ar]);
+  const bands = useMemo(() => bandSheets(ar), [ar]);
   const seenNames = useMemo(() => seenBandNames(events, artists), [events, artists]);
   const seen = useMemo(() => seenNames.flatMap(b => {
     const id = (ar[`name:${normName(b.name)}`] as NameFact | undefined)?.mbid;
