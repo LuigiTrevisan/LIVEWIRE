@@ -1,5 +1,6 @@
 import type { LoudnessSummary } from './loudness';
 import type { BandProfile } from './bandProfile';
+import type { CoachNote } from './coach';
 import type { SetlistSet } from './setlist';
 
 export type ArtistStatus = 'want' | 'ticketed' | 'attended';
@@ -111,6 +112,8 @@ export interface Album {
   link?: string | null;
   notes?: string | null;
   created_at?: string;
+  /** The album coach's note, when it pitched this album. */
+  coach?: CoachNote | null;
 }
 
 export interface Bootstrap {

@@ -884,4 +884,6 @@ export const pt: Record<string, string> = {
   "These {n} have more than one match, so pick them on their pages:": "Estas {n} têm mais de uma opção, então escolha na página de cada uma:",
   "Get details for {n} band from MusicBrainz": "Buscar detalhes de {n} banda no MusicBrainz",
   "Get details for {n} bands from MusicBrainz": "Buscar detalhes de {n} bandas no MusicBrainz",
+  "WHY THE COACH PICKED IT": "POR QUE O COACH ESCOLHEU",
+  "You said: “{words}”": "Você disse: “{words}”",
 };

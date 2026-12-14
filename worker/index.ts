@@ -11,6 +11,7 @@ import type { Album, AlbumStatus, Artist, ArtistStatus, ConcertEvent, TicketStat
 import { parsePalette } from '../src/posterPalette';
 import { cleanLoudness } from '../src/loudness';
 import { cleanProfile } from '../src/bandProfile';
+import { cleanCoach, COACH_FILES } from '../src/coach';
 import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
@@ -44,11 +45,12 @@ async function runBatches(db:D1Database,st:D1PreparedStatement[],size=100){ for(
 let cachedJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 let cachedIssuer='';
 
-async function authenticate(request: Request, env: Env) {
+/** Who is asking: you (signed in through Access), the album coach (an Access service token), or nobody. */
+async function authenticate(request: Request, env: Env): Promise<'user'|'coach'|false> {
   const host = new URL(request.url).hostname;
 
   // Local development only: the deployed Worker sets APP_ENV=production, so this can never open it up.
-  if (env.APP_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1')) return true;
+  if (env.APP_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1')) return request.headers.get('x-dev-coach') ? 'coach' : 'user';
 
   const token = request.headers.get('Cf-Access-Jwt-Assertion');
 
@@ -75,10 +77,12 @@ async function authenticate(request: Request, env: Env) {
       );
     }
 
-    await jwtVerify(token, cachedJwks, {
+    const { payload } = await jwtVerify(token, cachedJwks, {
       issuer,
       audience: env.ACCESS_AUD
     });
+    // A service token's pass names the token (common_name) and no person.
+    if (!payload.email && typeof payload.common_name === 'string') return 'coach';
 
   } catch (err) {
     console.error('[AUTH] JWT verification failed:', 
@@ -86,7 +90,81 @@ async function authenticate(request: Request, env: Env) {
     );
     return false;
   }
-  return true;
+  return 'user';
+}
+
+/** The coach's routes: everything it reads at the start of a session and writes as it goes. */
+async function coachRoute(request:Request,env:Env,url:URL):Promise<Response|null>{
+  const db=env.DB;
+  if(url.pathname==='/api/coach/sync'&&request.method==='GET'){
+    const [files,albums,artists,events]=await Promise.all([
+      db.prepare('SELECT name,body,updated_at FROM coach_files').all<{name:string;body:string;updated_at:number}>(),
+      db.prepare('SELECT id,artist,title,year,status,rating,mbid,coach FROM albums ORDER BY artist COLLATE NOCASE,year').all<Record<string,unknown>>(),
+      db.prepare('SELECT name,genre,status FROM artists ORDER BY name COLLATE NOCASE').all<Record<string,unknown>>(),
+      db.prepare(`SELECT e.event_date AS date,e.ticket_status AS status,e.rating,e.role,COALESCE(a.name,'') AS band FROM events e LEFT JOIN artists a ON a.id=e.artist_id ORDER BY e.event_date`).all<Record<string,unknown>>(),
+    ]);
+    const all=(albums.results??[]).map(a=>({...a,coach:cleanCoach(a.coach)}));
+    return json({
+      files:Object.fromEntries((files.results??[]).map(f=>[f.name,{body:f.body,updated:f.updated_at}])),
+      pitches:all.filter(a=>a.coach),
+      library:{albums:all.map(({coach:_c,...a})=>a),bands:artists.results??[],shows:events.results??[]},
+    });
+  }
+  const fileMatch=url.pathname.match(/^\/api\/coach\/files\/([^/]+)$/);
+  if(fileMatch&&request.method==='PUT'){
+    const name=decodeURIComponent(fileMatch[1]);
+    if(!(COACH_FILES as readonly string[]).includes(name)) return json({error:'Unknown coach file.'},400);
+    const body=await request.text();
+    if(body.length>600_000) return json({error:'Too large.'},413);
+    const now=Date.now();
+    await db.prepare('INSERT INTO coach_files(name,body,updated_at) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at').bind(name,body,now).run();
+    return json({name,updated:now});
+  }
+  if(url.pathname==='/api/coach/pitches'&&request.method==='POST'){
+    const b=await readJson(request) as Record<string,unknown>;
+    const artist=String(b.artist??'').trim().slice(0,300), title=String(b.title??'').trim().slice(0,300);
+    const note=cleanCoach(b.coach);
+    if(!artist||!title) return json({error:'Artist and title are required.'},400);
+    if(!note) return json({error:'The coach note needs a date (YYYY-MM-DD).'},400);
+    const year=Number.isInteger(b.year)&&(b.year as number)>1800&&(b.year as number)<2200?b.year as number:null;
+    const mbid=isMbid(b.mbid)?b.mbid as string:null;
+    // An album you already have keeps its list and details; it only gains the note.
+    const rows=await db.prepare('SELECT id,artist,title,status,coach FROM albums').all<{id:string;artist:string;title:string;status:string;coach:string|null}>();
+    const same=(rows.results??[]).find(r=>normName(r.artist)===normName(artist)&&normName(r.title)===normName(title));
+    if(same){
+      const merged={...(cleanCoach(same.coach)??{}),...note};
+      await db.prepare('UPDATE albums SET coach=? WHERE id=?').bind(JSON.stringify(merged),same.id).run();
+      return json({id:same.id,status:same.status,created:false});
+    }
+    const newId=id();
+    await db.prepare('INSERT INTO albums(id,artist,title,year,status,mbid,coach,cover_v) VALUES(?,?,?,?,?,?,?,0)').bind(newId,artist,title,year,'listen',mbid,JSON.stringify(note)).run();
+    return json({id:newId,status:'listen',created:true},201);
+  }
+  const pitchMatch=url.pathname.match(/^\/api\/coach\/pitches\/([^/]+)$/);
+  if(pitchMatch&&request.method==='PATCH'){
+    const row=await db.prepare('SELECT id,status,coach FROM albums WHERE id=?').bind(pitchMatch[1]).first<{id:string;status:string;coach:string|null}>();
+    if(!row) return json({error:'Album not found.'},404);
+    const b=await readJson(request) as Record<string,unknown>;
+    const note=cleanCoach(row.coach);
+    if(!note) return json({error:'This album was not pitched by the coach.'},400);
+    const fields:string[]=[]; const values:unknown[]=[];
+    if('rating' in b){
+      const r=b.rating;
+      if(r!==null&&!(typeof r==='number'&&r>=0&&r<=10&&Math.round(r*2)===r*2)) return json({error:'Rating must be 0 to 10, in halves.'},400);
+      fields.push('rating=?'); values.push(r);
+      // A verdict on something still on the to-hear list means it has been heard.
+      if(r!==null&&row.status==='listen'){ fields.push('status=?'); values.push('heard'); }
+    }
+    const next={...note};
+    if(typeof b.verdict==='string') next.verdict=b.verdict;
+    if(typeof b.returned==='number') next.returned=b.returned;
+    const clean=cleanCoach(next);
+    fields.push('coach=?'); values.push(JSON.stringify(clean));
+    values.push(row.id);
+    await db.prepare(`UPDATE albums SET ${fields.join(',')} WHERE id=?`).bind(...values).run();
+    return json({id:row.id,coach:clean});
+  }
+  return null;
 }
 
 async function seedIfEmpty(db:D1Database){
@@ -246,9 +324,9 @@ async function listAlbums(db:D1Database,withCovers=false):Promise<Album[]>{
   try{
     // The archive leaves the cover pictures out (they are the heaviest part and rarely change): each one is
     // served from /api/albums/:id/cover and cached by the browser. Exports keep them, so a backup is complete.
-    const cols=withCovers?'*':`id,${ALBUM_COLUMNS.filter(c=>c!=='cover_data').join(',')},created_at,cover_v,(cover_data IS NOT NULL AND cover_data<>'') AS has_cover`;
-    const r=await db.prepare(`SELECT ${cols} FROM albums ORDER BY artist COLLATE NOCASE,year,title COLLATE NOCASE`).all<Album&{has_cover?:number}>();
-    return (r.results??[]).map(a=>withCovers?a:{...a,has_cover:!!a.has_cover});
+    const cols=withCovers?'*':`id,${ALBUM_COLUMNS.filter(c=>c!=='cover_data').join(',')},created_at,cover_v,(cover_data IS NOT NULL AND cover_data<>'') AS has_cover,coach`;
+    const r=await db.prepare(`SELECT ${cols} FROM albums ORDER BY artist COLLATE NOCASE,year,title COLLATE NOCASE`).all<Album&{has_cover?:number;coach?:unknown}>();
+    return (r.results??[]).map(a=>({...a,...(withCovers?{}:{has_cover:!!a.has_cover}),coach:cleanCoach(a.coach)}));
   }catch(err){
     // Only the missing table is expected; any other failure should be seen, not hidden behind an empty library.
     if(err instanceof Error&&/no such table/i.test(err.message)){console.warn('[albums] not available yet:',err.message);return [];}
@@ -362,7 +440,10 @@ export default {
   if(sharePath) return handleShare(request,env,sharePath[1],sharePath[2],sharePath[3],!!sharePath[4]);
   if(!url.pathname.startsWith('/api/')) return new Response('Not found',{status:404});
   if(request.method==='OPTIONS') return new Response(null,{status:204,headers:{'access-control-allow-origin':url.origin,'access-control-allow-methods':'GET,POST,PATCH,DELETE,OPTIONS','access-control-allow-headers':'content-type'}});
-  if(!await authenticate(request,env)) return json({error:'Unauthorized. Sign in through the private application gateway.'},401);
+  const who=await authenticate(request,env);
+  if(!who) return json({error:'Unauthorized. Sign in through the private application gateway.'},401);
+  // The coach's key opens the coach's routes and nothing else.
+  if(who==='coach'&&!url.pathname.startsWith('/api/coach/')) return json({error:'This key only opens /api/coach/.'},403);
   try {
    await seedIfEmpty(env.DB);
    await ensureNights(env.DB,env.MEDIA);
@@ -377,6 +458,12 @@ export default {
      listAlbums(env.DB),
     ]);
     return json({artists:artists.results.map(withParsedLineup),events:events.results.map(withParsedLineup),memories:memories.results,attachments:attachments.results,albums});
+   }
+
+   /* ---------- the album coach (a Claude skill): its memory and inbox ---------- */
+   if(url.pathname.startsWith('/api/coach/')){
+    const r=await coachRoute(request,env,url);
+    if(r) return r;
    }
 
    /* ---------- artists ---------- */

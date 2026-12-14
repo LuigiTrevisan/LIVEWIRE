@@ -1251,3 +1251,9 @@ span.thread-art { cursor: default; }
 .band-choices button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-btn); background: var(--well); color: inherit; text-align: left; cursor: pointer; }
 .band-choices small { color: var(--muted); font-size: 12px; }
 .fill-result { flex-wrap: wrap; }
+
+/* Album page: the album coach's pitch */
+.coach-note { margin: 4px 0 14px; }
+.coach-note p { margin: 0 0 6px; font-size: 14.5px; line-height: 1.5; color: var(--bone-dim); white-space: pre-line; }
+.coach-note small { color: var(--muted); font-size: 12.5px; }
+.coach-note .coach-verdict { margin-top: 8px; color: var(--bone); }

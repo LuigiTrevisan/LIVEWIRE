@@ -6,6 +6,7 @@ import { Cover } from './MusicPage';
 import { ALBUM_STATUS_LABEL } from './MusicLabels';
 import { appleSearchUrl, clock, previewFor, spotifyUrl, type AlbumPreview } from './preview';
 import { t } from './i18n';
+import { fmtDate } from './format';
 
 type Load = { state: 'loading' } | { state: 'ready'; preview: AlbumPreview } | { state: 'none' } | { state: 'failed' };
 
@@ -51,6 +52,8 @@ export function AlbumSheet({ album, lists, onEdit, onClose }: {
   const tags = [...lists].sort((a, b) => ['owned', 'buy', 'listen', 'heard'].indexOf(a.status) - ['owned', 'buy', 'listen', 'heard'].indexOf(b.status));
   const rated = lists.find(l => l.rating != null);
 
+  // The same album may be on several lists: any copy the coach pitched carries its note.
+  const coach = [album, ...lists].find(a => a.coach)?.coach ?? null;
   return <Modal title={album.title} kicker={t('THE MUSIC')} onClose={onClose}>
     <div className="album-sheet">
       <div className="heard-album">
@@ -69,6 +72,13 @@ export function AlbumSheet({ album, lists, onEdit, onClose }: {
         <a className="ghost-button" href={spotifyUrl(album)} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/> {t('Open in Spotify')}</a>
         <button type="button" className="ghost-button" onClick={onEdit}><Pencil size={14}/> {t('Edit')}</button>
       </div>
+
+      {coach?.pitch && <div className="coach-note">
+        <div className="form-label">{t('WHY THE COACH PICKED IT')}</div>
+        <p>{coach.pitch}</p>
+        <small>{[coach.date && fmtDate(coach.date), coach.lane, coach.kind].filter(Boolean).join(' · ')}</small>
+        {coach.verdict && <p className="coach-verdict">{t('You said: “{words}”', { words: coach.verdict })}</p>}
+      </div>}
 
       <div className="form-label">{t('TRACKLIST')}</div>
       {load.state === 'loading' && <p className="muted-note small" role="status">{t('Looking for previews…')}</p>}
