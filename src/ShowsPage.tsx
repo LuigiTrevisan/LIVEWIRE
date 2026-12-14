@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { t, tn } from './i18n';
-import { Check, ChevronRight, Plus, Search } from 'lucide-react';
+import { Check, Plus, Search } from 'lucide-react';
 import type { Artist, ConcertEvent } from './types';
-import { ActionMenu, FilterChips } from './components';
+import { ActionMenu, FilterChips, useRowLongPress } from './components';
 import type { ActionMenuItem } from './components';
 import { countdown, dateParts, norm, place, ticketLabel, today } from './format';
 import { billWith, groupNights, needsAttendanceCheck, phaseOf, sectionShows } from './shows';
@@ -33,6 +33,7 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
   onDeleteNight: (night: ConcertEvent[]) => void;
   onMarkNightAttended: (night: ConcertEvent[]) => void;
 }) {
+  const longPress = useRowLongPress();
   const now = today();
   const nameOf = (e: ConcertEvent) => artists.find(a => a.id === e.artist_id)?.name ?? e.artist_name ?? t('Unknown band');
 
@@ -92,7 +93,7 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
     if (n.events.length === 1) {
       const e = n.events[0];
       return <li className="show" key={n.key}>
-        <button className="show-main" onClick={() => onOpen(e)}>
+        <button className="show-main" onClick={() => onOpen(e)} {...longPress}>
           <DateBlock date={e.event_date}/>
           <span className="show-info">
             <strong>{nameOf(e)}</strong>
@@ -100,7 +101,6 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
             <span className="show-where">{[e.event_name, where(e)].filter(Boolean).join(' · ') || t('Details not recorded')}</span>
             {statusLine(e)}
           </span>
-          <ChevronRight size={16} className="chev"/>
         </button>
         <ActionMenu label={t('Actions for {name}', { name: nameOf(e) })} items={menu(e)}/>
         {prompt(e)}
@@ -123,9 +123,8 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
       </div>
       <ul className="night-acts">
         {n.events.map(e => <li key={e.id}>
-          <button className="show-main" onClick={() => onOpen(e)}>
+          <button className="show-main" onClick={() => onOpen(e)} {...longPress}>
             <span className="show-info"><strong>{nameOf(e)}</strong>{e.role && <span className="role-tag">{ROLE_LABEL[e.role]}</span>}{withLine(billWith([e], nameOf).filter(name => !actKeys.has(norm(name))))}{statusLine(e)}</span>
-            <ChevronRight size={16} className="chev"/>
           </button>
           <ActionMenu label={t('Actions for {name}', { name: nameOf(e) })} items={menu(e, true)}/>
           {prompt(e)}

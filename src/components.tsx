@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { t } from './i18n';
+import type * as React from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { AlertTriangle, ChevronDown, MoreVertical, Plus, X } from 'lucide-react';
 import { norm } from './format';
@@ -95,11 +96,40 @@ export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm,
   </div>;
 }
 
+/* ---------- Long press: a row's actions without a second button ---------- */
+
+/**
+ * Handlers for a row: holding it (or right-clicking) opens the actions menu in the same row, and the tap that ends a
+ * long press does not also open the row.
+ */
+export function useRowLongPress(ms=480){
+  const timer=useRef<number|null>(null);
+  const start=useRef<{x:number;y:number}|null>(null);
+  const fired=useRef(false);
+  const clear=()=>{ if(timer.current!==null){ window.clearTimeout(timer.current); timer.current=null; } };
+  const openMenu=(el:Element)=>{ el.closest('li')?.querySelector<HTMLButtonElement>(':scope > .action-menu > button, :scope > div > .action-menu > button')?.click(); };
+  return {
+    onPointerDown:(e:React.PointerEvent<HTMLElement>)=>{
+      if(e.button!==0) return;
+      fired.current=false; start.current={x:e.clientX,y:e.clientY};
+      const el=e.currentTarget;
+      clear();
+      timer.current=window.setTimeout(()=>{ fired.current=true; navigator.vibrate?.(8); openMenu(el); },ms);
+    },
+    onPointerMove:(e:React.PointerEvent<HTMLElement>)=>{ if(start.current&&Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>8) clear(); },
+    onPointerUp:clear,
+    onPointerCancel:clear,
+    onPointerLeave:clear,
+    onClickCapture:(e:React.MouseEvent)=>{ if(fired.current){ fired.current=false; e.preventDefault(); e.stopPropagation(); } },
+    onContextMenu:(e:React.MouseEvent<HTMLElement>)=>{ e.preventDefault(); clear(); if(!fired.current) openMenu(e.currentTarget); },
+  };
+}
+
 /* ---------- Action menu (per-row Edit / Delete) ---------- */
 
-export interface ActionMenuItem { label:string; onSelect:()=>void; danger?:boolean; }
+export interface ActionMenuItem { label:string; onSelect:()=>void; danger?:boolean; icon?:ReactNode; }
 
-export function ActionMenu({ items, label }:{ items:ActionMenuItem[]; label:string }){
+export function ActionMenu({ items, label, trigger, buttonClass }:{ items:ActionMenuItem[]; label:string; trigger?:ReactNode; buttonClass?:string }){
   const [open,setOpen]=useState(false);
   const ref=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -111,11 +141,11 @@ export function ActionMenu({ items, label }:{ items:ActionMenuItem[]; label:stri
     return ()=>{ document.removeEventListener('mousedown',onDoc); document.removeEventListener('keydown',onKey); };
   },[open]);
   return <div className="action-menu" ref={ref}>
-    <button type="button" className="small-action" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={()=>setOpen(o=>!o)}>
-      <MoreVertical size={15}/>
+    <button type="button" className={buttonClass??'small-action'} aria-haspopup="menu" aria-expanded={open} aria-label={trigger?undefined:label} onClick={()=>setOpen(o=>!o)}>
+      {trigger??<MoreVertical size={15}/>}
     </button>
     {open&&<div className="action-menu-list" role="menu">
-      {items.map(item=><button key={item.label} type="button" role="menuitem" className={item.danger?'danger-item':''} onClick={()=>{setOpen(false);item.onSelect();}}>{item.label}</button>)}
+      {items.map(item=><button key={item.label} type="button" role="menuitem" className={item.danger?'danger-item':''} onClick={()=>{setOpen(false);item.onSelect();}}>{item.icon}{item.label}</button>)}
     </div>}
   </div>;
 }
@@ -230,10 +260,34 @@ export function ChipInput({ values, onChange, suggestions, placeholder, label, i
 
 /* ---------- Filter chips (one tappable row instead of stacked dropdowns) ---------- */
 
+/**
+ * For a row that scrolls sideways: marks which edges have more beyond them (data-fade="l", "r" or "lr"), so the
+ * styles can fade those edges and the row shows it continues.
+ */
+export function useEdgeFade<T extends HTMLElement>(){
+  const ref=useRef<T>(null);
+  useEffect(()=>{
+    const el=ref.current;
+    if(!el) return;
+    const mark=()=>{
+      const l=el.scrollLeft>2, r=el.scrollLeft+el.clientWidth<el.scrollWidth-2;
+      const v=(l?'l':'')+(r?'r':'');
+      if(v) el.dataset.fade=v; else delete el.dataset.fade;
+    };
+    mark();
+    el.addEventListener('scroll',mark,{passive:true});
+    const ro=new ResizeObserver(mark);
+    ro.observe(el);
+    return ()=>{ el.removeEventListener('scroll',mark); ro.disconnect(); };
+  });
+  return ref;
+}
+
 export function FilterChips<T extends string>({ value, onChange, options, label }:{
   value:T; onChange:(v:T)=>void; options:{value:T;label:string;count?:number}[]; label:string;
 }){
-  return <div className="chip-row" role="group" aria-label={label}>
+  const row=useEdgeFade<HTMLDivElement>();
+  return <div className="chip-row" role="group" aria-label={label} ref={row}>
     {options.map(o=><button key={o.value} type="button" className={o.value===value?'on':''} aria-pressed={o.value===value} onClick={()=>onChange(o.value)}>
       {o.label}{o.count!==undefined&&<span>{o.count}</span>}
     </button>)}

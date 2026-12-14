@@ -120,3 +120,42 @@ describe('credits', () => {
     expect(links[0].cds.map(c => [c.album.artist, c.how])).toEqual([['Sleep', 'member of Sleep']]);
   });
 });
+
+import { buildGraph, findThread, surprisePair, tell } from '../src/thread';
+
+describe('the thread', () => {
+  const albums = [album(1, 'Alice in Chains'), album(2, 'Pearl Jam'), album(3, 'Mad Season'), album(4, 'Melvins'), album(5, 'Neurosis')];
+  const sheets = {
+    a1: sheet([1, 'Alice in Chains'], [[30, 'Dave Jerden', ['producer']]]),
+    a2: sheet([2, 'Pearl Jam'], []),
+    a4: sheet([4, 'Melvins'], [[33, 'Billy Anderson', ['producer']]]),
+    a5: sheet([5, 'Neurosis'], [[33, 'Billy Anderson', ['producer']]]),
+  };
+  const bands: Record<string, ArtistSheet> = {
+    [id(1)]: { mbid: id(1), name: 'Alice in Chains', members: [{ mbid: id(41), name: 'Layne Staley' }], memberOf: [] },
+    [id(2)]: { mbid: id(2), name: 'Pearl Jam', members: [{ mbid: id(42), name: 'Mike McCready' }], memberOf: [] },
+    [id(41)]: { mbid: id(41), name: 'Layne Staley', members: [], memberOf: [{ mbid: id(3), name: 'Mad Season' }] },
+    [id(3)]: { mbid: id(3), name: 'Mad Season', members: [{ mbid: id(41), name: 'Layne Staley' }, { mbid: id(42), name: 'Mike McCready' }], memberOf: [] },
+  };
+  const g = buildGraph(albums, sheets, bands);
+  it('finds the chain through members and their other bands, and tells it plainly', () => {
+    const steps = findThread(g, albums[0], albums[1])!;
+    expect(steps.map(s => s.node.name)).toEqual(['T1', 'Alice in Chains', 'Layne Staley', 'Mad Season', 'Mike McCready', 'Pearl Jam', 'T2']);
+    expect(tell(steps).map(x => [x.node.name, x.how])).toEqual([
+      ['T1', null],
+      ['Layne Staley', 'Layne Staley played in Alice in Chains'],
+      ['Mad Season', 'Layne Staley played in Mad Season'],
+      ['Mike McCready', 'Mike McCready played in Mad Season'],
+      ['T2', 'Mike McCready played in Pearl Jam'],
+    ]);
+  });
+  it('joins two CDs through a shared producer', () => {
+    const told = tell(findThread(g, albums[3], albums[4])!);
+    expect(told.map(x => x.how)).toEqual([null, 'Billy Anderson: producer on T4', 'Billy Anderson: producer on T5']);
+  });
+  it('says so when nothing joins them, and picks far-apart pairs to surprise', () => {
+    expect(findThread(g, albums[0], albums[3])).toBeNull();
+    const pair = surprisePair(g, albums, () => 0)!;
+    expect(pair[0].artist).not.toBe(pair[1].artist);
+  });
+});

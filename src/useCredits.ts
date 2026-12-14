@@ -84,7 +84,9 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
   const albumArtists = [...new Set(Object.values(sheets).flatMap(s => s.artists.map(x => x.mbid)))].filter(id => !ar[id]);
   const namesToFind = seenNames.filter(b => !(`name:${normName(b.name)}` in ar));
   const seenToRead = seenNames.flatMap(b => { const id = (ar[`name:${normName(b.name)}`] as NameFact | undefined)?.mbid; return id && !ar[id] ? [id] : []; });
-  const todo = { cds: cdsToRead.length, bands: albumArtists.length + namesToFind.length + seenToRead.length };
+  // Members of those bands: their other bands are what threads run through.
+  const membersToRead = [...new Set(Object.values(bands).flatMap(b => b.members.map(m => m.mbid)))].filter(id => !ar[id]);
+  const todo = { cds: cdsToRead.length, bands: albumArtists.length + namesToFind.length + seenToRead.length + membersToRead.length };
 
   const readAll = useCallback(() => {
     if (busy.current) return;
@@ -104,11 +106,12 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
     };
 
     void (async () => {
-      const total = cdsToRead.length + namesToFind.length + seenToRead.length + albumArtists.length;
+      const total = cdsToRead.length + namesToFind.length + seenToRead.length + albumArtists.length + membersToRead.length;
       let done = 0;
       const step = () => setProgress({ done: ++done, total: Math.max(total, done), stopped: null });
       setProgress({ done: 0, total, stopped: null });
       const knownArtists = new Set(Object.keys(ar));
+      const read: ArtistSheet[] = [];
       try {
         for (const a of cdsToRead) {
           if (cancel.current) break;
@@ -126,17 +129,27 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
           for (const x of found?.artists ?? []) {
             if (cancel.current || knownArtists.has(x.mbid)) continue;
             knownArtists.add(x.mbid);
-            await readArtistSheet(x.mbid);
+            const sheet = await readArtistSheet(x.mbid);
+            if (sheet) read.push(sheet);
           }
         }
         for (const b of namesToFind) {
           if (cancel.current) break;
           const hit = pickArtist(await get(artistSearchUrl(b.name)), b.name);
           await keepAr(`name:${normName(b.name)}`, { mbid: hit?.mbid ?? null });
-          if (hit && !knownArtists.has(hit.mbid)) { knownArtists.add(hit.mbid); await readArtistSheet(hit.mbid); }
+          if (hit && !knownArtists.has(hit.mbid)) { knownArtists.add(hit.mbid); const sheet = await readArtistSheet(hit.mbid); if (sheet) read.push(sheet); }
           step();
         }
         for (const id of [...seenToRead, ...albumArtists]) {
+          if (cancel.current || knownArtists.has(id)) continue;
+          knownArtists.add(id);
+          const sheet = await readArtistSheet(id);
+          if (sheet) read.push(sheet);
+          step();
+        }
+        // Then every member of the bands known so far, including those just read.
+        const members = new Set([...membersToRead, ...read.flatMap(b => b.members.map(m => m.mbid))]);
+        for (const id of members) {
           if (cancel.current || knownArtists.has(id)) continue;
           knownArtists.add(id);
           await readArtistSheet(id);
@@ -148,7 +161,7 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
         setProgress(p => ({ done: p?.done ?? 0, total: p?.total ?? 0, stopped: err instanceof Error ? err.message : t('Stopped.') }));
       } finally { busy.current = false; }
     })();
-  }, [cdsToRead, namesToFind, seenToRead, albumArtists, ar]);
+  }, [cdsToRead, namesToFind, seenToRead, albumArtists, membersToRead, ar]);
 
   const stop = useCallback(() => { cancel.current = true; }, []);
   return { loaded, sheets, bands, seen, todo, progress, readAll, stop };

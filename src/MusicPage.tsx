@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Archive, ClipboardList, Dices, Disc3, LayoutGrid, List, ListMusic, Plus, ScanLine, Search, UserPlus, Users } from 'lucide-react';
+import { Archive, ChevronDown, ClipboardList, Dices, Disc3, LayoutGrid, List, ListMusic, PenLine, Plus, ScanLine, Search, UserPlus, Users, Waypoints } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist, ConcertEvent } from './types';
 import { PeopleSheet } from './People';
+import { ThreadBoard } from './Thread';
 import { ActionMenu, FilterChips } from './components';
 import { norm, statusLabel } from './format';
 import { albumCover, bandOfAlbum, findDuplicate, musicTotals, sortAlbums, sortByRating } from './music';
@@ -67,6 +68,7 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
   const [pulled, setPulled] = useState<string | null>(null);
   const [rolling, setRolling] = useState(false);
   const [credits, setCredits] = useState(false);
+  const [threading, setThreading] = useState(false);
   const finder = useAlbumArt(crate);
   const { art } = finder;
   const withMbid = shown.filter(a => a.mbid);
@@ -89,14 +91,19 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
   return <section className="page">
     <div className="page-heading">
       <div><p className="page-kicker">{tn(totals.owned, '{n} CD', '{n} CDs')}{totals.bands > 0 && ` · ${tn(totals.bands, '{n} band', '{n} bands')}`}</p><h1>{t('The music')}</h1></div>
-      <button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add album')}</button>
+      <ActionMenu label={t('Add album')} buttonClass="primary-button" trigger={<><Plus size={16}/> {t('Add album')} <ChevronDown size={14}/></>} items={[
+        { label: t('Type it in'), icon: <PenLine size={15}/>, onSelect: onAdd },
+        { label: t('Pick from a discography'), icon: <ListMusic size={15}/>, onSelect: onDiscography },
+        { label: t('Paste a list'), icon: <ClipboardList size={15}/>, onSelect: onPaste },
+        { label: t('Scan to check'), icon: <ScanLine size={15}/>, onSelect: onScan },
+      ]}/>
     </div>
     <div className="music-tools">
-      <button type="button" className="ghost-button" onClick={onDiscography}><ListMusic size={14}/> {t('Pick from a discography')}</button>
-      <button type="button" className="ghost-button" onClick={onPaste}><ClipboardList size={14}/> {t('Paste a list')}</button>
-      <button type="button" className="ghost-button" onClick={onScan}><ScanLine size={14}/> {t('Scan to check')}</button>
       {albums.some(a => a.status !== 'buy') && <button type="button" className="ghost-button" onClick={() => setRolling(true)}><Dices size={14}/> {t('Roll')}</button>}
-      {api.hasServer() && albums.some(a => a.status === 'owned' && a.mbid) && <button type="button" className="ghost-button" onClick={() => setCredits(true)}><Users size={14}/> {t('Behind the records')}</button>}
+      {api.hasServer() && albums.some(a => a.status === 'owned' && a.mbid) && <>
+        <button type="button" className="ghost-button" onClick={() => setThreading(true)}><Waypoints size={14}/> {t('The thread')}</button>
+        <button type="button" className="ghost-button" onClick={() => setCredits(true)}><Users size={14}/> {t('Behind the records')}</button>
+      </>}
     </div>
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Find a band or album…')} aria-label={t('Search albums')} type="search"/></label>
     <FilterChips label={t('Filter albums')} value={list} onChange={onList} options={[
@@ -134,6 +141,7 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
         </>}
     </div>}
     {crate && shown.length > 0 && <Crate albums={shown} onPull={a => setPulled(a.id)}/>}
+    {threading && <ThreadBoard albums={albums} events={events} artists={artists} onOpenAlbum={a => { setThreading(false); onOpen(a); }} onClose={() => setThreading(false)}/>}
     {credits && <PeopleSheet albums={albums} events={events} artists={artists} onOpenAlbum={a => { setCredits(false); onOpen(a); }} onClose={() => setCredits(false)}/>}
     {rolling && <Roll albums={albums} onClose={() => setRolling(false)} onOpen={a => { setRolling(false); onOpen(a); }}/>}
     {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={a => finder.look(a)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}

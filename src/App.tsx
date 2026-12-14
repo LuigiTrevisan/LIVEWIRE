@@ -513,6 +513,7 @@ function App() {
     </main>
 
     {mobileArchiveOpen && <div className="mobile-archive-menu" role="group" aria-label={t('More')}>
+      <div className="more-prefs"><PaletteSwitch/><LanguageSwitch/></div>
       <button className={`export-button${tab === 'events' ? ' on' : ''}`} aria-current={tab === 'events' ? 'page' : undefined} onClick={() => { setMobileArchiveOpen(false); setTab('events'); }}><CalendarDays size={14}/> {t('Shows')}</button>
       <button className={`export-button${tab === 'posters' ? ' on' : ''}`} aria-current={tab === 'posters' ? 'page' : undefined} onClick={() => { setMobileArchiveOpen(false); setTab('posters'); }}><Images size={14}/> {t('Posters')}</button>
       <button className={`export-button${tab === 'stats' ? ' on' : ''}`} aria-current={tab === 'stats' ? 'page' : undefined} onClick={() => { setMobileArchiveOpen(false); setTab('stats'); }}><BarChart3 size={14}/> {t('The stats')}</button>

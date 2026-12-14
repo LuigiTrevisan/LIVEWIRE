@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { t, tn } from './i18n';
-import { ChevronRight, Plus, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import type { Artist, ArtistStatus, ConcertEvent } from './types';
-import { ActionMenu, FilterChips } from './components';
+import { ActionMenu, FilterChips, useEdgeFade, useRowLongPress } from './components';
 import { fmtDate, norm, statusLabel, today } from './format';
 import { phaseOf } from './shows';
 import { featuringEvents } from './status';
@@ -24,6 +24,8 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
   onEdit: (a: Artist) => void;
   onDelete: (a: Artist) => void;
 }) {
+  const longPress = useRowLongPress();
+  const jumpRow = useEdgeFade<HTMLElement>();
   const now = today();
 
   const list = useMemo(() => {
@@ -69,7 +71,7 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
       { value: 'ticketed', label: t('Ticket secured'), count: counts('ticketed') },
       { value: 'attended', label: t('Seen live'), count: counts('attended') },
     ]}/>
-    {showJump && <nav className="jump" aria-label={t('Jump to letter')}>
+    {showJump && <nav className="jump" aria-label={t('Jump to letter')} ref={jumpRow}>
       {groups.map(([l]) => <button key={l} onClick={() => document.getElementById(`band-${l}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{l}</button>)}
     </nav>}
     {groups.map(([letter, items]) => <section key={letter} id={`band-${letter}`} className="letter-group">
@@ -78,10 +80,9 @@ export function BandsPage({ artists, events, query, onQuery, filter, onFilter, o
         {items.map(a => {
           const when = whenFor(a);
           return <li className="band" key={a.id}>
-            <button className="band-main" onClick={() => onOpen(a)}>
+            <button className="band-main" onClick={() => onOpen(a)} {...longPress}>
               <span className="band-name">{a.name}<small>{a.genre ? t(a.genre) : t('Genre not set')}</small></span>
               <span className={`band-status ${a.status}`}>{statusLabel[a.status]}{when && <small>{when}</small>}</span>
-              <ChevronRight size={16} className="chev"/>
             </button>
             <ActionMenu label={t('Actions for {name}', { name: a.name })} items={[
               { label: t('Edit'), onSelect: () => onEdit(a) },
