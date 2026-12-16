@@ -820,7 +820,8 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 
 .album-rating { flex: none; font: 800 24px/1 var(--display); color: var(--second); }
 .album-rating small { font: 500 11px var(--mono); color: var(--muted); margin-left: 1px; }
-.sort-row { display: flex; gap: 6px; margin-top: 10px; }
+.sort-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.sort-row > button { white-space: nowrap; }
 .sort-row button { border-radius: var(--r-pill); padding: 6px 10px; border: 1px solid var(--rule); background: none; color: var(--muted); font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .sort-row button.chosen { color: var(--black); background: var(--bone); border-color: var(--bone); }
 
@@ -912,7 +913,7 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .album-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
 .album-sheet-actions .ghost-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .track-list { list-style: none; margin: 6px 0 4px; padding: 0; border-top: 1px solid var(--rule); }
-.track-list li { position: relative; display: grid; grid-template-columns: 40px 22px 1fr auto; align-items: center; gap: 8px; min-height: 46px; border-bottom: 1px solid var(--rule); }
+.track-list li { position: relative; display: grid; grid-template-columns: 40px 22px 1fr auto 40px; align-items: center; gap: 8px; min-height: 46px; border-bottom: 1px solid var(--rule); }
 .track-list li.on { background: var(--panel-raised); }
 .track-play { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--well); color: var(--bone); cursor: pointer; }
 .track-play:hover:not(:disabled) { border-color: var(--bone); }
@@ -921,6 +922,10 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .track-n { color: var(--muted); font: 500 var(--t-small) var(--mono); text-align: right; }
 .track-name { min-width: 0; overflow-wrap: anywhere; font-size: var(--t-body); }
 .track-time { padding-right: 8px; color: var(--muted); font: 400 var(--t-small) var(--mono); }
+.track-tab { display: grid; place-items: center; min-height: 44px; color: var(--muted); font: 400 var(--t-small) var(--mono); text-decoration: none; }
+.track-tab:hover, .track-tab:focus-visible { color: var(--bone); }
+.track-tuning { display: block; color: var(--muted); font: 400 var(--t-small) var(--mono); }
+.tab-line { margin: 6px 0 0; color: var(--muted); font-size: var(--t-small); }
 .track-bar { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--accent-text); transition: width .25s linear; }
 .album-sheet a:not(.ghost-button) { color: var(--second); }
 .share-tag { color: var(--second); font: 600 var(--t-label) var(--mono); letter-spacing: .08em; margin-right: 4px; }
@@ -1257,3 +1262,11 @@ span.thread-art { cursor: default; }
 .coach-note p { margin: 0 0 6px; font-size: 14.5px; line-height: 1.5; color: var(--bone-dim); white-space: pre-line; }
 .coach-note small { color: var(--muted); font-size: 12.5px; }
 .coach-note .coach-verdict { margin-top: 8px; color: var(--bone); }
+
+/* Phones: the three orders and the view switch share one line. */
+@media (max-width: 420px) {
+  .sort-row { gap: 4px; }
+  .sort-row > button { padding: 6px 8px; letter-spacing: .04em; }
+  .sort-row .view-toggle { padding: 2px; }
+  .sort-row .view-toggle button { width: 28px; }
+}

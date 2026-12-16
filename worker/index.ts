@@ -16,11 +16,13 @@ import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
 import type { RecentSetlists, SetlistCandidate } from '../src/setlist';
+import { SONGSTERR, PAGE, songsUrl, bandSongs } from '../src/tabs';
+import type { TabSong } from '../src/tabs';
 import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, shareExpiry, shareLang, isShareExpired } from '../src/share';
 import type { ShareInfo } from '../src/share';
 import { SHARE_PAGE_JS, SHARE_SW_JS } from '../src/shareOffline';
 
-interface Env { DB:D1Database; MEDIA:R2Bucket; ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; }
+interface Env { DB:D1Database; MEDIA:R2Bucket; ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; /** Only for local testing: a stand-in for Songsterr. */ SONGSTERR_BASE?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
 function contentDisposition(filename:string):string{
   const clean=filename.replace(/[\r\n"\\]/g,'');
@@ -235,7 +237,7 @@ const genreMap=(v:unknown):Record<string,string>=>{
 };
 /** Bump when the way pictures are picked changes: older answers are then looked up again. */
 const ART_VERSION=4;
-const FACT_KINDS=['wx','cr','ar'];
+const FACT_KINDS=['wx','cr','ar','tb'];
 const isFactKey=(k:string)=>k.length<=300&&FACT_KINDS.includes(k.split(':')[0])&&k.indexOf(':')>1&&!/[\u0000-\u001f]/.test(k);
 const artVersionOk=(raw:string)=>{ try{ return (JSON.parse(raw) as {v?:number}).v===ART_VERSION; }catch{ return false; } };
 const parseArtColumn=(raw:string):AlbumArtLinks=>{ try{ return cleanArt(JSON.parse(raw)); }catch{ return {}; } };
@@ -715,6 +717,39 @@ export default {
       return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, max-age=3600','x-content-type-options':'nosniff'}});
     }catch(err){return json({error:err instanceof Error?err.message:'Music lookup is not available right now.'},502);}
    }
+   /* ---------- a band's tabs and their tunings (Songsterr, which sends no CORS headers) ---------- */
+   if(url.pathname==='/api/tabs'&&request.method==='GET'){
+    const artistName=(url.searchParams.get('artist')??'').trim().slice(0,120);
+    if(!artistName) return json({error:'A band is needed to look up tabs.'},400);
+    const base=(env.SONGSTERR_BASE||SONGSTERR).replace(/\/+$/,'');
+    const cache=(globalThis as unknown as {caches?:{default:Cache}}).caches?.default;
+    const cacheKey=new Request(`https://livewire.cache/tabs?${new URLSearchParams({a:normName(artistName)})}`);
+    const hit=cache?await cache.match(cacheKey):undefined;
+    if(hit) return new Response(hit.body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store'}});
+    const page=async(from:number)=>{
+     const res=await fetch(songsUrl(base,artistName,from),{headers:{accept:'application/json','user-agent':'LIVEWIRE (personal concert log)'}});
+     if(res.status===429) throw new Response(JSON.stringify({error:'Songsterr is busy. Try again in a moment.'}),{status:429});
+     if(!res.ok) throw new Response(JSON.stringify({error:'Tabs are not available right now.'}),{status:502});
+     return await res.json() as unknown[];
+    };
+    let songs:TabSong[];
+    try{
+     const first=await page(0);
+     songs=bandSongs(first,artistName);
+     // A band with plenty of tabs fills the first page with its own songs, so its deeper cuts are on the next one.
+     if(Array.isArray(first)&&first.length>=PAGE&&songs.length>=100){
+      const seen=new Set(songs.map(x=>x.id));
+      for(const x of bandSongs(await page(PAGE),artistName)) if(!seen.has(x.id)) songs.push(x);
+     }
+    }catch(e){
+     if(e instanceof Response) return new Response(e.body,{status:e.status,headers:{'content-type':'application/json; charset=utf-8'}});
+     return json({error:'Tabs are not available right now.'},502);
+    }
+    const body=JSON.stringify({songs});
+    if(cache) await cache.put(cacheKey,new Response(body,{headers:{'content-type':'application/json','cache-control':'public, max-age=604800'}}));
+    return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+   }
+
    /* ---------- setlist lookup (setlist.fm) ---------- */
    if(url.pathname==='/api/setlist'&&request.method==='GET'){
     const artistName=(url.searchParams.get('artist')??'').trim();

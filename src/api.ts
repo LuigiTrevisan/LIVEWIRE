@@ -17,6 +17,7 @@ import { planSetlist } from './setlist';
 import { today as localToday } from './format';
 import type { RecentSetlists, SetlistCandidate } from './setlist';
 import type { ShareInfo } from './share';
+import type { TabSong } from './tabs';
 
 const KEY='livewire-demo-v1';
 const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(location.hostname);
@@ -284,13 +285,18 @@ export const api={
  },
  hasServer():boolean{ return !local(); },
  /** Facts looked up before (weather, CD credits, band members), by key. Nothing when there is no server. */
- async facts<T>(kind:'wx'|'cr'|'ar'):Promise<Record<string,{data:T;checked:number}>>{
+ async facts<T>(kind:'wx'|'cr'|'ar'|'tb'):Promise<Record<string,{data:T;checked:number}>>{
   if(local()) return {};
   return (await request<{facts:Record<string,{data:T;checked:number}>}>(`/api/facts?kind=${kind}`)).facts;
  },
  async keepFact(key:string,data:unknown):Promise<number>{
   if(local()) return Date.now();
   return (await request<{checked:number}>(`/api/facts/${encodeURIComponent(key)}`,{method:'PUT',body:JSON.stringify({data})})).checked;
+ },
+ /** A band's own tabs on Songsterr, each with its guitar tuning. Only through the server: Songsterr sends no CORS headers. */
+ async tabs(artist:string):Promise<TabSong[]>{
+  if(local()) throw new Error(t('Tunings only work in the deployed app.'));
+  return (await request<{songs:TabSong[]}>(`/api/tabs?${new URLSearchParams({artist})}`)).songs;
  },
  async findSetlists(artist:string,date:string):Promise<SetlistCandidate[]>{
   try{ return (await request<{setlists:SetlistCandidate[]}>(`/api/setlist?${new URLSearchParams({artist,date})}`)).setlists; }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Archive, ChevronDown, ClipboardList, Dices, Disc3, LayoutGrid, List, ListMusic, PenLine, Plus, ScanLine, Search, UserPlus, Users, Waypoints } from 'lucide-react';
+import { Archive, ChevronDown, Guitar, ClipboardList, Dices, Disc3, LayoutGrid, List, ListMusic, PenLine, Plus, ScanLine, Search, UserPlus, Users, Waypoints } from 'lucide-react';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist, ConcertEvent } from './types';
@@ -16,6 +16,8 @@ import { Crate } from './Crate';
 import { Roll } from './Roll';
 import { useAlbumArt } from './useAlbumArt';
 import { api } from './api';
+import { byTuning } from './tabs';
+import { factFor, useTabFacts, useTabFill, type TabFill } from './useTabs';
 
 export const money = (n: number, currency = 'BRL') => {
   try { return new Intl.NumberFormat(localeTag(), { style: 'currency', currency, maximumFractionDigits: 2 }).format(n); } catch { return `${currency} ${Math.round(n)}`; }
@@ -53,7 +55,10 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
   onAddBand: (name: string) => void;
   onOpenBand: (a: Artist) => void;
 }) {
-  const [byRating, setByRating] = useState(false);
+  const [order, setOrder] = useState<'band' | 'rating' | 'tuning'>('band');
+  const byRating = order === 'rating';
+  const byTune = order === 'tuning';
+  const tabFacts = useTabFacts();
   const [view, setView] = useState<MusicView>(savedView);
   const chooseView = (v: MusicView) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* not saved, still applied */ } };
   const totals = useMemo(() => musicTotals(albums), [albums]);
@@ -63,6 +68,20 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
     return byRating ? sortByRating(rows) : sortAlbums(rows);
   }, [albums, list, query, byRating]);
   const flat = byRating;
+  const fill = useTabFill(byTune ? shown : [], tabFacts);
+  /** By tuning: from E standard down to the lowest, then the albums with no guitar tabs, then the ones not looked up yet. */
+  const tunings = useMemo(() => {
+    if (!byTune) return [];
+    const m = new Map<string, { name: string; notes: number[] | null; items: Album[] }>();
+    for (const a of shown) {
+      const f = factFor(tabFacts, a);
+      const k = f ? (f.main ?? '~none') : '~unchecked';
+      const g = m.get(k) ?? { name: f ? (f.main ?? t('No guitar tabs found')) : t('Not looked up yet'), notes: f?.notes ?? null, items: [] };
+      g.items.push(a); m.set(k, g);
+    }
+    const rest = (k: string) => (k === '~unchecked' ? 2 : k === '~none' ? 1 : 0);
+    return [...m.entries()].sort(([ka, a], [kb, b]) => rest(ka) - rest(kb) || byTuning(a.notes, b.notes)).map(([k, g]) => ({ key: k, ...g }));
+  }, [byTune, shown, tabFacts]);
   const covers = view === 'covers';
   const crate = view === 'crate';
   const [pulled, setPulled] = useState<string | null>(null);
@@ -113,8 +132,9 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
       { value: 'heard', label: ALBUM_STATUS_LABEL.heard, count: totals.heard },
     ]}/>
     {albums.some(a => a.status === list) && <div className="sort-row" role="group" aria-label={t('Sort albums')}>
-      <button type="button" className={!byRating ? 'chosen' : ''} aria-pressed={!byRating} onClick={() => setByRating(false)}>{t('By band')}</button>
-      <button type="button" className={byRating ? 'chosen' : ''} aria-pressed={byRating} onClick={() => setByRating(true)}>{t('Best rated')}</button>
+      <button type="button" className={order === 'band' ? 'chosen' : ''} aria-pressed={order === 'band'} onClick={() => setOrder('band')}>{t('By band')}</button>
+      <button type="button" className={byRating ? 'chosen' : ''} aria-pressed={byRating} onClick={() => setOrder('rating')}>{t('Best rated')}</button>
+      {api.hasServer() && <button type="button" className={byTune ? 'chosen' : ''} aria-pressed={byTune} onClick={() => { setOrder('tuning'); chooseView('list'); }}>{t('By tuning')}</button>}
       <span className="view-toggle" role="group" aria-label={t('View')}>
         <button type="button" className={view === 'list' ? 'chosen' : ''} aria-pressed={view === 'list'} aria-label={t('List')} onClick={() => chooseView('list')}><List size={15}/></button>
         <button type="button" className={covers ? 'chosen' : ''} aria-pressed={covers} aria-label={t('Covers')} onClick={() => chooseView('covers')}><LayoutGrid size={15}/></button>
@@ -145,7 +165,20 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
     {credits && <PeopleSheet albums={albums} events={events} artists={artists} onOpenAlbum={a => { setCredits(false); onOpen(a); }} onClose={() => setCredits(false)}/>}
     {rolling && <Roll albums={albums} onClose={() => setRolling(false)} onOpen={a => { setRolling(false); onOpen(a); }}/>}
     {pulled && <CdViewer albums={shown} startId={pulled} art={art} loaded={finder.loaded} looking={finder.looking} onLookup={a => finder.look(a)} onClose={() => setPulled(null)} onDetails={a => { setPulled(null); onOpen(a); }}/>}
-    {view === 'list' && groups.map(items => {
+    {byTune && view === 'list' && <TabBar fill={fill}/>}
+    {byTune && view === 'list' && tunings.map(g => <section key={g.key} className="album-group">
+      <h2 className="group-head">{g.name}<span>{g.items.length}</span></h2>
+      <ul className="album-list">
+        {g.items.map(a => { const f = factFor(tabFacts, a); return <li className="album" key={a.id}>
+          <Cover album={a}/>
+          <button type="button" className="album-main" onClick={() => onOpen(a)} aria-label={t('Open {name}', { name: a.title })}>
+            <span className="album-title">{a.title}</span>
+            <small>{[a.artist, a.year, f && f.tabbed > 0 && t('{n} of {total} tabbed', { n: f.tabbed, total: f.total })].filter(Boolean).join(' · ')}</small>
+          </button>
+        </li>; })}
+      </ul>
+    </section>)}
+    {!byTune && view === 'list' && groups.map(items => {
       const band = flat ? undefined : bandOfAlbum(items[0], artists);
       return <section key={flat ? 'flat' : normName(items[0].artist)} className="album-group">
         {!flat && <div className="album-group-head">
@@ -180,4 +213,15 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
       ? <div className="empty-state-card"><h2>{t('No albums yet.')}</h2><button className="primary-button" onClick={onAdd}><Plus size={16}/> {t('Add your first album')}</button></div>
       : <p className="empty-state">{query ? t('No albums match.') : list === 'owned' ? t('No CDs in the collection yet.') : list === 'buy' ? t('Nothing on the to-buy list.') : list === 'heard' ? t('Nothing heard yet. Use “I heard it…” on an album in the to-hear queue.') : t('Nothing in the to-hear queue.')}</p>)}
   </section>;
+}
+
+/** Above the shelf sorted by tuning: how many albums are not looked up yet, and the run's progress. */
+function TabBar({ fill }: { fill: TabFill }) {
+  const r = fill.run;
+  if (r && !r.over) return <div className="art-finder"><span>{t('Looking up tunings… {done} of {total}', { done: r.done, total: r.total })}</span><button type="button" className="plain-link" onClick={fill.stop}>{t('Stop')}</button></div>;
+  if (!fill.missing.length && !r?.stopped) return null;
+  return <div className="art-finder">
+    {r?.stopped && <span>{r.stopped === t('Stopped.') ? r.stopped : t('Stopped: {why}', { why: r.stopped })}</span>}
+    {fill.missing.length > 0 && <button type="button" className="ghost-button" onClick={fill.start}><Guitar size={14}/> {tn(fill.missing.length, 'Look up the tuning of {n} album', 'Look up the tunings of {n} albums')}</button>}
+  </div>;
 }
