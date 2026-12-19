@@ -1,5 +1,4 @@
 import { normName } from '../src/status';
-import { bareTitle } from './ext';
 
 /*
  * The To hear list as a Spotify playlist. The Worker holds the Spotify login (PKCE, so no client
@@ -150,16 +149,35 @@ export const albumIdFromLink = (link: string | null | undefined): string | null 
 
 interface Candidate { id: string; name: string; album_type?: string; artists?: { name: string }[]; total_tracks?: number }
 
+/** Looser than normName, for matching against Spotify: curly quotes, punctuation and "&" against "and" stop mattering. */
+export const looseKey = (s: string): string =>
+  normName(s).replace(/[\u2018\u2019`]/g, "'").replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+const looseTitle = (s: string): string => looseKey(s.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+[-\u2013\u2014]\s+.*$/, ''));
+
+/** "Cult of Luna & Julie Christmas" is two artists on Spotify: either the whole credit or its first name has to be there. */
+export const artistNames = (artist: string): string[] => {
+  const parts = artist.split(/\s*(?:&|,|\+|\bx\b|\band\b|\bwith\b|\bfeat\.?|\bft\.?)\s*/i).map(p => p.trim()).filter(Boolean);
+  return [...new Set([looseKey(artist), ...(parts.length > 1 ? [looseKey(parts[0])] : [])])];
+};
+
 /** The best search result for an album: same band, same title once Spotify's edition words are gone, a real album first. */
 export function pickAlbum(items: Candidate[], artist: string, title: string): string | null {
-  const ok = items.filter(c => c?.id && (c.artists ?? []).some(a => normName(a.name) === normName(artist)) && bareTitle(c.name) === bareTitle(title));
-  const score = (c: Candidate) => (normName(c.name) === normName(title) ? 0 : 1) + (c.album_type === 'album' ? 0 : 2);
+  const names = artistNames(artist);
+  const ok = items.filter(c => {
+    if (!c?.id) return false;
+    const theirs = (c.artists ?? []).map(a => looseKey(a.name));
+    const together = looseKey((c.artists ?? []).map(a => a.name).join(' & '));
+    return (theirs.some(n => names.includes(n)) || names.includes(together)) && looseTitle(c.name) === looseTitle(title);
+  });
+  const score = (c: Candidate) => (looseKey(c.name) === looseKey(title) ? 0 : 1) + (c.album_type === 'album' ? 0 : 2);
   return ok.sort((a, b) => score(a) - score(b))[0]?.id ?? null;
 }
 
 async function search(call: Call, artist: string, title: string): Promise<string | null> {
   const bare = title.replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || title;
-  for (const q of [`album:${bare} artist:${artist}`, `${artist} ${bare}`]) {
+  const first = artist.split(/\s*(?:&|,)\s*/)[0] || artist;
+  // The plain search usually finds it in one call; the filtered one catches the rest.
+  for (const q of [`${artist} ${bare}`, `album:${bare} artist:${first}`]) {
     const r = await call('GET', `/search?${new URLSearchParams({ q, type: 'album', limit: '10' })}`);
     if (r.status !== 200) throw failed('a search', r);
     const found = pickAlbum(((r.data.albums as { items?: Candidate[] })?.items ?? []), artist, title);
@@ -319,8 +337,10 @@ export async function spotifyStatus(env: SpotifyEnv) {
   const r = await row(env.DB);
   const missing = ((await env.DB.prepare(`SELECT id,artist,title FROM albums WHERE status='listen' AND spotify_id='' AND (link IS NULL OR link NOT LIKE '%open.spotify.com/%album/%') ORDER BY created_at DESC`)
     .all<{ id: string; artist: string; title: string }>()).results ?? []);
+  const waiting = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM albums WHERE status='listen' AND spotify_id IS NULL AND (link IS NULL OR link NOT LIKE '%open.spotify.com/%album/%')`).first<{ n: number }>())?.n ?? 0;
   return {
     configured: !!env.SPOTIFY_CLIENT_ID,
+    waiting,
     connected: !!r?.refresh_token && !r.needs_reconnect,
     needsReconnect: !!r?.needs_reconnect,
     user: r?.user_name ?? null,

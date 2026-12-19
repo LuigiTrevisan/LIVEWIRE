@@ -916,7 +916,6 @@ export const pt: Record<string, string> = {
   "Connected as {user}.": "Conectado como {user}.",
   "you": "você",
   "Last updated {when}.": "Atualizada em {when}.",
-  "Still matching some albums. The rest join the playlist within the next few updates.": "Ainda procurando alguns álbuns. O resto entra na playlist nas próximas atualizações.",
   "Open the playlist": "Abrir a playlist",
   "Playlist updated.": "Playlist atualizada.",
   "Update now": "Atualizar agora",
@@ -926,4 +925,8 @@ export const pt: Record<string, string> = {
   "Disconnect Spotify": "Desconectar o Spotify",
   "{n} album not found on Spotify": "{n} álbum não encontrado no Spotify",
   "{n} albums not found on Spotify": "{n} álbuns não encontrados no Spotify",
+  "Looking up {n} more album on Spotify…": "Procurando mais {n} álbum no Spotify…",
+  "Looking up {n} more albums on Spotify…": "Procurando mais {n} álbuns no Spotify…",
+  "{n} album is still being looked up on Spotify. It joins the playlist within the next few minutes.": "{n} álbum ainda está sendo procurado no Spotify. Ele entra na playlist nos próximos minutos.",
+  "{n} albums are still being looked up on Spotify, about a dozen every five minutes. They join the playlist as they are found.": "{n} álbuns ainda estão sendo procurados no Spotify, cerca de uma dúzia a cada cinco minutos. Eles entram na playlist conforme são encontrados.",
 };

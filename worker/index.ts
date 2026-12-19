@@ -446,7 +446,7 @@ export default {
   }
   return res;
  },
- /** Every 15 minutes: finishes matching a long list and catches changes the hook above missed. */
+ /** Every 5 minutes: finishes matching a long list and catches changes the hook above missed. */
  async scheduled(_event:ScheduledController,env:Env,ctx:ExecutionContext):Promise<void>{
   ctx.waitUntil(syncToHear(env).then(()=>undefined,e=>console.warn('[SPOTIFY]',e instanceof Error?e.message:String(e))));
  },

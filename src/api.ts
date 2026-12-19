@@ -22,7 +22,7 @@ import type { TabSong } from './tabs';
 /** The To hear playlist on Spotify, as /api/spotify/status describes it. */
 export interface SpotifyStatus {
  configured:boolean; connected:boolean; needsReconnect:boolean; user:string|null; playlist:string|null;
- lastSync:string|null; error:string|null; pending:boolean; missing:{id:string;artist:string;title:string}[];
+ lastSync:string|null; error:string|null; pending:boolean; waiting:number; missing:{id:string;artist:string;title:string}[];
 }
 
 const KEY='livewire-demo-v1';

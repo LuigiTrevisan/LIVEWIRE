@@ -34,7 +34,9 @@ export function SpotifyLine({ status, onOpen }: { status: SpotifyStatus | null; 
   return <div className="art-finder spotify-line">
     {status.playlist ? <a className="plain-link" href={status.playlist} target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/> {t('Open the playlist in Spotify')}</a> : <span>{t('Making the playlist…')}</span>}
     <button type="button" className="plain-link" onClick={onOpen}>
-      {status.error ? t('Spotify: {why}', { why: status.error }) : status.missing.length ? tn(status.missing.length, '{n} album not found on Spotify', '{n} albums not found on Spotify') : t('Spotify')}
+      {status.error ? t('Spotify: {why}', { why: status.error })
+        : status.waiting ? tn(status.waiting, 'Looking up {n} more album on Spotify…', 'Looking up {n} more albums on Spotify…')
+        : status.missing.length ? tn(status.missing.length, '{n} album not found on Spotify', '{n} albums not found on Spotify') : t('Spotify')}
     </button>
   </div>;
 }
@@ -64,7 +66,7 @@ export function SpotifyModal({ status, onStatus, albums, onEdit, notice, onClose
       </> : <>
         <p>{t('Connected as {user}.', { user: status.user ?? t('you') })} {status.lastSync && t('Last updated {when}.', { when: fmtDate(status.lastSync.slice(0, 10)) })}</p>
         {status.error && <p className="spotify-message">{status.error}</p>}
-        {status.pending && <p>{t('Still matching some albums. The rest join the playlist within the next few updates.')}</p>}
+        {status.waiting > 0 && <p>{tn(status.waiting, '{n} album is still being looked up on Spotify. It joins the playlist within the next few minutes.', '{n} albums are still being looked up on Spotify, about a dozen every five minutes. They join the playlist as they are found.')}</p>}
         <div className="spotify-actions">
           {status.playlist && <a className="primary-button" href={status.playlist} target="_blank" rel="noopener noreferrer"><ExternalLink size={15}/> {t('Open the playlist')}</a>}
           <button type="button" className="ghost-button" disabled={busy} onClick={() => void run(async () => (await api.spotifySync()).status, t('Playlist updated.'))}><RefreshCw size={14}/> {busy ? t('Updating…') : t('Update now')}</button>

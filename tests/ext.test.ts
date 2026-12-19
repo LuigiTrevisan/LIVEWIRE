@@ -18,3 +18,22 @@ describe('matching Spotify albums to LIVEWIRE', () => {
     expect(extCors(req())).toEqual({});
   });
 });
+
+import { artistNames, looseKey, pickAlbum } from '../worker/spotify';
+
+describe('matching albums on Spotify', () => {
+  const c = (id: string, name: string, artists: string[], album_type = 'album') => ({ id, name, album_type, artists: artists.map(n => ({ name: n })) });
+  it('lets curly quotes, commas and "&" go', () => {
+    expect(looseKey('God’s Country')).toBe(looseKey("God's Country"));
+    expect(pickAlbum([c('a', 'God Has Nothing To Do With This, Leave Him Out Of It', ['Backxwash'])], 'Backxwash', 'God Has Nothing to Do With This Leave Him Out of It')).toBe('a');
+  });
+  it('finds albums credited to two artists', () => {
+    expect(artistNames('Cult of Luna & Julie Christmas')).toContain(looseKey('Cult of Luna'));
+    expect(pickAlbum([c('m', 'Mariner', ['Cult of Luna', 'Julie Christmas'])], 'Cult of Luna & Julie Christmas', 'Mariner')).toBe('m');
+    expect(pickAlbum([c('d', 'Da Lama Ao Caos', ['Chico Science & Nação Zumbi'])], 'Chico Science & Nação Zumbi', 'Da lama ao caos')).toBe('d');
+    expect(pickAlbum([c('d', 'Da Lama Ao Caos', ['Chico Science', 'Nação Zumbi'])], 'Chico Science & Nação Zumbi', 'Da lama ao caos')).toBe('d');
+  });
+  it('prefers the album over a single and skips other bands', () => {
+    expect(pickAlbum([c('s', 'Red', ['King Crimson'], 'single'), c('r', 'Red (Expanded Edition)', ['King Crimson']), c('x', 'Red', ['Taylor Swift'])], 'King Crimson', 'Red')).toBe('r');
+  });
+});
