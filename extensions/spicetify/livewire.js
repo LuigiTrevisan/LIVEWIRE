@@ -54,19 +54,105 @@
 
   /* ---------- Spotify's side: what the clicked thing is ---------- */
 
-  const web = path => S.CosmosAsync.get(`https://api.spotify.com/v1/${path}`);
+  /*
+   * Spotify's internals move between versions, so each lookup tries a few ways in turn and keeps the
+   * first answer that has the names in it: the client's own GraphQL queries, its metadata service,
+   * then the Web API through the client's session.
+   */
+  const why = [];
+  const tryEach = async (label, ways) => {
+    const failed = [];
+    for (const [name, way] of ways) {
+      try {
+        const found = await way();
+        if (found) return found;
+        failed.push(`${name}: no answer`);
+      } catch (e) {
+        failed.push(`${name}: ${e?.message || e}`);
+      }
+    }
+    why.push(`${label}: ${failed.join('; ')}`);
+    console.warn('[LIVEWIRE]', label, failed);
+    throw new Error(`Spotify didn't say which ${label} this is.`);
+  };
+  const gql = async (name, variables) => {
+    const query = S.GraphQL?.Definitions?.[name];
+    if (!query) throw new Error('not in this Spotify');
+    const res = await S.GraphQL.Request(query, variables);
+    if (res?.errors?.length) throw new Error(res.errors[0].message);
+    return res?.data;
+  };
+  const locale = () => S.Locale?.getLocale?.() || '';
+  const hex = id => (S.URI.idToHex ? S.URI.idToHex(id) : null);
+  const meta = async (type, id) => {
+    const h = hex(id);
+    if (!h) throw new Error('no hex id');
+    const res = await S.CosmosAsync.get(`https://spclient.wg.spotify.com/metadata/4/${type}/${h}?market=from_token`);
+    if (!res || res.error || res.code) throw new Error(res?.error?.message || `code ${res?.code}`);
+    return res;
+  };
+  const web = async path => {
+    const res = await S.CosmosAsync.get(`https://api.spotify.com/v1/${path}`);
+    if (!res || res.error || res.code) throw new Error(res?.error?.message || `code ${res?.code ?? 'none'}`);
+    return res;
+  };
+  const yearOf = v => {
+    const y = Number.parseInt(String(v ?? '').slice(0, 4), 10);
+    return Number.isFinite(y) && y > 1800 ? y : null;
+  };
+  const named = (artist, title, year, id) =>
+    artist && title ? { artist, title, year, link: id ? `https://open.spotify.com/album/${id}` : null } : null;
 
-  /** The album of an album or a song, filed under the album's own artist. */
+  async function albumById(id) {
+    const uri = `spotify:album:${id}`;
+    return tryEach('album', [
+      ['GraphQL', async () => {
+        const a = (await gql('getAlbum', { uri, locale: locale(), offset: 0, limit: 1 }))?.albumUnion;
+        return named(a?.artists?.items?.[0]?.profile?.name, a?.name, yearOf(a?.date?.isoString ?? a?.date?.year), id);
+      }],
+      ['metadata', async () => {
+        const a = await meta('album', id);
+        return named(a.artist?.[0]?.name, a.name, yearOf(a.date?.year), id);
+      }],
+      ['Web API', async () => {
+        const a = await web(`albums/${id}`);
+        return named(a.artists?.[0]?.name, a.name, yearOf(a.release_date), id);
+      }],
+    ]);
+  }
+
+  /** The album's id from a song: then the album itself is looked up, so it files under the album's own artist. */
+  async function albumOfTrack(id) {
+    const uri = `spotify:track:${id}`;
+    const playing = S.Player?.data?.item;
+    const albumId = await tryEach('song', [
+      ['now playing', async () => (playing?.uri === uri ? S.URI.fromString(playing.album?.uri || playing.metadata?.album_uri || '')?.id : null)],
+      ['GraphQL', async () => {
+        const t = (await gql('getTrack', { uri }))?.trackUnion;
+        return S.URI.fromString(t?.albumOfTrack?.uri || '')?.id;
+      }],
+      ['metadata', async () => {
+        const t = await meta('track', id);
+        const gid = t.album?.gid;
+        return gid && S.URI.hexToId ? S.URI.hexToId(gid) : null;
+      }],
+      ['Web API', async () => (await web(`tracks/${id}`)).album?.id],
+    ]);
+    return albumById(albumId);
+  }
+
   async function albumOf(uri) {
     const parsed = S.URI.fromString(uri);
-    const album = parsed.type === S.URI.Type.ALBUM ? await web(`albums/${parsed.id}`) : (await web(`tracks/${parsed.id}`)).album;
-    const year = Number.parseInt(String(album.release_date || '').slice(0, 4), 10);
-    return {
-      artist: album.artists?.[0]?.name || '',
-      title: album.name,
-      year: Number.isFinite(year) ? year : null,
-      link: album.id ? `https://open.spotify.com/album/${album.id}` : null,
-    };
+    return parsed.type === S.URI.Type.ALBUM ? albumById(parsed.id) : albumOfTrack(parsed.id);
+  }
+
+  async function artistName(uri) {
+    const id = S.URI.fromString(uri).id;
+    return tryEach('artist', [
+      ['GraphQL', async () => (await gql('queryArtistOverview', { uri, locale: locale(), includePrerelease: false }))?.artistUnion?.profile?.name],
+      ['metadata', async () => (await meta('artist', id)).name],
+      ['Web API', async () => (await web(`artists/${id}`)).name],
+    ]);
   }
 
   /* ---------- the popups ---------- */
@@ -138,8 +224,8 @@
   }
 
   async function bandPopup(uri) {
-    const artist = await web(`artists/${S.URI.fromString(uri).id}`);
-    const answer = await call('GET', `/api/ext/band?${new URLSearchParams({ name: artist.name })}`);
+    const name = await artistName(uri);
+    const answer = await call('GET', `/api/ext/band?${new URLSearchParams({ name })}`);
     const today = new Date().toISOString().slice(0, 10);
     const day = d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
     const place = s => [s.venue, s.city].filter(Boolean).join(', ');
@@ -154,11 +240,18 @@
       rows.push(line(a.title, [a.year, STATUS[a.status], a.rating == null ? '' : score(a.rating)].filter(Boolean).join(' · ')));
     }
     if (!rows.length) rows.push(line(answer.band ? 'Nothing here yet' : 'Not in LIVEWIRE', 'No shows or albums of theirs in LIVEWIRE.'));
-    show(artist.name, rows);
+    show(name, rows);
   }
 
   const run = work => async uris => {
-    try { await work(uris[0]); } catch (e) { tell(e.message || String(e), true); }
+    why.length = 0;
+    try {
+      await work(uris[0]);
+    } catch (e) {
+      // When Spotify gave no names, say what each way answered, so the next fix knows where to look.
+      if (why.length) show("Couldn't read this from Spotify", why.map(w => line(w.split(':')[0], w.slice(w.indexOf(':') + 2))));
+      else tell(e.message || String(e), true);
+    }
   };
   const one = test => uris => uris.length === 1 && test(S.URI.fromString(uris[0]).type);
   new S.ContextMenu.Item('Album in LIVEWIRE', run(albumPopup), one(t => t === S.URI.Type.ALBUM || t === S.URI.Type.TRACK), 'album').register();
