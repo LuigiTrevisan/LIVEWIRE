@@ -230,6 +230,8 @@
     const day = d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
     const place = s => [s.venue, s.city].filter(Boolean).join(', ');
     const rows = [];
+    const about = [answer.band?.genre, answer.band?.about].filter(Boolean).join(' · ');
+    if (about) rows.push(el('div', { className: 'lw-detail', textContent: about }));
     for (const s of answer.shows.filter(s => s.date && s.date >= today)) {
       rows.push(line(`Next: ${day(s.date)}`, [place(s), s.ticket === 'purchased' ? 'you have a ticket' : ''].filter(Boolean).join(' · ')));
     }

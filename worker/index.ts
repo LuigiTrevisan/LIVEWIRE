@@ -13,6 +13,7 @@ import { cleanLoudness } from '../src/loudness';
 import { cleanProfile } from '../src/bandProfile';
 import { cleanCoach, COACH_FILES } from '../src/coach';
 import { extCors, extRoute } from './ext';
+import { disconnect, finishLogin, loginUrl, spotifyStatus, SpotifyError, syncToHear } from './spotify';
 import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
@@ -23,7 +24,7 @@ import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, s
 import type { ShareInfo } from '../src/share';
 import { SHARE_PAGE_JS, SHARE_SW_JS } from '../src/shareOffline';
 
-interface Env { DB:D1Database; MEDIA:R2Bucket; ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; /** Only for local testing: a stand-in for Songsterr. */ SONGSTERR_BASE?:string; /** The Client ID of the Spotify extensions' service token (not a secret). */ EXT_CLIENT_ID?:string; }
+interface Env { DB:D1Database; MEDIA:R2Bucket; ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; /** Only for local testing: a stand-in for Songsterr. */ SONGSTERR_BASE?:string; /** The Client ID of the Spotify extensions' service token (not a secret). */ EXT_CLIENT_ID?:string; /** The LIVEWIRE app on Spotify for Developers (PKCE: no secret). */ SPOTIFY_CLIENT_ID?:string; SPOTIFY_API_BASE?:string; SPOTIFY_ACCOUNTS_BASE?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
 function contentDisposition(filename:string):string{
   const clean=filename.replace(/[\r\n"\\]/g,'');
@@ -433,8 +434,26 @@ async function handleShare(request:Request,env:Env,token:string,fileId?:string,p
   return new Response(request.method==='HEAD'?null:html,{headers:{...SHARE_HEADERS,'x-share-expires':share.expires_at,'content-type':'text/html; charset=utf-8','content-security-policy':SHARE_PAGE_CSP}});
 }
 
+/** Writes that can change the To hear list: after one succeeds, the Spotify playlist is brought in line. */
+const TOUCHES_TO_HEAR=/^\/api\/(albums|coach\/pitches|ext\/album|import|bulk)/;
+
 export default {
- async fetch(request:Request,env:Env):Promise<Response>{
+ async fetch(request:Request,env:Env,ctx?:ExecutionContext):Promise<Response>{
+  const res=await handle(request,env,ctx);
+  const path=new URL(request.url).pathname;
+  if(ctx&&request.method!=='GET'&&request.method!=='OPTIONS'&&res.status<400&&TOUCHES_TO_HEAR.test(path)){
+   ctx.waitUntil(syncToHear(env).catch(e=>console.warn('[SPOTIFY]',e instanceof Error?e.message:String(e))));
+  }
+  return res;
+ },
+ /** Every 15 minutes: finishes matching a long list and catches changes the hook above missed. */
+ async scheduled(_event:ScheduledController,env:Env,ctx:ExecutionContext):Promise<void>{
+  ctx.waitUntil(syncToHear(env).then(()=>undefined,e=>console.warn('[SPOTIFY]',e instanceof Error?e.message:String(e))));
+ },
+};
+
+async function handle(request:Request,env:Env,ctx?:ExecutionContext):Promise<Response>{
+  {
   const url=new URL(request.url);
   const shareAsset=url.pathname.match(/^\/s\/(sw|offline)\.js$/);
   if(shareAsset&&request.method==='GET') return shareScript(`${shareAsset[1]}.js`) as Response;
@@ -458,6 +477,32 @@ export default {
   if(!who) return json({error:'Unauthorized. Sign in through the private application gateway.'},401);
   // The coach's key opens the coach's routes and nothing else.
   if(who==='coach'&&!url.pathname.startsWith('/api/coach/')) return json({error:'This key only opens /api/coach/.'},403);
+  if(url.pathname.startsWith('/api/spotify/')){
+   try{
+    if(url.pathname==='/api/spotify/status'&&request.method==='GET') return json(await spotifyStatus(env));
+    if(url.pathname==='/api/spotify/connect'&&request.method==='GET') return Response.redirect(await loginUrl(env,url.origin),302);
+    if(url.pathname==='/api/spotify/callback'&&request.method==='GET'){
+     const back=(q:Record<string,string>)=>Response.redirect(`${url.origin}/?${new URLSearchParams(q)}`,302);
+     const code=url.searchParams.get('code'),state=url.searchParams.get('state');
+     if(url.searchParams.get('error')) return back({spotify:'cancelled'});
+     if(!code||!state) return back({spotify:'error'});
+     try{ await finishLogin(env,url.origin,code,state); }
+     catch(e){ return back({spotify:'error',why:e instanceof Error?e.message.slice(0,200):''}); }
+     ctx?.waitUntil(syncToHear(env,true).catch(e=>console.warn('[SPOTIFY]',e instanceof Error?e.message:String(e))));
+     return back({spotify:'connected'});
+    }
+    if(url.pathname==='/api/spotify/sync'&&request.method==='POST'){
+     const result=await syncToHear(env,true);
+     return json({result,status:await spotifyStatus(env)});
+    }
+    if(url.pathname==='/api/spotify/disconnect'&&request.method==='POST'){ await disconnect(env); return json(await spotifyStatus(env)); }
+    return json({error:'Not found.'},404);
+   }catch(e){
+    if(e instanceof SpotifyError) return json({error:e.message,status:await spotifyStatus(env).catch(()=>null)},e.status>=500?502:e.status);
+    console.error(e);
+    return json({error:'Something went wrong on the server. Try again.'},500);
+   }
+  }
   try {
    await seedIfEmpty(env.DB);
    await ensureNights(env.DB,env.MEDIA);
@@ -1083,5 +1128,5 @@ export default {
     console.error(err);
     return json({error:'Something went wrong on the server. Try again.'},500);
   }
- }
-};
+  }
+}

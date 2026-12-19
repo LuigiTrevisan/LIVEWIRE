@@ -19,6 +19,12 @@ import type { RecentSetlists, SetlistCandidate } from './setlist';
 import type { ShareInfo } from './share';
 import type { TabSong } from './tabs';
 
+/** The To hear playlist on Spotify, as /api/spotify/status describes it. */
+export interface SpotifyStatus {
+ configured:boolean; connected:boolean; needsReconnect:boolean; user:string|null; playlist:string|null;
+ lastSync:string|null; error:string|null; pending:boolean; missing:{id:string;artist:string;title:string}[];
+}
+
 const KEY='livewire-demo-v1';
 const local=()=>typeof window!=='undefined'&&['localhost','127.0.0.1'].includes(location.hostname);
 
@@ -293,6 +299,9 @@ export const api={
   if(local()) return Date.now();
   return (await request<{checked:number}>(`/api/facts/${encodeURIComponent(key)}`,{method:'PUT',body:JSON.stringify({data})})).checked;
  },
+ async spotifyStatus():Promise<SpotifyStatus>{ return request<SpotifyStatus>('/api/spotify/status'); },
+ async spotifySync():Promise<{status:SpotifyStatus}>{ return request<{status:SpotifyStatus}>('/api/spotify/sync',{method:'POST'}); },
+ async spotifyDisconnect():Promise<SpotifyStatus>{ return request<SpotifyStatus>('/api/spotify/disconnect',{method:'POST'}); },
  /** A band's own tabs on Songsterr, each with its guitar tuning. Only through the server: Songsterr sends no CORS headers. */
  async tabs(artist:string):Promise<TabSong[]>{
   if(local()) throw new Error(t('Tunings only work in the deployed app.'));

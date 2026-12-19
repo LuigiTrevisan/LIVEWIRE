@@ -1,5 +1,6 @@
 import { normName } from '../src/status';
 import { cleanCoach } from '../src/coach';
+import { cleanProfile, genreLine, lifeLine } from '../src/bandProfile';
 
 /*
  * What the Spotify extensions (Spicetify on the PC, the Android patch on the phone) may ask LIVEWIRE.
@@ -84,7 +85,7 @@ export async function extRoute(request: Request, db: D1Database, url: URL, json:
   if (url.pathname === '/api/ext/band' && request.method === 'GET') {
     const name = text(url.searchParams.get('name'), 300);
     if (!name) return json({ error: 'A band name is required.' }, 400);
-    const bands = await db.prepare('SELECT id,name,genre,status FROM artists').all<{ id: string; name: string; genre: string | null; status: string }>();
+    const bands = await db.prepare('SELECT id,name,genre,status,profile FROM artists').all<{ id: string; name: string; genre: string | null; status: string; profile: string | null }>();
     const band = (bands.results ?? []).find(a => normName(a.name) === normName(name)) ?? null;
     const shows = band
       ? ((await db.prepare(`SELECT event_date AS date,venue,city,ticket_status AS ticket,rating FROM events WHERE artist_id=? ORDER BY CASE WHEN event_date IS NULL THEN 1 ELSE 0 END,event_date`).bind(band.id)
@@ -94,7 +95,11 @@ export async function extRoute(request: Request, db: D1Database, url: URL, json:
       .filter(a => normName(a.artist) === normName(name))
       .sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999))
       .map(a => ({ title: a.title, year: a.year, status: a.status, rating: a.rating }));
-    return json({ band: band ? { name: band.name, genre: band.genre, status: band.status } : null, shows, albums });
+    // The genre you typed for the band, else MusicBrainz's; and where and when they played.
+    const profile = band ? cleanProfile(band.profile) : null;
+    const genre = band ? (band.genre?.trim() || (profile ? genreLine(profile) : null)) : null;
+    const about = profile ? lifeLine(profile) || null : null;
+    return json({ band: band ? { name: band.name, genre, about, status: band.status } : null, shows, albums });
   }
 
   return null;

@@ -17,6 +17,8 @@ import { Roll } from './Roll';
 import { useAlbumArt } from './useAlbumArt';
 import { api } from './api';
 import { byTuning } from './tabs';
+import { SpotifyLine } from './SpotifyPanel';
+import type { SpotifyStatus } from './api';
 import { factFor, useTabFacts, useTabFill, type TabFill } from './useTabs';
 
 export const money = (n: number, currency = 'BRL') => {
@@ -35,7 +37,9 @@ export function Cover({ album, size = 56 }: { album: CoverSource; size?: number 
   </span>;
 }
 
-export function MusicPage({ albums, artists, events, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onOpen, onEdit, onDelete, onMove, onQueue, onAddBand, onOpenBand }: {
+export function MusicPage({ albums, artists, events, list, onList, query, onQuery, onAdd, onDiscography, onPaste, onScan, onHeard, onOpen, onEdit, onDelete, onMove, onQueue, onAddBand, onOpenBand, spotify, onSpotify }: {
+  /** The To hear playlist on Spotify, shown above that list. */
+  spotify: SpotifyStatus | null; onSpotify: () => void;
   albums: Album[];
   artists: Artist[];
   events: ConcertEvent[];
@@ -131,6 +135,7 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
       { value: 'listen', label: ALBUM_STATUS_LABEL.listen, count: totals.listen },
       { value: 'heard', label: ALBUM_STATUS_LABEL.heard, count: totals.heard },
     ]}/>
+    {list === 'listen' && <SpotifyLine status={spotify} onOpen={onSpotify}/>}
     {albums.some(a => a.status === list) && <div className="sort-row" role="group" aria-label={t('Sort albums')}>
       <button type="button" className={order === 'band' ? 'chosen' : ''} aria-pressed={order === 'band'} onClick={() => setOrder('band')}>{t('By band')}</button>
       <button type="button" className={byRating ? 'chosen' : ''} aria-pressed={byRating} onClick={() => setOrder('rating')}>{t('Best rated')}</button>

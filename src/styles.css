@@ -1270,3 +1270,16 @@ span.thread-art { cursor: default; }
   .sort-row .view-toggle { padding: 2px; }
   .sort-row .view-toggle button { width: 28px; }
 }
+
+/* The To hear playlist on Spotify */
+.spotify-line { margin-top: 10px; }
+.spotify-line .plain-link { display: inline-flex; align-items: center; gap: 6px; }
+.spotify-panel { display: grid; gap: 12px; }
+.spotify-panel p { margin: 0; color: var(--muted); line-height: 1.5; }
+.spotify-message { color: var(--bone) !important; }
+.spotify-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.spotify-actions .primary-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.spotify-head { margin: 8px 0 0; font-size: var(--t-body); }
+.spotify-missing { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.spotify-missing li { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 40px; border-bottom: 1px solid var(--line); }
+.spotify-disconnect { justify-self: start; margin-top: 6px; }

@@ -19,6 +19,7 @@ import type { SetlistSet } from './setlist';
 import { ConfirmDialog } from './components';
 import { AlbumFormModal, type AlbumFormValues } from './AlbumForm';
 import { MusicPage } from './MusicPage';
+import { SpotifyModal, useSpotify } from './SpotifyPanel';
 import { HeardModal, type HeardNext } from './HeardModal';
 import { ScanCheckModal } from './ScanCheck';
 import { DiscographyModal, PasteListModal, type BulkSubmit } from './BulkAlbums';
@@ -67,6 +68,15 @@ function App() {
   const [mobileArchiveOpen, setMobileArchiveOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ items: PosterItem[]; startId: string } | null>(null);
   const [albumList, setAlbumList] = useState<AlbumStatus>('owned');
+  const spotify = useSpotify();
+  // Back from Spotify's sign-in: open the To hear list with the panel, and tidy the address.
+  const [spotifyOpen, setSpotifyOpen] = useState<{ notice: string | null } | null>(() => {
+    const back = new URLSearchParams(location.search).get('spotify');
+    if (!back) return null;
+    const why = new URLSearchParams(location.search).get('why');
+    history.replaceState(null, '', location.pathname);
+    return { notice: back === 'connected' ? t('Spotify is connected. The playlist is being made now.') : back === 'cancelled' ? t('Spotify sign-in was cancelled.') : why || t('Spotify sign-in did not work. Try again.') };
+  });
   const [albumQuery, setAlbumQuery] = useState('');
   const [heardAlbum, setHeardAlbum] = useState<Album | null>(null);
   const [scanCheck, setScanCheck] = useState(false);
@@ -89,6 +99,7 @@ function App() {
     finally { setBusy(false); }
   };
   useEffect(() => { void reload(); }, []);
+  useEffect(() => { if (spotifyOpen?.notice) { setTab('music'); setAlbumList('listen'); } }, []);
   useEffect(() => {
     if (data.offline || !data.attachments) return;
     pinFiles(ticketFilePaths(data.events, data.attachments, today()));
@@ -492,7 +503,8 @@ function App() {
         />}
         {tab === 'music' && <MusicPage albums={albums} artists={data.artists} events={data.events} list={albumList} onList={setAlbumList} query={albumQuery} onQuery={setAlbumQuery}
           onAdd={() => setAlbumForm({ open: true, album: null, status: albumList })} onDiscography={() => setBulk({ kind: 'discography', status: albumList })} onPaste={() => setBulk({ kind: 'paste', status: albumList })} onScan={() => setScanCheck(true)} onHeard={setHeardAlbum} onOpen={a => setAlbumSheetId(a.id)} onEdit={a => setAlbumForm({ open: true, album: a })} onDelete={askDeleteAlbum}
-          onMove={moveAlbum} onQueue={queueAlbum} onAddBand={addBandFromAlbum} onOpenBand={setSelectedArtist}/>}
+          onMove={moveAlbum} onQueue={queueAlbum} onAddBand={addBandFromAlbum} onOpenBand={setSelectedArtist}
+          spotify={spotify.status} onSpotify={() => { void spotify.refresh(); setSpotifyOpen({ notice: null }); }}/>}
         {tab === 'stats' && <StatsPage events={data.events} artists={data.artists} albums={albums} nameOf={nameOf} onOpenEvent={setSelectedEvent} onOpenAlbum={a => setAlbumSheetId(a.id)}/>}
         {tab === 'posters' && <PostersPage items={posters} hasShows={data.events.length > 0} onOpen={(list, i) => setLightbox({ items: list, startId: i.att.id })} onAdd={() => setPosterForm({ open: true })}/>}
         {tab === 'artists' && <BandsPage
@@ -579,6 +591,9 @@ function App() {
       posters={[shareFor.id, ...sameNight(shareFor).map(x => x.event.id)].flatMap(id => attachmentsFor(id)).filter(a => a.kind === 'poster' && !a.key.startsWith('local-'))} onClose={() => setShareFor(null)}/>}
     {bulk?.kind === 'discography' && <DiscographyModal artists={data.artists} albums={albums} initialBands={bulk.bands} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk}/>}
     {bulk?.kind === 'paste' && <PasteListModal artists={data.artists} albums={albums} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk} onBandsOnly={(names, status) => setBulk({ kind: 'discography', bands: names, status })}/>}
+    {spotifyOpen && <SpotifyModal status={spotify.status} onStatus={spotify.setStatus} albums={albums} notice={spotifyOpen.notice}
+      onEdit={a => { setSpotifyOpen(null); setAlbumForm({ open: true, album: a }); }}
+      onClose={() => { setSpotifyOpen(null); void spotify.refresh(); }}/>}
     {heardAlbum && <HeardModal album={heardAlbum} busy={saving} onClose={() => setHeardAlbum(null)} onSubmit={submitHeard}/>}
     {scanCheck && <ScanCheckModal albums={albums} onClose={() => setScanCheck(false)} onOpenAlbum={a => setAlbumForm({ open: true, album: a })} onAdd={addFromScan} onManual={code => { setScanCheck(false); setAlbumForm({ open: true, album: null, status: albumList, barcode: code }); }}/>}
     {sheetAlbum && <AlbumSheet album={sheetAlbum} lists={albums.filter(x => x.id === sheetAlbum.id || findDuplicate([x], sheetAlbum.artist, sheetAlbum.title))}
