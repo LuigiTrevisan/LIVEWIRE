@@ -94,8 +94,10 @@ export async function finishLogin(env: SpotifyEnv, origin: string, code: string,
   const t = await tokenCall(env, {
     grant_type: 'authorization_code', code, redirect_uri: redirectUri(origin), client_id: env.SPOTIFY_CLIENT_ID ?? '', code_verifier: r.oauth_verifier,
   });
-  const me = await fetch(`${api(env)}/me`, { headers: { authorization: `Bearer ${t.access_token}` } });
-  const user = (await me.json().catch(() => ({}))) as { id?: string; display_name?: string };
+  const me = await caller(env, t.access_token)('GET', '/me');
+  // Spotify signs in accounts its API then refuses (no Premium on the app's owner, or an account not in User Management).
+  if (me.status !== 200) throw failed('your account', me);
+  const user = me.data as { id?: string; display_name?: string };
   await save(env.DB, {
     access_token: t.access_token, refresh_token: t.refresh_token ?? r.refresh_token, expires_at: Date.now() + t.expires_in * 1000,
     user_id: user.id ?? null, user_name: user.display_name ?? user.id ?? null,
@@ -129,7 +131,9 @@ function caller(env: SpotifyEnv, token: string): Call {
         await new Promise(r => setTimeout(r, wait * 1000));
         continue;
       }
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const text = await res.text();
+      let data: Record<string, unknown> = {};
+      try { data = JSON.parse(text) as Record<string, unknown>; } catch { data = text.trim() ? { error: { message: text.trim().slice(0, 200) } } : {}; }
       if (res.status === 401) throw new SpotifyError('Spotify asks you to connect again.', 401, true);
       return { status: res.status, data };
     }
