@@ -12,6 +12,7 @@ import { parsePalette } from '../src/posterPalette';
 import { cleanLoudness } from '../src/loudness';
 import { cleanProfile } from '../src/bandProfile';
 import { cleanCoach, COACH_FILES } from '../src/coach';
+import { extCors, extRoute } from './ext';
 import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
 import { SETLIST_API, parseSetlistColumn, parseSetlistFm, planSetlist, setlistSearchUrl, artistSearchUrl, pickSetlistArtist, artistSetlistsUrl, recentShows, predictSetlist, makeFmClient } from '../src/setlist';
@@ -22,7 +23,7 @@ import { isShareToken, makeShareToken, renderSharePage, renderUnavailablePage, s
 import type { ShareInfo } from '../src/share';
 import { SHARE_PAGE_JS, SHARE_SW_JS } from '../src/shareOffline';
 
-interface Env { DB:D1Database; MEDIA:R2Bucket; ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; /** Only for local testing: a stand-in for Songsterr. */ SONGSTERR_BASE?:string; }
+interface Env { DB:D1Database; MEDIA:R2Bucket; ASSETS:Fetcher; ACCESS_TEAM_DOMAIN?:string; ACCESS_AUD?:string; APP_ENV?:string; /** Secret: a free setlist.fm API key. Without it the setlist lookup says it is not set up. */ SETLIST_API_KEY?:string; /** Only for local testing: point the lookup at a stand-in server. */ SETLIST_API_BASE?:string; /** Only for local testing: a stand-in for Songsterr. */ SONGSTERR_BASE?:string; /** The Client ID of the Spotify extensions' service token (not a secret). */ EXT_CLIENT_ID?:string; }
 /** Header values must be ASCII: give old clients a safe name and modern ones the real UTF-8 name (RFC 5987). */
 function contentDisposition(filename:string):string{
   const clean=filename.replace(/[\r\n"\\]/g,'');
@@ -48,11 +49,11 @@ let cachedJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 let cachedIssuer='';
 
 /** Who is asking: you (signed in through Access), the album coach (an Access service token), or nobody. */
-async function authenticate(request: Request, env: Env): Promise<'user'|'coach'|false> {
+async function authenticate(request: Request, env: Env): Promise<'user'|'coach'|'ext'|false> {
   const host = new URL(request.url).hostname;
 
   // Local development only: the deployed Worker sets APP_ENV=production, so this can never open it up.
-  if (env.APP_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1')) return request.headers.get('x-dev-coach') ? 'coach' : 'user';
+  if (env.APP_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1')) return request.headers.get('x-dev-coach') ? 'coach' : request.headers.get('x-dev-ext') ? 'ext' : 'user';
 
   const token = request.headers.get('Cf-Access-Jwt-Assertion');
 
@@ -84,7 +85,8 @@ async function authenticate(request: Request, env: Env): Promise<'user'|'coach'|
       audience: env.ACCESS_AUD
     });
     // A service token's pass names the token (common_name) and no person.
-    if (!payload.email && typeof payload.common_name === 'string') return 'coach';
+    // The Spotify extensions have a token of their own; any other token is the coach's.
+    if (!payload.email && typeof payload.common_name === 'string') return env.EXT_CLIENT_ID && payload.common_name === env.EXT_CLIENT_ID ? 'ext' : 'coach';
 
   } catch (err) {
     console.error('[AUTH] JWT verification failed:', 
@@ -441,8 +443,18 @@ export default {
   const sharePath=url.pathname.match(/^\/s\/([^/]+)(?:\/file\/([^/]+)|\/poster\/([^/]+?)(\/thumb)?)?\/?$/);
   if(sharePath) return handleShare(request,env,sharePath[1],sharePath[2],sharePath[3],!!sharePath[4]);
   if(!url.pathname.startsWith('/api/')) return new Response('Not found',{status:404});
+  // Access lets OPTIONS through to here (Bypass options requests), so this answers them and says nothing else.
+  if(request.method==='OPTIONS'&&url.pathname.startsWith('/api/ext/')) return new Response(null,{status:204,headers:extCors(request)});
   if(request.method==='OPTIONS') return new Response(null,{status:204,headers:{'access-control-allow-origin':url.origin,'access-control-allow-methods':'GET,POST,PATCH,DELETE,OPTIONS','access-control-allow-headers':'content-type'}});
   const who=await authenticate(request,env);
+  if(url.pathname.startsWith('/api/ext/')){
+   const cors=extCors(request);
+   const send=(r:Response)=>{ const h=new Headers(r.headers); for(const [k,v] of Object.entries(cors)) h.set(k,v); return new Response(r.body,{status:r.status,headers:h}); };
+   if(who!=='ext'&&who!=='user') return send(json({error:who==='coach'?'This key only opens /api/coach/.':'Unauthorized. Check the LIVEWIRE key in the extension.'},who?403:401));
+   try{ return send(await extRoute(request,env.DB,url,json,id)??json({error:'Not found'},404)); }
+   catch(e){ console.error('[EXT]',e instanceof Error?e.message:String(e)); return send(json({error:'LIVEWIRE could not do that right now.'},500)); }
+  }
+  if(who==='ext') return json({error:'This key only opens /api/ext/.'},403);
   if(!who) return json({error:'Unauthorized. Sign in through the private application gateway.'},401);
   // The coach's key opens the coach's routes and nothing else.
   if(who==='coach'&&!url.pathname.startsWith('/api/coach/')) return json({error:'This key only opens /api/coach/.'},403);
