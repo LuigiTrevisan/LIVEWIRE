@@ -58,7 +58,8 @@ export interface CreditsState {
  * Credits for the CDs you own and the members of the bands you have seen, read from MusicBrainz in this browser
  * (one request a second, as it asks) and kept on the server so each is read once.
  */
-export function useCredits(albums: Album[], events: ConcertEvent[], artists: Artist[]): CreditsState {
+/** `lists` says whose credits to read: your CDs, and for the thread's missing links the To buy list too. */
+export function useCredits(albums: Album[], events: ConcertEvent[], artists: Artist[], lists: Album['status'][] = ['owned']): CreditsState {
   const [cr, setCr] = useState<Record<string, CreditFact>>({});
   const [ar, setAr] = useState<Record<string, ArtistSheet | NameFact | null>>({});
   const [loaded, setLoaded] = useState(false);
@@ -79,7 +80,7 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
     return () => { live = false; };
   }, []);
 
-  const owned = useMemo(() => albums.filter(a => a.status === 'owned' && isMbid(a.mbid)), [albums]);
+  const owned = useMemo(() => albums.filter(a => lists.includes(a.status) && isMbid(a.mbid)), [albums, lists.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const sheets = useMemo(() => {
     const out: Record<string, CreditSheet> = {};
     for (const a of owned) { const f = cr[a.id]; if (f?.sheet && f.mbid === a.mbid) out[a.id] = f.sheet; }

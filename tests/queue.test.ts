@@ -163,6 +163,48 @@ describe('the thread', () => {
   });
 });
 
+import { bridges, missingFor, missingPair, shelfOf } from '../src/thread';
+
+describe('missing links', () => {
+  // Melvins and Alice in Chains share nobody on your CDs; the Mad Season CD you want shares Layne Staley with one
+  // and the producer Billy Anderson with the other.
+  const owned = [album(1, 'Alice in Chains'), album(4, 'Melvins'), album(5, 'Neurosis')];
+  const want = { ...album(3, 'Mad Season'), status: 'buy' as const };
+  const albums = [...owned, want];
+  const sheets = {
+    a1: sheet([1, 'Alice in Chains'], []),
+    a3: sheet([3, 'Mad Season'], [[33, 'Billy Anderson', ['producer']]]),
+    a4: sheet([4, 'Melvins'], [[33, 'Billy Anderson', ['producer']]]),
+    a5: sheet([5, 'Neurosis'], [[33, 'Billy Anderson', ['producer']]]),
+  };
+  const bands: Record<string, ArtistSheet> = {
+    [id(1)]: { mbid: id(1), name: 'Alice in Chains', members: [{ mbid: id(41), name: 'Layne Staley' }], memberOf: [] },
+    [id(3)]: { mbid: id(3), name: 'Mad Season', members: [{ mbid: id(41), name: 'Layne Staley' }], memberOf: [] },
+  };
+  const shelf = shelfOf(albums, sheets, bands);
+
+  it('keeps CDs you want out of the ordinary thread', () => {
+    expect(findThread(buildGraph(albums, sheets, bands), owned[0], owned[1])).toBeNull();
+  });
+  it('joins two of yours through a CD on To buy, and says they meet nowhere else', () => {
+    const link = missingFor(shelf, owned[0], owned[1])!;
+    expect(link.missing.id).toBe(want.id);
+    expect(link.without).toBeNull();
+    expect(link.steps.some(s => s.node.album?.id === want.id)).toBe(true);
+    expect(tell(link.steps).links.map(fill)).toContain('Billy Anderson worked on T3 (producer).');
+  });
+  it('finds such a pair by itself, and counts what each CD would bring in', () => {
+    const pair = missingPair(shelf, () => 0)!;
+    expect(pair.missing.id).toBe(want.id);
+    expect(pair.without).toBeNull();
+    // Melvins and Neurosis already meet through their producer: the Mad Season CD brings Alice in Chains to them.
+    expect(bridges(shelf)).toEqual([{ album: want, joins: 1 }]);
+  });
+  it('does not offer a CD that only makes the thread longer', () => {
+    expect(missingFor(shelf, owned[1], owned[2])).toBeNull();
+  });
+});
+
 import { firstAlbum } from '../src/bandCover';
 describe('a cover for a band you have no album by', () => {
   it('takes the first studio album, not a live record or a compilation', () => {

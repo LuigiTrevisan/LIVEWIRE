@@ -13,7 +13,10 @@ export interface Graph { nodes: Map<string, Node>; links: Map<string, Map<string
 const albumKey = (a: Album) => `al:${a.id}`;
 const artistKey = (mbid: string) => `ar:${mbid}`;
 
-export function buildGraph(albums: Album[], sheets: Record<string, CreditSheet>, bands: Record<string, ArtistSheet>): Graph {
+/** Only CDs you own are part of the thread, unless a caller asks for more (the missing links add one from To buy). */
+const onShelf = (a: Album) => a.status === 'owned';
+
+export function buildGraph(albums: Album[], sheets: Record<string, CreditSheet>, bands: Record<string, ArtistSheet>, include: (a: Album) => boolean = onShelf): Graph {
   const nodes = new Map<string, Node>();
   const links = new Map<string, Map<string, Edge>>();
   const node = (id: string, name: string, album?: Album) => { if (!nodes.has(id)) nodes.set(id, { id, name, album }); };
@@ -27,7 +30,7 @@ export function buildGraph(albums: Album[], sheets: Record<string, CreditSheet>,
     links.set(a, ea); links.set(b, eb);
   };
   for (const album of albums) {
-    const s = album.status === 'owned' ? sheets[album.id] : undefined;
+    const s = include(album) ? sheets[album.id] : undefined;
     if (!s) continue;
     node(albumKey(album), album.title, album);
     for (const a of s.artists) { node(artistKey(a.mbid), a.name); link(albumKey(album), artistKey(a.mbid), { kind: 'by' }); }
@@ -129,4 +132,103 @@ export function surprisePair(g: Graph, albums: Album[], random: () => number = M
     }
   }
   return null;
+}
+
+/* ---------- missing links: CDs on your To buy list that would join two of yours ---------- */
+
+/**
+ * A thread between two of your CDs that runs through one you don't own yet, and how far apart the two are without it
+ * (null when nothing else joins them).
+ */
+export interface MissingLink { missing: Album; first: Album; last: Album; steps: Step[]; without: number | null }
+
+/** The graph of your CDs and the bands' members, and how to add one CD from To buy to it. */
+export interface Shelf { owned: Album[]; wanted: Album[]; graph: Graph; withOne: (x: Album) => Graph }
+
+export function shelfOf(albums: Album[], sheets: Record<string, CreditSheet>, bands: Record<string, ArtistSheet>): Shelf {
+  const owned = albums.filter(a => a.status === 'owned' && sheets[a.id]);
+  const wanted = albums.filter(a => a.status === 'buy' && sheets[a.id]);
+  const graph = buildGraph(owned, sheets, bands);
+  const withOne = (x: Album) => buildGraph([...owned, x], sheets, bands, a => a.status === 'owned' || a.id === x.id);
+  return { owned, wanted, graph, withOne };
+}
+
+/** Steps between two CDs, counted the way the thread tells them (a CD and its own band fold into one). */
+const told = (steps: Step[]) => tell(steps).links.length;
+
+function linkThrough(shelf: Shelf, x: Album, a: Album, b: Album, gx = shelf.withOne(x)): MissingLink | null {
+  const steps = findThread(gx, a, b);
+  if (!steps || !steps.some(st => st.node.album?.id === x.id)) return null;
+  const mine = findThread(shelf.graph, a, b);
+  return { missing: x, first: a, last: b, steps, without: mine ? told(mine) : null };
+}
+
+/** The CD from To buy that joins these two of yours best: one that links them when nothing else does, else the shortest. */
+export function missingFor(shelf: Shelf, a: Album, b: Album): MissingLink | null {
+  const mine = findThread(shelf.graph, a, b);
+  let best: MissingLink | null = null;
+  for (const x of shelf.wanted) {
+    const link = linkThrough(shelf, x, a, b);
+    if (!link) continue;
+    if (mine && told(link.steps) >= told(mine)) continue;
+    if (!best || told(link.steps) < told(best.steps)) best = link;
+  }
+  return best;
+}
+
+/**
+ * Two of your CDs that a CD on To buy brings together: ones that nothing else joins come first, then ones it brings
+ * at least three steps closer.
+ */
+export function missingPair(shelf: Shelf, random: () => number = Math.random): MissingLink | null {
+  const shuffle = <T,>(xs: T[]) => [...xs].sort(() => random() - 0.5);
+  let fallback: MissingLink | null = null;
+  for (const x of shuffle(shelf.wanted).slice(0, 16)) {
+    const gx = shelf.withOne(x);
+    const near = walk(gx, albumKey(x)).dist;
+    const close = shelf.owned.filter(a => (near.get(albumKey(a)) ?? 99) <= 6);
+    for (const a of shuffle(close).slice(0, 8)) {
+      const mine = walk(shelf.graph, albumKey(a)).dist;
+      const via = (b: Album) => (near.get(albumKey(a)) ?? 99) + (near.get(albumKey(b)) ?? 99);
+      const others = shuffle(close.filter(b => b.id !== a.id && b.artist !== a.artist));
+      const apart = others.find(b => !mine.has(albumKey(b)));
+      if (apart) {
+        const link = linkThrough(shelf, x, a, apart, gx);
+        if (link) return link;
+      }
+      if (!fallback) {
+        const closer = others.find(b => (mine.get(albumKey(b)) ?? 0) >= via(b) + 3);
+        if (closer) fallback = linkThrough(shelf, x, a, closer, gx);
+      }
+    }
+  }
+  return fallback;
+}
+
+/**
+ * For each CD on To buy, how many of your CDs it would bring into the thread: CDs that it connects to the largest
+ * group of joined CDs it touches, which nothing joins to them now. Most first; only the ones that bring any.
+ */
+export function bridges(shelf: Shelf): { album: Album; joins: number }[] {
+  const group = new Map<string, number>();
+  const size: number[] = [];
+  for (const id of shelf.graph.nodes.keys()) {
+    if (group.has(id)) continue;
+    const n = size.length;
+    const { dist } = walk(shelf.graph, id);
+    let cds = 0;
+    for (const k of dist.keys()) { group.set(k, n); if (shelf.graph.nodes.get(k)?.album) cds++; }
+    size.push(cds);
+  }
+  const out: { album: Album; joins: number }[] = [];
+  for (const x of shelf.wanted) {
+    const gx = shelf.withOne(x);
+    const touched = new Set<number>();
+    // Everything the new CD reaches, people only it names included, and which of today's groups that is.
+    for (const k of walk(gx, albumKey(x)).dist.keys()) { const g = group.get(k); if (g !== undefined && size[g] > 0) touched.add(g); }
+    const sizes = [...touched].map(g => size[g]).sort((p, q) => q - p);
+    const joins = sizes.slice(1).reduce((sum, n) => sum + n, 0);
+    if (joins > 0) out.push({ album: x, joins });
+  }
+  return out.sort((p, q) => q.joins - p.joins || p.album.title.localeCompare(q.album.title));
 }

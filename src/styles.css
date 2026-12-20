@@ -1283,3 +1283,14 @@ span.thread-art { cursor: default; }
 .spotify-missing { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .spotify-missing li { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 40px; border-bottom: 1px solid var(--line); }
 .spotify-disconnect { justify-self: start; margin-top: 6px; }
+
+/* The thread's missing links: a CD from To buy sits in the chain without its colour until you own it. */
+.thread-mode { padding: 0 18px; margin: 0 0 8px; }
+.thread-art.wanted { filter: grayscale(1); opacity: .55; }
+.thread-links li.wanted .thread-said small { color: var(--bone); }
+.thread-without { margin: 14px 0 0; text-align: center; color: var(--muted); font-size: 14px; }
+.thread-ranked { padding: 8px 18px 4px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13.5px; }
+.thread-ranked p { margin: 0 0 4px; }
+.thread-ranked ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.thread-ranked li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.thread-ranked .plain-link { text-align: left; }

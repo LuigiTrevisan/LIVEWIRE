@@ -7,21 +7,48 @@ import { norm } from './format';
 import type { Album, Artist, ConcertEvent } from './types';
 import { useCredits } from './useCredits';
 import { useBandCovers } from './bandCover';
-import { buildGraph, findThread, surprisePair, tell, type Sentence, type Told } from './thread';
+import { bridges, buildGraph, findThread, missingFor, missingPair, shelfOf, surprisePair, tell, type MissingLink, type Sentence, type Told } from './thread';
+
+/** Whose credits the thread reads: your CDs, and To buy for the missing links. */
+const LISTS: Album['status'][] = ['owned', 'buy'];
 
 /** The thread: the people who connect two of your CDs, told as plain sentences between them. */
 export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
   albums: Album[]; events: ConcertEvent[]; artists: Artist[]; onOpenAlbum: (a: Album) => void; onClose: () => void;
 }) {
-  const c = useCredits(albums, events, artists);
+  const c = useCredits(albums, events, artists, LISTS);
   const graph = useMemo(() => buildGraph(albums, c.sheets, c.bands), [albums, c.sheets, c.bands]);
+  // Missing links: the same CDs, plus one from To buy at a time.
+  const [mode, setMode] = useState<'mine' | 'missing'>('mine');
+  const shelf = useMemo(() => shelfOf(albums, c.sheets, c.bands), [albums, c.sheets, c.bands]);
+  const ranked = useMemo(() => (mode === 'missing' ? bridges(shelf).slice(0, 3) : []), [mode, shelf]);
+  const [missing, setMissing] = useState<MissingLink | null>(null);
   const threadable = useMemo(() => albums.filter(a => graph.nodes.has(`al:${a.id}`)).sort((x, y) => x.artist.localeCompare(y.artist) || x.title.localeCompare(y.title)), [albums, graph]);
   const [pair, setPair] = useState<[Album | null, Album | null]>([null, null]);
   const [picking, setPicking] = useState<0 | 1 | null>(null);
   const [round, setRound] = useState(0);
   const isTop = useDialogLayer();
 
-  const surprise = () => { const p = surprisePair(graph, threadable); if (p) { setPair(p); setRound(r => r + 1); } };
+  const surprise = () => {
+    if (mode === 'missing') {
+      const m = missingPair(shelf);
+      setMissing(m);
+      if (m) setPair([m.first, m.last]);
+      setRound(r => r + 1);
+      return;
+    }
+    const p = surprisePair(graph, threadable); if (p) { setPair(p); setRound(r => r + 1); }
+  };
+  const switchTo = (m: 'mine' | 'missing') => {
+    if (m === mode) return;
+    setMode(m);
+    if (m === 'missing') {
+      const found = missingPair(shelf);
+      setMissing(found);
+      if (found) setPair([found.first, found.last]);
+    } else setMissing(null);
+    setRound(r => r + 1);
+  };
   // A first pair as soon as there is something to thread.
   const started = useRef(false);
   useEffect(() => { if (!started.current && threadable.length > 1) { started.current = true; surprise(); } }, [threadable.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -35,7 +62,11 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
   }, [picking]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [a, b] = pair;
-  const steps = a && b && a.id !== b.id ? findThread(graph, a, b) : null;
+  // A pair picked by hand in missing links gets the CD from To buy that joins it best.
+  const link = mode === 'missing' && a && b && a.id !== b.id
+    ? (missing && missing.first.id === a.id && missing.last.id === b.id ? missing : missingFor(shelf, a, b))
+    : null;
+  const steps = mode === 'missing' ? link?.steps ?? null : a && b && a.id !== b.id ? findThread(graph, a, b) : null;
   const told = steps ? tell(steps) : null;
   const left = c.todo.cds + c.todo.bands;
 
@@ -43,6 +74,10 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
     <div className="thread-top">
       <h1>{t('The thread')}</h1>
       <button type="button" className="icon-button" aria-label={t('Close')} onClick={onClose}><X size={18}/></button>
+    </div>
+    <div className="sort-row thread-mode" role="group" aria-label={t('Which thread')}>
+      <button type="button" className={mode === 'mine' ? 'chosen' : ''} aria-pressed={mode === 'mine'} onClick={() => switchTo('mine')}>{t('Your CDs')}</button>
+      <button type="button" className={mode === 'missing' ? 'chosen' : ''} aria-pressed={mode === 'missing'} onClick={() => switchTo('missing')}>{t('Missing links')}</button>
     </div>
     <div className="thread-pick">
       {[0, 1].map(i => {
@@ -56,9 +91,18 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
 
     <div className="thread-board">
       {told
-        ? <Board key={`${a!.id}|${b!.id}|${round}`} told={told} library={albums} onOpenAlbum={onOpenAlbum}/>
+        ? <>
+          <Board key={`${a!.id}|${b!.id}|${round}|${mode}`} told={told} library={albums} missingId={link?.missing.id} onOpenAlbum={onOpenAlbum}/>
+          {link && <p className="thread-without">{link.without === null
+            ? t('Without {album}, nothing joins these two.', { album: link.missing.title })
+            : tn(link.without, 'Without {album}, they are {n} step apart.', 'Without {album}, they are {n} steps apart.', { album: link.missing.title })}</p>}
+        </>
         : <div className="thread-empty">
-          {threadable.length < 2
+          {mode === 'missing'
+            ? <p>{shelf.wanted.length === 0
+              ? t('This needs the credits of CDs on your To buy list. Read them below.')
+              : a && b && a.id !== b.id ? t('No CD on your To buy list brings these two closer.') : t('No CD on your To buy list joins two of yours yet.')}</p>
+            : threadable.length < 2
             ? <p>{t('This needs the credits of your CDs, and not enough have been read yet.')}</p>
             : a && b && a.id !== b.id
               ? <p>{t('Nothing connects these two yet. Reading more credits can change that.')}</p>
@@ -66,11 +110,21 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
         </div>}
     </div>
 
+    {mode === 'missing' && ranked.length > 0 && <div className="thread-ranked">
+      <p>{t('On your To buy list, these would bring the most of your CDs into the thread:')}</p>
+      <ul>
+        {ranked.map(r => <li key={r.album.id}><button type="button" className="plain-link" onClick={() => onOpenAlbum(r.album)}>
+          <b>{r.album.title}</b> · {r.album.artist}</button> <span>{tn(r.joins, '{n} CD', '{n} CDs')}</span></li>)}
+      </ul>
+    </div>}
+
     <div className="thread-foot">
       {c.progress && !c.progress.stopped
         ? <><span>{t('Reading credits… {done} of {total}', { done: c.progress.done, total: c.progress.total })}</span><button type="button" className="plain-link" onClick={c.stop}>{t('Stop')}</button></>
         : <>
-          <span>{tn(threadable.length, 'Based on the credits of {n} CD.', 'Based on the credits of {n} CDs.')}</span>
+          <span>{mode === 'missing'
+            ? t('Based on the credits of {n} CDs and {m} on your To buy list.', { n: shelf.owned.length, m: shelf.wanted.length })
+            : tn(threadable.length, 'Based on the credits of {n} CD.', 'Based on the credits of {n} CDs.')}</span>
           {c.loaded && left > 0 && <button type="button" className="plain-link" onClick={c.readAll}>{t('Read more credits ({n} left)', { n: left })}</button>}
           {c.progress?.stopped && <span className="art-warn">{t('Stopped: {why}', { why: c.progress.stopped })}</span>}
         </>}
@@ -100,7 +154,7 @@ function libraryAlbum(library: Album[], band: string, skip: Set<string>): Album 
   return [...mine].sort((x, y) => Number(skip.has(x.id)) - Number(skip.has(y.id)) || rank(x) - rank(y))[0] ?? null;
 }
 
-function Board({ told, library, onOpenAlbum }: { told: Told; library: Album[]; onOpenAlbum: (a: Album) => void }) {
+function Board({ told, library, missingId, onOpenAlbum }: { told: Told; library: Album[]; missingId?: string; onOpenAlbum: (a: Album) => void }) {
   const skip = new Set([told.first.id, told.last.id]);
   const picks = told.links.map(l => l.about.album ?? (l.about.band ? libraryAlbum(library, l.about.band.name, skip) : null));
   const fetched = useBandCovers(told.links.flatMap((l, i) => (!picks[i] && l.about.band ? [l.about.band.mbid] : [])));
@@ -114,12 +168,15 @@ function Board({ told, library, onOpenAlbum }: { told: Told; library: Album[]; o
       {told.links.map((l, i) => {
         const mine = picks[i];
         const theirs = !mine && l.about.band ? fetched[l.about.band.mbid] : null;
-        const caption = mine ? [mine.title, mine.year].filter(Boolean).join(', ') : theirs ? [theirs.title, theirs.year].filter(Boolean).join(', ') : '';
+        // Any CD in the chain you don't own is drawn without its colour; the missing link itself says so.
+        const wanted = !!mine && mine.status !== 'owned';
+        const caption = mine && mine.id === missingId ? t('Not on your shelf yet')
+          : mine ? [mine.title, mine.year].filter(Boolean).join(', ') : theirs ? [theirs.title, theirs.year].filter(Boolean).join(', ') : '';
         const art = mine
-          ? <button type="button" className="thread-art" onClick={() => onOpenAlbum(mine)} aria-label={t('Open {name}', { name: `${mine.artist} — ${mine.title}` })}><Cover album={mine} size={48}/></button>
+          ? <button type="button" className={wanted ? 'thread-art wanted' : 'thread-art'} onClick={() => onOpenAlbum(mine)} aria-label={t('Open {name}', { name: `${mine.artist} — ${mine.title}` })}><Cover album={mine} size={48}/></button>
           : theirs ? <span className="thread-art"><Cover album={{ mbid: theirs.rg, title: theirs.title }} size={48}/></span>
           : <span className="thread-art empty" aria-hidden="true"/>;
-        return <li key={i} style={{ '--i': i + 1 } as CSSProperties}>
+        return <li key={i} className={wanted ? 'wanted' : undefined} style={{ '--i': i + 1 } as CSSProperties}>
           {art}
           <span className="thread-said"><Said s={l}/>{caption && <small>{caption}</small>}</span>
         </li>;
