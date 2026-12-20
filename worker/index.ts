@@ -101,6 +101,25 @@ async function authenticate(request: Request, env: Env): Promise<'user'|'coach'|
 /** The coach's routes: everything it reads at the start of a session and writes as it goes. */
 async function coachRoute(request:Request,env:Env,url:URL):Promise<Response|null>{
   const db=env.DB;
+  // MusicBrainz credits read outside the browser (when it keeps turning the browser away): only credit sheets of
+  // your CDs (cr:) and band or person sheets (ar:), the same facts the app keeps when it reads them itself.
+  if(url.pathname==='/api/coach/facts'&&request.method==='POST'){
+    let body:{facts?:Record<string,unknown>};
+    try{ body=await request.json() as {facts?:Record<string,unknown>}; }catch{ return json({error:'Send JSON.'},400); }
+    const entries=Object.entries(body.facts??{});
+    if(!entries.length||entries.length>200) return json({error:'Send 1 to 200 facts.'},400);
+    const albumIds=new Set(((await db.prepare('SELECT id FROM albums').all<{id:string}>()).results??[]).map(r=>r.id));
+    const now=Date.now();
+    const writes:D1PreparedStatement[]=[];
+    for(const [key,data] of entries){
+      const ok=/^ar:[0-9a-f-]{36}$/.test(key)||(/^cr:/.test(key)&&albumIds.has(key.slice(3)));
+      const text=JSON.stringify(data);
+      if(!ok||text.length>200_000) return json({error:`Not a credits fact: ${key.slice(0,60)}`},400);
+      writes.push(db.prepare('INSERT INTO facts(key,data,checked_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data,checked_at=excluded.checked_at').bind(key,text,now));
+    }
+    await db.batch(writes);
+    return json({saved:writes.length});
+  }
   if(url.pathname==='/api/coach/sync'&&request.method==='GET'){
     const [files,albums,artists,events]=await Promise.all([
       db.prepare('SELECT name,body,updated_at FROM coach_files').all<{name:string;body:string;updated_at:number}>(),
