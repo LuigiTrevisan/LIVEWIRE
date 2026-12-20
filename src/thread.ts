@@ -176,59 +176,45 @@ export function missingFor(shelf: Shelf, a: Album, b: Album): MissingLink | null
   return best;
 }
 
-/**
- * Two of your CDs that a CD on To buy brings together: ones that nothing else joins come first, then ones it brings
- * at least three steps closer.
- */
-export function missingPair(shelf: Shelf, random: () => number = Math.random): MissingLink | null {
-  const shuffle = <T,>(xs: T[]) => [...xs].sort(() => random() - 0.5);
-  let fallback: MissingLink | null = null;
-  for (const x of shuffle(shelf.wanted).slice(0, 16)) {
-    const gx = shelf.withOne(x);
-    const near = walk(gx, albumKey(x)).dist;
-    const close = shelf.owned.filter(a => (near.get(albumKey(a)) ?? 99) <= 6);
-    for (const a of shuffle(close).slice(0, 8)) {
-      const mine = walk(shelf.graph, albumKey(a)).dist;
-      const via = (b: Album) => (near.get(albumKey(a)) ?? 99) + (near.get(albumKey(b)) ?? 99);
-      const others = shuffle(close.filter(b => b.id !== a.id && b.artist !== a.artist));
-      const apart = others.find(b => !mine.has(albumKey(b)));
-      if (apart) {
-        const link = linkThrough(shelf, x, a, apart, gx);
-        if (link) return link;
-      }
-      if (!fallback) {
-        const closer = others.find(b => (mine.get(albumKey(b)) ?? 0) >= via(b) + 3);
-        if (closer) fallback = linkThrough(shelf, x, a, closer, gx);
-      }
-    }
-  }
-  return fallback;
-}
+/** One CD on To buy, how many pairs of your CDs it would bring closer, and the pair it helps most. */
+export interface Shortcut { album: Album; pairs: number; a: Album; b: Album; gain: number }
 
 /**
- * For each CD on To buy, how many of your CDs it would bring into the thread: CDs that it connects to the largest
- * group of joined CDs it touches, which nothing joins to them now. Most first; only the ones that bring any.
+ * For each CD on To buy, the pairs of your CDs whose thread it would shorten by at least one person (two steps),
+ * leaving out pairs where it is just another album by one of the two bands. Most pairs first.
  */
-export function bridges(shelf: Shelf): { album: Album; joins: number }[] {
-  const group = new Map<string, number>();
-  const size: number[] = [];
-  for (const id of shelf.graph.nodes.keys()) {
-    if (group.has(id)) continue;
-    const n = size.length;
-    const { dist } = walk(shelf.graph, id);
-    let cds = 0;
-    for (const k of dist.keys()) { group.set(k, n); if (shelf.graph.nodes.get(k)?.album) cds++; }
-    size.push(cds);
-  }
-  const out: { album: Album; joins: number }[] = [];
+export function shortcuts(shelf: Shelf): Shortcut[] {
+  const mine = new Map(shelf.owned.map(a => [a.id, walk(shelf.graph, albumKey(a)).dist]));
+  const out: Shortcut[] = [];
   for (const x of shelf.wanted) {
-    const gx = shelf.withOne(x);
-    const touched = new Set<number>();
-    // Everything the new CD reaches, people only it names included, and which of today's groups that is.
-    for (const k of walk(gx, albumKey(x)).dist.keys()) { const g = group.get(k); if (g !== undefined && size[g] > 0) touched.add(g); }
-    const sizes = [...touched].map(g => size[g]).sort((p, q) => q - p);
-    const joins = sizes.slice(1).reduce((sum, n) => sum + n, 0);
-    if (joins > 0) out.push({ album: x, joins });
+    const near = walk(shelf.withOne(x), albumKey(x)).dist;
+    const close = shelf.owned.filter(a => near.has(albumKey(a)) && a.artist !== x.artist);
+    let pairs = 0;
+    let best: { a: Album; b: Album; gain: number; via: number } | null = null;
+    for (let i = 0; i < close.length; i++) {
+      for (let j = i + 1; j < close.length; j++) {
+        const a = close[i], b = close[j];
+        if (a.artist === b.artist) continue;
+        const via = near.get(albumKey(a))! + near.get(albumKey(b))!;
+        const without = mine.get(a.id)?.get(albumKey(b)) ?? Infinity;
+        const gain = without - via;
+        if (gain < 2) continue;
+        pairs++;
+        if (!best || gain > best.gain || (gain === best.gain && via < best.via)) best = { a, b, gain, via };
+      }
+    }
+    if (best) out.push({ album: x, pairs, a: best.a, b: best.b, gain: best.gain });
   }
-  return out.sort((p, q) => q.joins - p.joins || p.album.title.localeCompare(q.album.title));
+  return out.sort((p, q) => q.pairs - p.pairs || q.gain - p.gain || p.album.title.localeCompare(q.album.title));
+}
+
+/** Two of your CDs that a CD on To buy brings much closer: one of the CDs that shorten the most, at random. */
+export function missingPair(shelf: Shelf, random: () => number = Math.random, list: Shortcut[] = shortcuts(shelf)): MissingLink | null {
+  const top = list.slice(0, 12);
+  for (let tries = 0; tries < top.length; tries++) {
+    const pick = top[Math.floor(random() * top.length)];
+    const link = linkThrough(shelf, pick.album, pick.a, pick.b);
+    if (link) return link;
+  }
+  return null;
 }

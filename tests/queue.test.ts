@@ -163,7 +163,7 @@ describe('the thread', () => {
   });
 });
 
-import { bridges, missingFor, missingPair, shelfOf } from '../src/thread';
+import { missingFor, missingPair, shelfOf, shortcuts } from '../src/thread';
 
 describe('missing links', () => {
   // Melvins and Alice in Chains share nobody on your CDs; the Mad Season CD you want shares Layne Staley with one
@@ -197,8 +197,11 @@ describe('missing links', () => {
     const pair = missingPair(shelf, () => 0)!;
     expect(pair.missing.id).toBe(want.id);
     expect(pair.without).toBeNull();
-    // Melvins and Neurosis already meet through their producer: the Mad Season CD brings Alice in Chains to them.
-    expect(bridges(shelf)).toEqual([{ album: want, joins: 1 }]);
+    // Melvins and Neurosis already meet through their producer; the Mad Season CD joins Alice in Chains to each.
+    const [cut] = shortcuts(shelf);
+    expect(cut.album.id).toBe(want.id);
+    expect(cut.pairs).toBe(2);
+    expect(cut.gain).toBe(Infinity);
   });
   it('does not offer a CD that only makes the thread longer', () => {
     expect(missingFor(shelf, owned[1], owned[2])).toBeNull();

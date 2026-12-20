@@ -938,7 +938,9 @@ export const pt: Record<string, string> = {
   "This needs the credits of CDs on your To buy list. Read them below.": "Isso precisa dos créditos dos CDs da sua lista Para comprar. Leia-os abaixo.",
   "No CD on your To buy list brings these two closer.": "Nenhum CD da sua lista Para comprar aproxima esses dois.",
   "No CD on your To buy list joins two of yours yet.": "Nenhum CD da sua lista Para comprar une dois dos seus ainda.",
-  "On your To buy list, these would bring the most of your CDs into the thread:": "Da sua lista Para comprar, estes trariam mais CDs seus para o fio:",
+  "On your To buy list, these would bring the most pairs of your CDs closer:": "Da sua lista Para comprar, estes aproximariam mais pares dos seus CDs:",
+  "{n} pair": "{n} par",
+  "{n} pairs": "{n} pares",
   "Based on the credits of {n} CDs and {m} on your To buy list.": "Com base nos créditos de {n} CDs e {m} da sua lista Para comprar.",
   "Not on your shelf yet": "Ainda não está na sua estante",
 };

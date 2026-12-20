@@ -7,7 +7,7 @@ import { norm } from './format';
 import type { Album, Artist, ConcertEvent } from './types';
 import { useCredits } from './useCredits';
 import { useBandCovers } from './bandCover';
-import { bridges, buildGraph, findThread, missingFor, missingPair, shelfOf, surprisePair, tell, type MissingLink, type Sentence, type Told } from './thread';
+import { buildGraph, findThread, missingFor, missingPair, shelfOf, shortcuts, surprisePair, tell, type MissingLink, type Sentence, type Told } from './thread';
 
 /** Whose credits the thread reads: your CDs, and To buy for the missing links. */
 const LISTS: Album['status'][] = ['owned', 'buy'];
@@ -21,7 +21,8 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
   // Missing links: the same CDs, plus one from To buy at a time.
   const [mode, setMode] = useState<'mine' | 'missing'>('mine');
   const shelf = useMemo(() => shelfOf(albums, c.sheets, c.bands), [albums, c.sheets, c.bands]);
-  const ranked = useMemo(() => (mode === 'missing' ? bridges(shelf).slice(0, 3) : []), [mode, shelf]);
+  const cuts = useMemo(() => (mode === 'missing' ? shortcuts(shelf) : []), [mode, shelf]);
+  const ranked = cuts.slice(0, 3);
   const [missing, setMissing] = useState<MissingLink | null>(null);
   const threadable = useMemo(() => albums.filter(a => graph.nodes.has(`al:${a.id}`)).sort((x, y) => x.artist.localeCompare(y.artist) || x.title.localeCompare(y.title)), [albums, graph]);
   const [pair, setPair] = useState<[Album | null, Album | null]>([null, null]);
@@ -31,7 +32,7 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
 
   const surprise = () => {
     if (mode === 'missing') {
-      const m = missingPair(shelf);
+      const m = missingPair(shelf, Math.random, cuts);
       setMissing(m);
       if (m) setPair([m.first, m.last]);
       setRound(r => r + 1);
@@ -43,7 +44,7 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
     if (m === mode) return;
     setMode(m);
     if (m === 'missing') {
-      const found = missingPair(shelf);
+      const found = missingPair(shelf, Math.random, shortcuts(shelf));
       setMissing(found);
       if (found) setPair([found.first, found.last]);
     } else setMissing(null);
@@ -111,10 +112,10 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
     </div>
 
     {mode === 'missing' && ranked.length > 0 && <div className="thread-ranked">
-      <p>{t('On your To buy list, these would bring the most of your CDs into the thread:')}</p>
+      <p>{t('On your To buy list, these would bring the most pairs of your CDs closer:')}</p>
       <ul>
         {ranked.map(r => <li key={r.album.id}><button type="button" className="plain-link" onClick={() => onOpenAlbum(r.album)}>
-          <b>{r.album.title}</b> · {r.album.artist}</button> <span>{tn(r.joins, '{n} CD', '{n} CDs')}</span></li>)}
+          <b>{r.album.title}</b> · {r.album.artist}</button> <span>{tn(r.pairs, '{n} pair', '{n} pairs')}</span></li>)}
       </ul>
     </div>}
 
