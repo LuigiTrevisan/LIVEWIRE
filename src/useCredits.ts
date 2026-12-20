@@ -134,10 +134,23 @@ export function useCredits(albums: Album[], events: ConcertEvent[], artists: Art
       const knownArtists = new Set(Object.keys(ar));
       const read: ArtistSheet[] = [];
       try {
+        let skipped = 0;
         for (const a of cdsToRead) {
           if (cancel.current) break;
-          const list = await get(releasesUrl(a.mbid!));
-          if (list === null) throw new Error(t('MusicBrainz is not answering right now.'));
+          // MusicBrainz turns away a browser that asks a lot for a while. Waiting longer each time gets it back;
+          // a CD it still won't answer for is left for the next run instead of stopping this one.
+          let list = await get(releasesUrl(a.mbid!));
+          for (const wait of [10_000, 30_000, 60_000]) {
+            if (list !== null || cancel.current) break;
+            await new Promise(r => setTimeout(r, wait));
+            list = await get(releasesUrl(a.mbid!));
+          }
+          if (list === null) {
+            if (++skipped >= 5) throw new Error(t('MusicBrainz is not answering right now.'));
+            step();
+            continue;
+          }
+          skipped = 0;
           let found: CreditSheet | null = null;
           for (const id of creditReleases(list, a.barcode)) {
             const sheet = readCredits(await get(creditsUrl(id)));
