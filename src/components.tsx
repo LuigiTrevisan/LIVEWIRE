@@ -19,8 +19,10 @@ export function useDialogLayer(): () => boolean {
 
 /* ---------- Modal shell ---------- */
 
-export function Modal({ title, kicker, onClose, children, wide }:{
+export function Modal({ title, kicker, onClose, children, wide, dress }:{
   title:string; kicker:string; onClose:()=>void; children:ReactNode; wide?:boolean;
+  /** Colours for this dialog alone, as CSS custom properties (a show page in its poster's colours). */
+  dress?:Record<string,string>|null;
 }){
   const dialogRef=useRef<HTMLDivElement>(null);
   const onCloseRef=useRef(onClose);
@@ -50,7 +52,7 @@ export function Modal({ title, kicker, onClose, children, wide }:{
     return ()=>{document.removeEventListener('keydown',onKey,true);document.body.style.overflow=prevOverflow;previous?.focus?.({preventScroll:true});};
   },[]);
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-    <div ref={dialogRef} tabIndex={-1} className={`modal${wide?' modal-wide':''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <div ref={dialogRef} tabIndex={-1} className={`modal${wide?' modal-wide':''}${dress?' modal-dressed':''}`} style={dress??undefined} role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <div className="modal-head"><span id={titleId}>{title} · {kicker}</span><button type="button" className="icon-button" onClick={onClose} aria-label={t('Close')}><X size={18}/></button></div>
       {children}
     </div>

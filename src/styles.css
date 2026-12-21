@@ -1334,3 +1334,14 @@ span.thread-art { cursor: default; }
 @keyframes seat { from { opacity: 0; transform: scale(1.35); } to { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .hub-disc { animation: none; } .hub-tooth { transition: none; } }
 .art-finder .hub, .thread-foot .hub, .bulk-progress .hub { margin-right: 2px; }
+.modal-dressed { color: var(--bone); }
+/* A show page in its poster's colours: the poster palette is worked out for dark pages, so it keeps its dark ground in any theme. */
+.modal-dressed .modal-head { background: var(--panel); }
+
+/* Your year as a festival poster */
+.year-poster { display: block; width: 100%; height: auto; aspect-ratio: 1080 / 1350; margin: 14px 0 10px; border: 1px solid var(--edge); background: var(--well); }
+.year-poster.drawing { opacity: .3; }
+.year-poster-note { margin: 0 0 12px; }
+.year-poster-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.year-poster-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.shows-poster-link { margin: -12px 0 18px; }

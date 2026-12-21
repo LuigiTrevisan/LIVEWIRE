@@ -21,6 +21,7 @@ import { AlbumFormModal, type AlbumFormValues } from './AlbumForm';
 import { MusicPage } from './MusicPage';
 import { SpotifyModal, useSpotify } from './SpotifyPanel';
 import { Standby, useStandby } from './Loaders';
+import { YearPosterModal } from './YearPoster';
 import { HeardModal, type HeardNext } from './HeardModal';
 import { ScanCheckModal } from './ScanCheck';
 import { DiscographyModal, PasteListModal, type BulkSubmit } from './BulkAlbums';
@@ -72,6 +73,7 @@ function App() {
   const [lightbox, setLightbox] = useState<{ items: PosterItem[]; startId: string } | null>(null);
   const [albumList, setAlbumList] = useState<AlbumStatus>('owned');
   const spotify = useSpotify();
+  const [yearPosterOpen, setYearPoster] = useState(false);
   // Back from Spotify's sign-in: open the To hear list with the panel, and tidy the address.
   const [spotifyOpen, setSpotifyOpen] = useState<{ notice: string | null } | null>(() => {
     const back = new URLSearchParams(location.search).get('spotify');
@@ -524,6 +526,7 @@ function App() {
           onMarkAttended={e => void markAttended(e)}
           onAddToNight={addToNight}
           onDeleteNight={deleteNight} onMarkNightAttended={n => void markNightAttended(n)}
+          onPoster={() => setYearPoster(true)}
         />}
       </>}
     </main>
@@ -594,6 +597,7 @@ function App() {
       posters={[shareFor.id, ...sameNight(shareFor).map(x => x.event.id)].flatMap(id => attachmentsFor(id)).filter(a => a.kind === 'poster' && !a.key.startsWith('local-'))} onClose={() => setShareFor(null)}/>}
     {bulk?.kind === 'discography' && <DiscographyModal artists={data.artists} albums={albums} initialBands={bulk.bands} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk}/>}
     {bulk?.kind === 'paste' && <PasteListModal artists={data.artists} albums={albums} initialStatus={bulk.status} busy={saving} onClose={() => setBulk(null)} onSubmit={submitBulk} onBandsOnly={(names, status) => setBulk({ kind: 'discography', bands: names, status })}/>}
+    {yearPosterOpen && <YearPosterModal events={data.events} artists={data.artists} albums={albums} onClose={() => setYearPoster(false)}/>}
     {spotifyOpen && <SpotifyModal status={spotify.status} onStatus={spotify.setStatus} albums={albums} notice={spotifyOpen.notice}
       onEdit={a => { setSpotifyOpen(null); setAlbumForm({ open: true, album: a }); }}
       onClose={() => { setSpotifyOpen(null); void spotify.refresh(); }}/>}

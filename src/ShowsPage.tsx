@@ -19,7 +19,9 @@ function DateBlock({ date }: { date?: string | null }) {
   return <span className="date-block"><b>{p.day}</b><small>{p.month}</small><small>{p.year}</small></span>;
 }
 
-export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, onOpen, onLog, onEdit, onDelete, onMarkAttended, onAddToNight, onDeleteNight, onMarkNightAttended }: {
+export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, onOpen, onLog, onEdit, onDelete, onMarkAttended, onAddToNight, onDeleteNight, onMarkNightAttended, onPoster }: {
+  /** Opens the year as a festival poster. */
+  onPoster: () => void;
   artists: Artist[];
   events: ConcertEvent[];
   query: string; onQuery: (v: string) => void;
@@ -143,6 +145,7 @@ export function ShowsPage({ artists, events, query, onQuery, filter, onFilter, o
       <div><p className="page-kicker">{tn(events.length, '{n} show logged', '{n} shows logged')}</p><h1>{t('The shows')}</h1></div>
       <button className="primary-button" onClick={onLog}><Plus size={16}/> {t('Log a show')}</button>
     </div>
+    {events.some(e => e.ticket_status === 'attended') && <p className="shows-poster-link"><button type="button" className="plain-link" onClick={onPoster}>{t('Your year as a festival poster')}</button></p>}
     <label className="search-box"><Search size={16}/><input value={query} onChange={e => onQuery(e.target.value)} placeholder={t('Search band, tour, venue, city…')} aria-label={t('Search shows')} type="search"/></label>
     <FilterChips label={t('Filter shows')} value={filter} onChange={onFilter} options={[
       { value: 'all', label: t('All'), count: counts.all },

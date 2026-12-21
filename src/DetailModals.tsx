@@ -1,8 +1,9 @@
 import { PosterImage, type PosterItem } from './Posters';
 import { t } from './i18n';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Check, Ear, ExternalLink, Headphones, ImagePlus, ListMusic, ListOrdered, Paperclip, Pencil, Plus, Share2, Star, Ticket, Trash2, Upload } from 'lucide-react';
 import type { Album, Artist, ArtistStatus, Attachment, ConcertEvent, Memory, Role, ShowPalette } from './types';
+import { posterTokens } from './posterPalette';
 import type { LoudnessSummary } from './loudness';
 import { LoudnessCell, LoudnessMeter } from './LoudnessMeter';
 import { NightSky } from './NightSky';
@@ -146,7 +147,9 @@ export function ConcertDetailModal({ event, artist, sameNight, onSaveLoudness, o
     finally{setMemoryBusy(false);}
   };
 
-  return <Modal title={event.event_name??artist?.name??t('Concert')} kicker={t('SHOW FILE / PRIVATE COLLECTION')} onClose={onClose} wide>
+  // The page wears its poster's colours: the night's ticket colours, worked out for a whole page.
+  const dress=useMemo(()=>palette?posterTokens(palette):null,[palette]);
+  return <Modal title={event.event_name??artist?.name??t('Concert')} kicker={t('SHOW FILE / PRIVATE COLLECTION')} onClose={onClose} wide dress={dress}>
     <h2 className="modal-title">{artist?.name??event.artist_name??t('Unknown artist')}</h2>
     <div className="modal-sub">{[sameNight.length>0&&event.role?ROLE_LABEL[event.role]:null,event.event_name,event.tour&&normName(event.tour)!==normName(event.event_name??'')?event.tour:null,fmtDate(event.event_date)].filter(Boolean).join(' · ')||t('Concert record')}</div>
     {Array.isArray(event.lineup)&&event.lineup.length>0&&<div className="lineup-strip">
