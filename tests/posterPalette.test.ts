@@ -157,7 +157,7 @@ describe('groundHue', () => {
     const h = groundHue(lp);
     expect(h).toBeGreaterThan(190);
     expect(h).toBeLessThan(250);
-    // Iron Maiden: the dark purple is the poster's own colour, and stays.
+    // Judas Priest, Invincible Shield: the dark purple is the poster's own colour, and stays.
     const im = { accent: '#e5ac46', second: '#d67cc8', deep: '#180819', on: '#111111',
       swatches: ['#180819', '#340e38', '#71302b', '#5e4b64', '#b36b7a', '#d67cc8', '#710d74', '#e5ac46'] };
     expect(groundHue(im)).toBeGreaterThan(270);
