@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { t, tn } from './i18n';
+import { Hub, useSeat } from './Loaders';
 import { api } from './api';
 import type { Artist } from './types';
 import { genreLine } from './bandProfile';
@@ -57,13 +58,15 @@ export function useBandFill(artists: Artist[], onDone: () => void): BandFill {
 /** The line above the band list: how many bands have no details, the run's progress, and who still needs picking. */
 export function FillBar({ fill, onOpen }: { fill: BandFill; onOpen: (a: Artist) => void }) {
   const r = fill.run;
+  const seated = useSeat(!!r && !r.over);
   if (r && !r.over) {
-    return <div className="art-finder"><span>{t('Filling in band details… {done} of {total}', { done: r.done, total: r.total })}</span><button type="button" className="plain-link" onClick={fill.stop}>{t('Stop')}</button></div>;
+    return <div className="art-finder"><Hub done={r.done} total={r.total}/><span>{t('Filling in band details… {done} of {total}', { done: r.done, total: r.total })}</span><button type="button" className="plain-link" onClick={fill.stop}>{t('Stop')}</button></div>;
   }
   if (r?.over) {
     // Bands picked by hand since the run drop out of the list.
     const left = r.unsure.filter(a => fill.missing.some(m => m.id === a.id));
     return <div className="art-finder fill-result">
+      {seated && <Hub seated/>}
       <span>{tn(r.filled, 'Filled in {n} band.', 'Filled in {n} bands.')}{r.stopped ? ` ${r.stopped === t('Stopped.') ? r.stopped : t('Stopped: {why}', { why: r.stopped })}` : ''}</span>
       {left.length > 0 && <span>{tn(left.length, 'This one has more than one match, so pick it on its page:', 'These {n} have more than one match, so pick them on their pages:')}{' '}
         {left.map((a, i) => <span key={a.id}>{i ? ', ' : ''}<button type="button" className="plain-link" onClick={() => onOpen(a)}>{a.name}</button></span>)}

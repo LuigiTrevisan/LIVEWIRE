@@ -7,6 +7,7 @@ import { Cover } from './MusicPage';
 import type { Album, Artist, ConcertEvent } from './types';
 import { shelfNames, stageToShelf, type ShelfName } from './credits';
 import { useCredits } from './useCredits';
+import { Hub, useSeat } from './Loaders';
 
 type Tab = 'people' | 'places' | 'labels' | 'stage';
 
@@ -15,6 +16,8 @@ export function PeopleSheet({ albums, events, artists, onOpenAlbum, onClose }: {
   albums: Album[]; events: ConcertEvent[]; artists: Artist[]; onOpenAlbum: (a: Album) => void; onClose: () => void;
 }) {
   const c = useCredits(albums, events, artists);
+  // The disc drops onto the hub when a run finishes.
+  const seated = useSeat(!!c.progress && !c.progress.stopped);
   const names = useMemo(() => shelfNames(albums, c.sheets, c.bands), [albums, c.sheets, c.bands]);
   const links = useMemo(() => stageToShelf(albums, c.sheets, c.bands, c.seen), [albums, c.sheets, c.bands, c.seen]);
   const [tab, setTab] = useState<Tab>('people');
@@ -29,8 +32,9 @@ export function PeopleSheet({ albums, events, artists, onOpenAlbum, onClose }: {
     <p className="modal-sub">{t('The producers, studios, labels and players that turn up across your CDs, and the people linking bands you saw to records you own.')}</p>
     <div className="art-finder">
       {c.progress && !c.progress.stopped
-        ? <><span>{t('Reading credits… {done} of {total}', { done: c.progress.done, total: c.progress.total })}</span><button type="button" className="plain-link" onClick={c.stop}>{t('Stop')}</button></>
+        ? <><Hub done={c.progress.done} total={c.progress.total}/><span>{t('Reading credits… {done} of {total}', { done: c.progress.done, total: c.progress.total })}</span><button type="button" className="plain-link" onClick={c.stop}>{t('Stop')}</button></>
         : <>
+          {seated && <Hub seated/>}
           {c.loaded && left > 0 && <button type="button" className="ghost-button" onClick={c.readAll}><Search size={14}/> {t('Read the credits ({n} left, about {m} min)', { n: left, m: minutes })}</button>}
           <span>{tn(read, 'Credits read for {n} CD.', 'Credits read for {n} CDs.')}</span>
           {c.progress?.stopped && <span className="art-warn">{t('Stopped: {why}', { why: c.progress.stopped })}</span>}

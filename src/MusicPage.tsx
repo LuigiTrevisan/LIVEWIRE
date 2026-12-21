@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Archive, ChevronDown, Guitar, ClipboardList, Dices, Disc3, LayoutGrid, List, ListMusic, PenLine, Plus, ScanLine, Search, UserPlus, Users, Waypoints } from 'lucide-react';
+import { Hub, useSeat } from './Loaders';
 import { t, tn } from './i18n';
 import { localeTag } from './i18n';
 import type { Album, AlbumStatus, Artist, ConcertEvent } from './types';
@@ -93,6 +94,7 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
   const [credits, setCredits] = useState(false);
   const [threading, setThreading] = useState(false);
   const finder = useAlbumArt(crate);
+  const pictured = useSeat(!!finder.progress && !finder.progress.stopped);
   const { art } = finder;
   const withMbid = shown.filter(a => a.mbid);
   const checked = withMbid.filter(a => art[a.id]?.checked);
@@ -158,8 +160,9 @@ export function MusicPage({ albums, artists, events, list, onList, query, onQuer
     </ul>}
     {crate && shown.length > 0 && api.hasServer() && withMbid.length > 0 && <div className="art-finder">
       {finder.progress && !finder.progress.stopped
-        ? <><span>{t('Looking for CD pictures… {done} of {total}', { done: finder.progress.done, total: finder.progress.total })}</span><button type="button" className="plain-link" onClick={finder.stop}>{t('Stop')}</button></>
+        ? <><Hub done={finder.progress.done} total={finder.progress.total}/><span>{t('Looking for CD pictures… {done} of {total}', { done: finder.progress.done, total: finder.progress.total })}</span><button type="button" className="plain-link" onClick={finder.stop}>{t('Stop')}</button></>
         : <>
+          {pictured && <Hub seated/>}
           {checked.length < withMbid.length && <button type="button" className="ghost-button" onClick={() => finder.findAll(shown)}><Search size={14}/> {t('Find back covers and discs')}</button>}
           {checked.length > 0 && <span>{t('Real pictures found: {back} back covers · {disc} discs (of {n} albums checked)', { back: found('back'), disc: found('disc'), n: checked.length })}</span>}
           {finder.progress?.stopped && <span className="art-warn">{t('Stopped: {why}', { why: finder.progress.stopped })}</span>}

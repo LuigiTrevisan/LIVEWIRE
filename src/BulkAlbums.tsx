@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Search, X } from 'lucide-react';
+import { Hub } from './Loaders';
 import { t, tn } from './i18n';
 import type { Album, AlbumStatus, Artist } from './types';
 import { Modal } from './components';
@@ -284,7 +285,7 @@ export function PasteListModal({ artists, albums, initialStatus = 'owned', onClo
 
     {step !== 'write' && <>
       {step === 'working' && <div className="bulk-progress" role="status">
-        <div className="bar"><i style={{ width: `${Math.round(((entries.length - waiting) / entries.length) * 100)}%` }}/></div>
+        <Hub done={entries.length - waiting} total={entries.length}/>
         <span>{t('Looking up {done} of {total}…', { done: entries.length - waiting, total: entries.length })}</span>
         <button type="button" className="ghost-button" onClick={stop}>{t('Stop')}</button>
       </div>}

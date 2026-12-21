@@ -943,4 +943,9 @@ export const pt: Record<string, string> = {
   "{n} pairs": "{n} pares",
   "Based on the credits of {n} CDs and {m} on your To buy list.": "Com base nos créditos de {n} CDs e {m} da sua lista Para comprar.",
   "Not on your shelf yet": "Ainda não está na sua estante",
+  "STANDBY": "STANDBY",
+  "ON": "ON",
+  "Ready": "Pronto",
+  "Done": "Pronto",
+  "{done} of {total}": "{done} de {total}",
 };

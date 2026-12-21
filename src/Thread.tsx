@@ -8,6 +8,7 @@ import type { Album, Artist, ConcertEvent } from './types';
 import { useCredits } from './useCredits';
 import { useBandCovers } from './bandCover';
 import { buildGraph, findThread, missingFor, missingPair, shelfOf, shortcuts, surprisePair, tell, type MissingLink, type Sentence, type Told } from './thread';
+import { Hub, useSeat } from './Loaders';
 
 /** Whose credits the thread reads: your CDs, and To buy for the missing links. */
 const LISTS: Album['status'][] = ['owned', 'buy'];
@@ -17,6 +18,8 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
   albums: Album[]; events: ConcertEvent[]; artists: Artist[]; onOpenAlbum: (a: Album) => void; onClose: () => void;
 }) {
   const c = useCredits(albums, events, artists, LISTS);
+  // The disc drops onto the hub when a run finishes.
+  const seated = useSeat(!!c.progress && !c.progress.stopped);
   const graph = useMemo(() => buildGraph(albums, c.sheets, c.bands), [albums, c.sheets, c.bands]);
   // Missing links: the same CDs, plus one from To buy at a time.
   const [mode, setMode] = useState<'mine' | 'missing'>('mine');
@@ -121,8 +124,9 @@ export function ThreadBoard({ albums, events, artists, onOpenAlbum, onClose }: {
 
     <div className="thread-foot">
       {c.progress && !c.progress.stopped
-        ? <><span>{t('Reading credits… {done} of {total}', { done: c.progress.done, total: c.progress.total })}</span><button type="button" className="plain-link" onClick={c.stop}>{t('Stop')}</button></>
+        ? <><Hub done={c.progress.done} total={c.progress.total}/><span>{t('Reading credits… {done} of {total}', { done: c.progress.done, total: c.progress.total })}</span><button type="button" className="plain-link" onClick={c.stop}>{t('Stop')}</button></>
         : <>
+          {seated && <Hub seated/>}
           <span>{mode === 'missing'
             ? t('Based on the credits of {n} CDs and {m} on your To buy list.', { n: shelf.owned.length, m: shelf.wanted.length })
             : tn(threadable.length, 'Based on the credits of {n} CD.', 'Based on the credits of {n} CDs.')}</span>

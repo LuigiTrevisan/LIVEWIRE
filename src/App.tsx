@@ -20,6 +20,7 @@ import { ConfirmDialog } from './components';
 import { AlbumFormModal, type AlbumFormValues } from './AlbumForm';
 import { MusicPage } from './MusicPage';
 import { SpotifyModal, useSpotify } from './SpotifyPanel';
+import { Standby, useStandby } from './Loaders';
 import { HeardModal, type HeardNext } from './HeardModal';
 import { ScanCheckModal } from './ScanCheck';
 import { DiscographyModal, PasteListModal, type BulkSubmit } from './BulkAlbums';
@@ -61,6 +62,8 @@ function App() {
   const [concertForm, setConcertForm] = useState<ConcertFormState>({ open: false, event: null });
   const [confirm, setConfirm] = useState<{ title: string; message: string; confirmLabel: string; action: () => Promise<void> } | null>(null);
   const [busy, setBusy] = useState(true);
+  // The amp on standby while the first load runs; it stays a moment after, to be seen switching on.
+  const amp = useStandby(busy && data.artists.length === 0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -492,7 +495,7 @@ function App() {
       {error && <div className="error-banner" role="alert">{error}{error === t('Your sign-in has expired. Reload the page to sign in again.')
         ? <button onClick={() => location.reload()}>{t('Reload')}</button>
         : <button onClick={() => void reload()}>{t('Retry')}</button>}</div>}
-      {busy && data.artists.length === 0 ? <div className="loading">{t('Loading…')}</div> : <>
+      {amp ? <Standby on={amp === 'on'}/> : busy && data.artists.length === 0 ? null : <>
         {tab === 'overview' && <Wall
           artists={data.artists} events={data.events}
           onOpenEvent={setSelectedEvent} onOpenArtist={setSelectedArtist}

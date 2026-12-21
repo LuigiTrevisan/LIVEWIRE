@@ -1294,3 +1294,43 @@ span.thread-art { cursor: default; }
 .thread-ranked ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .thread-ranked li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .thread-ranked .plain-link { text-align: left; }
+
+/* ---------- The amp on standby: the app starting ---------- */
+.standby { display: grid; place-items: center; min-height: 52vh; padding: 40px 0; }
+.amp-panel {
+  display: flex; align-items: center; gap: 22px; padding: 16px 22px;
+  border: 1px solid var(--edge, var(--rule)); border-radius: 6px;
+  background: color-mix(in srgb, var(--bone) 4%, transparent);
+}
+/* A faceted jewel: dark until the valves are warm. */
+.amp-lamp { position: relative; width: 22px; height: 22px; border-radius: 50%; background: #3a0d10; box-shadow: inset 0 0 0 2px #1b1b1b, 0 0 0 3px #555, 0 0 0 4px #222; }
+.amp-lamp i {
+  position: absolute; inset: 3px; border-radius: 50%;
+  background: conic-gradient(from 20deg, #ff4b3e, #b3121a, #ff6b52, #a10f16, #ff4b3e, #c3161e, #ff4b3e);
+  opacity: .08; animation: warm 6s cubic-bezier(.3, 0, .2, 1) forwards;
+}
+.standby.on .amp-lamp i { opacity: 1; animation: none; transition: opacity .12s; }
+.standby.on .amp-lamp { box-shadow: inset 0 0 0 2px #1b1b1b, 0 0 0 3px #555, 0 0 0 4px #222, 0 0 18px 4px rgba(255, 60, 45, .45); }
+@keyframes warm { from { opacity: .08; } to { opacity: .55; } }
+.amp-switch { display: flex; align-items: center; gap: 10px; }
+.amp-word { color: var(--muted); font: 700 10px/1 var(--mono); letter-spacing: .14em; }
+.standby:not(.on) .amp-word:first-child, .standby.on .amp-word:last-child { color: var(--bone); }
+/* A bat toggle seen from the front: the lever sits left on standby and throws right. */
+.amp-toggle { position: relative; width: 34px; height: 14px; border-radius: 7px; background: #111; box-shadow: inset 0 0 0 1px #444; }
+.amp-toggle i { position: absolute; top: -3px; left: 2px; width: 12px; height: 20px; border-radius: 6px; background: linear-gradient(#d9d9d9, #8d8d8d); box-shadow: 0 1px 2px rgba(0,0,0,.6); transition: left .16s cubic-bezier(.5, 0, .3, 1.4); }
+.standby.on .amp-toggle i { left: 20px; }
+@media (prefers-reduced-motion: reduce) { .amp-lamp i { animation: none; opacity: .4; } .amp-toggle i { transition: none; } }
+
+/* ---------- The jewel case hub: MusicBrainz runs ---------- */
+.hub { flex: none; overflow: visible; }
+.hub-tray { fill: none; stroke: var(--muted); stroke-width: .8; }
+.hub-well { fill: none; stroke: var(--rule); stroke-width: .8; }
+.hub-tooth { fill: none; stroke: var(--muted); stroke-width: .6; stroke-linejoin: round; transition: fill .25s; }
+.hub-tooth.on { fill: var(--bone); stroke: var(--bone); }
+.hub-hole { fill: var(--black); stroke: var(--muted); stroke-width: .7; }
+.hub-disc > circle:first-child { fill: color-mix(in srgb, var(--bone) 22%, transparent); stroke: var(--bone-dim, var(--bone)); stroke-width: .8; }
+.hub-disc-ring { fill: none; stroke: var(--bone-dim, var(--bone)); stroke-width: .6; }
+.hub-disc { transform-origin: 16px 16px; animation: seat .32s cubic-bezier(.3, 0, .2, 1) both; }
+@keyframes seat { from { opacity: 0; transform: scale(1.35); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .hub-disc { animation: none; } .hub-tooth { transition: none; } }
+.art-finder .hub, .thread-foot .hub, .bulk-progress .hub { margin-right: 2px; }
