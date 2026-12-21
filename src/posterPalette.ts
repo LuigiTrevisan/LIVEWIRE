@@ -161,8 +161,29 @@ export const paletteOf = (rows: Pick<ConcertEvent, 'palette'>[]): ShowPalette | 
  * the poster's accent and second colour on top. Only the tokens that change are returned;
  * everything else in the stylesheet derives from these.
  */
+/**
+ * The hue the page's dark ground takes: the one most of the poster's colours share, weighed by how coloured each
+ * is. The darkest pixel alone misleads: a black poster with a faint green cast from compression would turn a blue
+ * poster's page green.
+ */
+export function groundHue(p: ShowPalette): number {
+  const colours = [p.deep, ...(p.swatches ?? [])].filter(isHex).map(h => {
+    const rgb = fromHex(h);
+    const chroma = (Math.max(...rgb) - Math.min(...rgb)) / 255;
+    return { hue: toHsl(rgb)[0], weight: chroma };
+  }).filter(c => c.weight >= 0.04);
+  if (!colours.length) return toHsl(fromHex(p.deep))[0];
+  let best = colours[0].hue, most = -1;
+  for (const c of colours) {
+    const near = colours.filter(o => hueGap(o.hue, c.hue) <= 30).reduce((sum, o) => sum + o.weight, 0);
+    if (near > most) { most = near; best = c.hue; }
+  }
+  return best;
+}
+
 export function posterTokens(p: ShowPalette): Record<string, string> {
-  const [dh, ds] = toHsl(fromHex(p.deep));
+  const ds = toHsl(fromHex(p.deep))[1];
+  const dh = groundHue(p);
   const sat = Math.min(0.4, Math.max(0.15, ds));
   const tone = (s: number, l: number) => toHex(fromHsl(dh, s, l));
   const black = tone(sat, 0.07);

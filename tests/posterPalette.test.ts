@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, extractPalette, isPalette, onColour, paletteOf, parsePalette, posterTokens, showDayPalette, withAccent } from '../src/posterPalette';
+import { contrast, extractPalette, groundHue, isPalette, onColour, paletteOf, parsePalette, posterTokens, showDayPalette, withAccent } from '../src/posterPalette';
 
 /** A made-up poster: stripes of flat colour, left to right. */
 function image(stripes: [number, number, number][], w = 60, h = 80) {
@@ -146,5 +146,21 @@ describe('showDayPalette', () => {
   });
   it('is nothing when the show has no poster colours yet', () => {
     expect(showDayPalette([ev({})], '2026-12-12')).toBeNull();
+  });
+});
+
+describe('groundHue', () => {
+  it('follows the colours the poster is made of, not a cast in its darkest pixel', () => {
+    // Linkin Park, From Zero: blues and a purple, with a near-black that reads faintly green.
+    const lp = { accent: '#6896c3', second: '#a45b9d', deep: '#05150d', on: '#111111',
+      swatches: ['#05150d', '#202d37', '#3d445c', '#4b6b86', '#f5f9fc', '#7596b6', '#b2bfde', '#a45b9d'] };
+    const h = groundHue(lp);
+    expect(h).toBeGreaterThan(190);
+    expect(h).toBeLessThan(250);
+    // Iron Maiden: the dark purple is the poster's own colour, and stays.
+    const im = { accent: '#e5ac46', second: '#d67cc8', deep: '#180819', on: '#111111',
+      swatches: ['#180819', '#340e38', '#71302b', '#5e4b64', '#b36b7a', '#d67cc8', '#710d74', '#e5ac46'] };
+    expect(groundHue(im)).toBeGreaterThan(270);
+    expect(groundHue(im)).toBeLessThan(320);
   });
 });
