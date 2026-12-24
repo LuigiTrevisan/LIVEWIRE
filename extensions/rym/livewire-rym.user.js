@@ -1,0 +1,187 @@
+// ==UserScript==
+// @name         LIVEWIRE · RYM charts
+// @namespace    https://livewire.trevisan.dev
+// @version      1.0.0
+// @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
+// @author       Luigi Trevisan
+// @match        https://rateyourmusic.com/charts/*
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @grant        GM_openInTab
+// @connect      livewire.trevisan.dev
+// @run-at       document-idle
+// ==/UserScript==
+
+/*
+ * Each chart page you open is read from the page already on your screen and sent to LIVEWIRE: the
+ * albums, their ranks, ratings and genres, and the chart's own HTML so LIVEWIRE can read it again
+ * later. The script makes no requests to RYM.
+ *
+ * "Open next pages" opens up to 10 of the chart's following pages in background tabs, the same as
+ * middle-clicking them. Those tabs save themselves when they load and open nothing further.
+ *
+ * It reaches LIVEWIRE with the same Cloudflare Access service token as the Spotify extension, set from
+ * the Tampermonkey menu (LIVEWIRE key). The token opens /api/ext/ and nothing else.
+ */
+
+// --- parse start ---
+/** Reads one RYM chart page. Works on the live page and on a page saved from the browser. */
+function readChart(doc, href) {
+  const txt = el => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+  const nameOf = el => txt(el && (el.querySelector('.ui_name_locale_original') || el));
+  const count = s => {
+    const m = String(s).replace(/,/g, '').match(/([\d.]+)\s*([km])?/i);
+    if (!m) return null;
+    const n = parseFloat(m[1]) * (m[2] ? (m[2].toLowerCase() === 'k' ? 1e3 : 1e6) : 1);
+    return Number.isFinite(n) ? Math.round(n) : null;
+  };
+  const canonical = doc.querySelector('link[rel="canonical"]');
+  const url = new URL((canonical && canonical.getAttribute('href')) || href);
+  const pageMatch = url.pathname.match(/^(.*\/)(\d+)\/?$/);
+  const page = pageMatch ? Number(pageMatch[2]) : 1;
+  const base = pageMatch ? pageMatch[1] : url.pathname.replace(/\/?$/, '/');
+  const chart = decodeURIComponent(base.replace(/^\/charts\//, '').replace(/\/$/, ''));
+  const pages = Array.from(doc.querySelectorAll('a.ui_pagination_number[href]'))
+    .map(a => Number((a.getAttribute('href').match(/\/(\d+)\/?$/) || [])[1]))
+    .filter(n => n > 0);
+  const lastPage = Math.max(page, ...pages);
+  const title = txt(doc.querySelector('title')).replace(/\s*-\s*Rate Your Music\s*$/i, '');
+
+  const items = [];
+  for (const wrap of doc.querySelectorAll('.page_section_charts_item_wrapper')) {
+    const item = wrap.querySelector('.page_charts_section_charts_item');
+    const link = item && item.querySelector('a.page_charts_section_charts_item_link.release');
+    if (!link) continue;
+    const rank = Number(((wrap.getAttribute('id') || '').match(/^pos(\d+)$/) || [])[1]) || null;
+    const artists = Array.from(item.querySelectorAll('.page_charts_section_charts_item_credited_text a.artist')).map(nameOf).filter(Boolean);
+    const dateSpan = item.querySelector('.page_charts_section_charts_item_date > span');
+    const released = txt(dateSpan);
+    const year = Number((released.match(/\b(\d{4})\b/) || [])[1]) || null;
+    const genres = sel => Array.from(item.querySelectorAll(sel + ' a.genre')).map(txt).filter(Boolean);
+    const descriptors = txt(item.querySelector('.page_charts_section_charts_item_genre_descriptors'))
+      .split(',').map(s => s.trim()).filter(Boolean);
+    let spotify = null;
+    const links = item.querySelector('[data-links]');
+    if (links) {
+      try {
+        const sp = JSON.parse(links.getAttribute('data-links')).spotify || {};
+        const ids = Object.keys(sp);
+        spotify = ids.find(id => (sp[id].for || []).includes('BR')) || ids.find(id => sp[id].default) || ids[0] || null;
+      } catch { /* no links */ }
+    }
+    const avg = parseFloat(txt(item.querySelector('.page_charts_section_charts_item_details_average_num')));
+    // The page shows "47k"; the exact number, when the page carries one, is in the tooltip.
+    const exact = sel => {
+      const el = item.querySelector(sel);
+      if (!el) return null;
+      const tip = count(el.getAttribute('title') || el.getAttribute('data-tiptip') || '');
+      const shown = count(txt(el));
+      return tip != null && shown != null && tip >= shown * 0.5 ? tip : shown;
+    };
+    items.push({
+      rank,
+      url: link.getAttribute('href'),
+      title: nameOf(link),
+      artists,
+      artist: artists.join(' & ') || txt(item.querySelector('.page_charts_section_charts_item_credited_text')),
+      released,
+      year,
+      type: txt(item.querySelector('.page_charts_section_charts_item_release_type')) || null,
+      genres: genres('.page_charts_section_charts_item_genres_primary'),
+      genres2: genres('.page_charts_section_charts_item_genres_secondary'),
+      descriptors,
+      avg: Number.isFinite(avg) ? avg : null,
+      ratings: exact('.page_charts_section_charts_item_details_ratings .abbr'),
+      reviews: exact('.page_charts_section_charts_item_details_reviews .abbr'),
+      spotify,
+    });
+  }
+  return { chart, base: url.origin + base, page, lastPage, title, items };
+}
+// --- parse end ---
+
+(function livewireRym() {
+  if (typeof GM_xmlhttpRequest === 'undefined') return;
+  const ADDRESS = 'https://livewire.trevisan.dev';
+  const MAX_TABS = 10;
+
+  const readKey = () => { try { return JSON.parse(GM_getValue('key', 'null')); } catch { return null; } };
+
+  function call(method, path, body) {
+    const key = readKey();
+    if (!key || !key.id || !key.secret) return Promise.reject(new Error('Set the LIVEWIRE key in the Tampermonkey menu.'));
+    return new Promise((resolve, reject) => GM_xmlhttpRequest({
+      method,
+      url: ADDRESS + path,
+      headers: { 'CF-Access-Client-Id': key.id, 'CF-Access-Client-Secret': key.secret, 'Content-Type': 'application/json' },
+      data: body ? JSON.stringify(body) : undefined,
+      redirect: 'manual',
+      onload: res => {
+        let data = {};
+        try { data = JSON.parse(res.responseText); } catch { /* Access answered with its sign-in page */ }
+        if (res.status >= 200 && res.status < 300 && typeof data === 'object') resolve(data);
+        else if (res.status >= 300 && res.status < 400 || !res.responseText.trim().startsWith('{')) reject(new Error('LIVEWIRE turned the key away. Check it in the Tampermonkey menu.'));
+        else reject(new Error(data.error || `LIVEWIRE answered ${res.status}.`));
+      },
+      onerror: () => reject(new Error('Couldn\'t reach LIVEWIRE.')),
+    }));
+  }
+
+  /* ---------- the little panel ---------- */
+
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#111;color:#eee;'
+    + 'font:13px/1.4 system-ui,sans-serif;padding:10px 12px;border-radius:8px;box-shadow:0 2px 10px #0006;max-width:280px';
+  const line = document.createElement('div');
+  const open = document.createElement('button');
+  open.style.cssText = 'margin-top:8px;display:none;background:#eee;color:#111;border:0;border-radius:5px;padding:5px 10px;font:inherit;cursor:pointer';
+  box.append(line, open);
+  document.body.append(box);
+  const say = (text, bad) => { line.textContent = text; line.style.color = bad ? '#ff8a80' : '#eee'; };
+
+  let shown = null;
+  let saved = new Set();
+
+  function offerNext() {
+    if (!shown) return;
+    const next = [];
+    for (let p = shown.page + 1; p <= shown.lastPage && next.length < MAX_TABS; p++) if (!saved.has(p)) next.push(p);
+    if (!next.length) { open.style.display = 'none'; return; }
+    open.style.display = 'block';
+    open.textContent = next.length === 1 ? `Open page ${next[0]}` : `Open pages ${next[0]}–${next[next.length - 1]}`;
+    open.onclick = () => {
+      for (const p of next) GM_openInTab(`${shown.base}${p}/`, { active: false, insert: true });
+      open.style.display = 'none';
+    };
+  }
+
+  async function save() {
+    const read = readChart(document, location.href);
+    if (!read.items.length) { say('LIVEWIRE: no albums on this page.', true); return; }
+    shown = read;
+    say(`LIVEWIRE: saving page ${read.page}…`);
+    const list = document.querySelector('.page_section_charts_item_wrapper');
+    const html = list && list.parentElement ? list.parentElement.outerHTML : '';
+    try {
+      const r = await call('POST', '/api/ext/rym', { ...read, html: html.length <= 2_500_000 ? html : '' });
+      saved = new Set(r.pages || []);
+      say(`LIVEWIRE: page ${read.page} saved · ${saved.size} of ${read.lastPage} pages of this chart`);
+      offerNext();
+    } catch (e) { say(`LIVEWIRE: ${e.message}`, true); }
+  }
+
+  GM_registerMenuCommand('LIVEWIRE key', () => {
+    const key = readKey() || {};
+    const id = prompt('Cloudflare Access service token — Client ID', key.id || '');
+    if (id === null) return;
+    const secret = prompt('Client Secret', key.secret || '');
+    if (secret === null) return;
+    if (!id.trim() || !secret.trim()) { alert('Paste both the Client ID and the Secret.'); return; }
+    GM_setValue('key', JSON.stringify({ id: id.trim(), secret: secret.trim() }));
+    save();
+  });
+
+  save();
+})();

@@ -13,6 +13,7 @@ import { cleanLoudness } from '../src/loudness';
 import { cleanProfile } from '../src/bandProfile';
 import { cleanCoach, COACH_FILES } from '../src/coach';
 import { extCors, extRoute } from './ext';
+import { canonRoute, rymExtRoute } from './rym';
 import { disconnect, finishLogin, loginUrl, spotifyStatus, SpotifyError, syncToHear } from './spotify';
 import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
@@ -101,6 +102,8 @@ async function authenticate(request: Request, env: Env): Promise<'user'|'coach'|
 /** The coach's routes: everything it reads at the start of a session and writes as it goes. */
 async function coachRoute(request:Request,env:Env,url:URL):Promise<Response|null>{
   const db=env.DB;
+  // The must-listen pool: every RYM chart page saved by the userscript, one album per release.
+  if(url.pathname==='/api/coach/canon'&&request.method==='GET') return canonRoute(db,url,json);
   // MusicBrainz credits read outside the browser (when it keeps turning the browser away): only credit sheets of
   // your CDs (cr:) and band or person sheets (ar:), the same facts the app keeps when it reads them itself.
   if(url.pathname==='/api/coach/facts'&&request.method==='POST'){
@@ -489,7 +492,7 @@ async function handle(request:Request,env:Env,ctx?:ExecutionContext):Promise<Res
    const cors=extCors(request);
    const send=(r:Response)=>{ const h=new Headers(r.headers); for(const [k,v] of Object.entries(cors)) h.set(k,v); return new Response(r.body,{status:r.status,headers:h}); };
    if(who!=='ext'&&who!=='user') return send(json({error:who==='coach'?'This key only opens /api/coach/.':'Unauthorized. Check the LIVEWIRE key in the extension.'},who?403:401));
-   try{ return send(await extRoute(request,env.DB,url,json,id)??json({error:'Not found'},404)); }
+   try{ return send(await rymExtRoute(request,env.DB,env.MEDIA,url,json)??await extRoute(request,env.DB,url,json,id)??json({error:'Not found'},404)); }
    catch(e){ console.error('[EXT]',e instanceof Error?e.message:String(e)); return send(json({error:'LIVEWIRE could not do that right now.'},500)); }
   }
   if(who==='ext') return json({error:'This key only opens /api/ext/.'},403);

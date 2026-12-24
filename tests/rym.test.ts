@@ -1,0 +1,91 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { parseHTML } from 'linkedom';
+import { chartFilters, cleanRymPage, mergeCanon } from '../worker/rym';
+
+// The userscript is one plain file for Tampermonkey; its reader sits between two markers.
+const src = readFileSync('extensions/rym/livewire-rym.user.js', 'utf8');
+const body = src.slice(src.indexOf('// --- parse start ---'), src.indexOf('// --- parse end ---'));
+const readChart = new Function(`${body}; return readChart;`)() as (doc: Document, href: string) => {
+  chart: string; base: string; page: number; lastPage: number; title: string; items: Record<string, unknown>[];
+};
+const page = (html: string) => parseHTML(html).document as unknown as Document;
+
+describe('reading a RYM chart page', () => {
+  // A page saved from the browser, cut down to its first three albums.
+  const read = readChart(page(readFileSync('tests/fixtures/rym-chart.html', 'utf8')), 'https://rateyourmusic.com/charts/top/album/all-time/g:doom-metal/');
+
+  it('knows the chart, the page and how many pages it has', () => {
+    expect(read.chart).toBe('top/album/all-time/g:doom-metal');
+    expect(read.base).toBe('https://rateyourmusic.com/charts/top/album/all-time/g:doom%2dmetal/');
+    expect(read.page).toBe(1);
+    expect(read.lastPage).toBe(50);
+    expect(read.title).toBe('Best Doom Metal albums of all time');
+  });
+
+  it('reads each album', () => {
+    expect(read.items).toHaveLength(3);
+    expect(read.items[0]).toMatchObject({
+      rank: 1, url: 'https://rateyourmusic.com/release/album/black-sabbath/master-of-reality/',
+      artist: 'Black Sabbath', title: 'Master of Reality', released: '6 August 1971', year: 1971, type: 'Album',
+      genres: ['Heavy Metal', 'Traditional Doom Metal'], genres2: ['Traditional Doom Metal', 'Occult Rock'],
+      avg: 4.14, ratings: 47000, reviews: 578,
+    });
+    expect(read.items.map(i => i.title)).toEqual(['Master of Reality', 'Dopethrone', 'Epicus Doomicus Metallicus']);
+  });
+
+  it('keeps the Spotify album meant for Brazil', () => {
+    expect(read.items[0].spotify).toBe('3kBG6q0aXKxzn01wKTwZr5');
+  });
+
+  it('knows a later page from its address', () => {
+    const p = readChart(page('<title>x</title><link rel="canonical" href="https://rateyourmusic.com/charts/top/album/1990s/g:sludge-metal/7/">'), 'https://rateyourmusic.com/');
+    expect(p).toMatchObject({ chart: 'top/album/1990s/g:sludge-metal', page: 7, lastPage: 7, base: 'https://rateyourmusic.com/charts/top/album/1990s/g:sludge-metal/' });
+  });
+
+  it('prefers the exact count in a tooltip over "47k"', () => {
+    const html = (readFileSync('tests/fixtures/rym-chart.html', 'utf8')).replace('<span class="abbr has_tip">', '<span class="abbr has_tip" title="47,315 ratings">');
+    expect(readChart(page(html), 'https://rateyourmusic.com/').items[0].ratings).toBe(47315);
+  });
+});
+
+describe('saving a chart page', () => {
+  const item = (o: Record<string, unknown> = {}) => ({ rank: 1, url: 'https://rateyourmusic.com/release/album/sleep/dopesmoker/', artist: 'Sleep', title: 'Dopesmoker', year: 2003, avg: 3.85, ratings: 17000, spotify: '3kBG6q0aXKxzn01wKTwZr5', ...o });
+  const pageOf = (o: Record<string, unknown> = {}) => ({ chart: 'top/album/all-time/g:stoner-metal', base: 'https://rateyourmusic.com/charts/top/album/all-time/g:stoner-metal/', page: 2, lastPage: 30, title: 'x', items: [item()], ...o });
+
+  it('takes a real chart page', () => {
+    const r = cleanRymPage(pageOf());
+    expect(r.ok && r.value.items[0]).toMatchObject({ title: 'Dopesmoker', spotify: '3kBG6q0aXKxzn01wKTwZr5' });
+  });
+  it('refuses anything that is not RYM', () => {
+    expect(cleanRymPage(pageOf({ base: 'https://evil.example/charts/' })).ok).toBe(false);
+    expect(cleanRymPage(pageOf({ chart: '../../etc' })).ok).toBe(false);
+    expect(cleanRymPage(pageOf({ items: [item({ url: 'https://evil.example/release/x/' })] })).ok).toBe(false);
+  });
+  it('drops values that cannot be right', () => {
+    const r = cleanRymPage(pageOf({ items: [item({ avg: 9, spotify: 'nope', rank: 'first' })] }));
+    expect(r.ok && r.value.items[0]).toMatchObject({ avg: null, spotify: null, rank: 101 });
+  });
+  it('splits the address into period and filters', () => {
+    expect(chartFilters('top/album/1990s/g:doom-metal/loc:brazil')).toEqual({ kind: 'top', type: 'album', period: '1990s', filters: { g: 'doom-metal', loc: 'brazil' } });
+  });
+});
+
+describe('the must-listen pool', () => {
+  const row = (o: Record<string, unknown>) => ({
+    chart: 'top/album/all-time/g:doom-metal', rank: 1, url: 'u1', artist: 'Sleep', title: 'Dopesmoker', released: null, year: 2003, type: 'Album',
+    genres: '["Stoner Metal"]', genres2: '[]', descriptors: '[]', avg: 3.85, ratings: 17000, reviews: 100, spotify_id: null, ...o,
+  });
+  it('keeps one album per release, with every chart it was on', () => {
+    const [a] = mergeCanon([row({}), row({ chart: 'top/album/2000s/g:stoner-metal', rank: 4 })], []);
+    expect(a.charts).toEqual([{ chart: 'top/album/all-time/g:doom-metal', rank: 1 }, { chart: 'top/album/2000s/g:stoner-metal', rank: 4 }]);
+  });
+  it('does not let a handful of ratings beat thousands', () => {
+    const out = mergeCanon([row({ url: 'few', title: 'Few', avg: 4.3, ratings: 40 }), row({ url: 'many', title: 'Many', avg: 4.0, ratings: 30000 })], []);
+    expect(out[0].title).toBe('Many');
+  });
+  it('says when an album is already on one of your lists', () => {
+    const [a] = mergeCanon([row({})], [{ id: 'x', artist: 'Sleep', title: 'Dopesmoker', status: 'owned', rating: 9 }]);
+    expect(a.mine).toEqual({ id: 'x', status: 'owned', rating: 9 });
+  });
+});
