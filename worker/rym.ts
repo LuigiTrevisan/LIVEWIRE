@@ -99,9 +99,9 @@ export async function rymExtRoute(request: Request, db: D1Database, media: R2Buc
   const stmts = [
     db.prepare('DELETE FROM rym_items WHERE chart=? AND page=?').bind(p.chart, p.page),
     db.prepare(`INSERT INTO rym_pages(chart,page,title,url,last_page,items,raw_key,captured_at) VALUES(?,?,?,?,?,?,?,?)
-      ON CONFLICT(chart,page) DO UPDATE SET title=excluded.title,url=excluded.url,last_page=excluded.last_page,items=excluded.items,raw_key=COALESCE(excluded.raw_key,rym_pages.raw_key),captured_at=excluded.captured_at`)
+      ON CONFLICT(chart,page) DO UPDATE SET title=excluded.title,url=excluded.url,last_page=MAX(COALESCE(rym_pages.last_page,0),excluded.last_page),items=excluded.items,raw_key=COALESCE(excluded.raw_key,rym_pages.raw_key),captured_at=excluded.captured_at`)
       .bind(p.chart, p.page, p.title, pageUrl, p.lastPage, p.items.length, rawKey, now),
-    db.prepare('UPDATE rym_pages SET last_page=? WHERE chart=?').bind(p.lastPage, p.chart),
+    db.prepare('UPDATE rym_pages SET last_page=MAX(COALESCE(last_page,0),?) WHERE chart=?').bind(p.lastPage, p.chart),
     ...p.items.map(i => db.prepare(`INSERT OR REPLACE INTO rym_items(chart,page,rank,url,artist,title,released,year,type,genres,genres2,descriptors,avg,ratings,reviews,spotify_id)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(p.chart, p.page, i.rank, i.url, i.artist, i.title, i.released, i.year, i.type,
       JSON.stringify(i.genres), JSON.stringify(i.genres2), JSON.stringify(i.descriptors), i.avg, i.ratings, i.reviews, i.spotify)),

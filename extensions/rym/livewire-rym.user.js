@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LIVEWIRE · RYM charts
 // @namespace    https://livewire.trevisan.dev
-// @version      1.1.0
+// @version      1.1.1
 // @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
 // @author       Luigi Trevisan
 // @match        https://rateyourmusic.com/charts/*
@@ -44,19 +44,24 @@ function readChart(doc, href) {
   };
   // The live page writes its links as "/release/…"; a page saved from the browser has them in full.
   const abs = h => { try { return new URL(h, href).href; } catch { return ''; } };
+  // The address you're on says which page this is: RYM points every page's canonical link at page 1.
+  // The canonical link is only the fallback, for a page saved from the browser.
   const canonical = doc.querySelector('link[rel="canonical"]');
-  const url = new URL(abs((canonical && canonical.getAttribute('href')) || '') || href);
+  const here = abs(href);
+  const url = new URL(/^https:\/\/rateyourmusic\.com\/charts\//.test(here) ? here : (abs((canonical && canonical.getAttribute('href')) || '') || href));
   // /charts/top/album/2026/ is the 2026 chart; /charts/top/album/2026/3/ is its page 3. The page number
   // comes after the kind, the type and the period, never in their place.
   const segs = url.pathname.replace(/^\/charts\//, '').split('/').filter(Boolean);
   const hasPage = segs.length >= 4 && /^\d+$/.test(segs[segs.length - 1]);
-  const page = hasPage ? Number(segs[segs.length - 1]) : 1;
   const base = '/charts/' + (hasPage ? segs.slice(0, -1) : segs).join('/') + '/';
   const chart = decodeURIComponent(base.replace(/^\/charts\//, '').replace(/\/$/, ''));
-  const pages = Array.from(doc.querySelectorAll('a.ui_pagination_number[href]'))
-    .map(a => Number((a.getAttribute('href').match(/\/(\d+)\/?$/) || [])[1]))
-    .filter(n => n > 0);
-  const lastPage = Math.max(page, ...pages);
+  // Any link on the page to another page of this same chart counts, whatever the page numbers look like.
+  const baseKey = decodeURIComponent(url.origin + base).toLowerCase();
+  const pages = Array.from(doc.querySelectorAll('a[href]')).map(a => {
+    const to = decodeURIComponent(abs(a.getAttribute('href'))).toLowerCase();
+    const m = to.startsWith(baseKey) ? to.slice(baseKey.length).match(/^(\d+)\/?(?:[?#].*)?$/) : null;
+    return m ? Number(m[1]) : 0;
+  }).filter(n => n > 0 && n < 2000);
   const title = txt(doc.querySelector('title')).replace(/\s*-\s*Rate Your Music\s*$/i, '');
 
   const items = [];
@@ -108,12 +113,16 @@ function readChart(doc, href) {
       spotify,
     });
   }
+  // Without a number in the address, the ranks still tell: RYM shows 100 albums a page, so page 3 starts at 201.
+  let page = hasPage ? Number(segs[segs.length - 1]) : 1;
+  if (!hasPage && items.length && items[0].rank > 1) page = Math.floor((items[0].rank - 1) / Math.max(items.length, 100)) + 1;
+  const lastPage = Math.max(page, ...pages);
   return { chart, base: url.origin + base, page, lastPage, title, items };
 }
 // --- parse end ---
 
 (function livewireRym() {
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const ADDRESS = 'https://livewire.trevisan.dev';
   const MAX_TABS = 10;
 

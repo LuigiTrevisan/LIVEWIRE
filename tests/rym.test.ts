@@ -17,7 +17,7 @@ describe('reading a RYM chart page', () => {
 
   it('knows the chart, the page and how many pages it has', () => {
     expect(read.chart).toBe('top/album/all-time/g:doom-metal');
-    expect(read.base).toBe('https://rateyourmusic.com/charts/top/album/all-time/g:doom%2dmetal/');
+    expect(read.base).toBe('https://rateyourmusic.com/charts/top/album/all-time/g:doom-metal/');
     expect(read.page).toBe(1);
     expect(read.lastPage).toBe(50);
     expect(read.title).toBe('Best Doom Metal albums of all time');
@@ -52,10 +52,22 @@ describe('reading a RYM chart page', () => {
     expect(p3).toMatchObject({ chart: 'top/album/2026', page: 3 });
   });
 
+  it('goes by the address it is on: RYM points every page\'s canonical link at page 1', () => {
+    // Page 4, as it comes from RYM: canonical at the chart, ranks from 301, links to the pages around it.
+    const html = readFileSync('tests/fixtures/rym-chart-mobile.html', 'utf8')
+      .replace(/id=pos(\d+)/g, (_m, n) => `id=pos${Number(n) + 300}`)
+      .replace('</body>', '<a href="/charts/top/album/2026/5/">5</a><a href="/charts/top/album/2026/26/">26</a></body>');
+    const p = readChart(page(html), 'https://rateyourmusic.com/charts/top/album/2026/4/');
+    expect(p).toMatchObject({ chart: 'top/album/2026', page: 4, lastPage: 26 });
+    expect(p.items[0].rank).toBe(301);
+    // Saved without its address, the ranks still give the page away.
+    expect(readChart(page(html), 'https://example.com/saved.html').page).toBe(4);
+  });
+
   it('reads the live page, whose links are written short', () => {
     const live = readFileSync('tests/fixtures/rym-chart.html', 'utf8').replaceAll('https://rateyourmusic.com/', '/');
     const p = readChart(page(live), 'https://rateyourmusic.com/charts/top/album/all-time/g:doom-metal/');
-    expect(p).toMatchObject({ chart: 'top/album/all-time/g:doom-metal', lastPage: 50, base: 'https://rateyourmusic.com/charts/top/album/all-time/g:doom%2dmetal/' });
+    expect(p).toMatchObject({ chart: 'top/album/all-time/g:doom-metal', lastPage: 50, base: 'https://rateyourmusic.com/charts/top/album/all-time/g:doom-metal/' });
     expect(p.items[0].url).toBe('https://rateyourmusic.com/release/album/black-sabbath/master-of-reality/');
   });
 
