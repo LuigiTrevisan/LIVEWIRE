@@ -43,6 +43,15 @@ describe('reading a RYM chart page', () => {
     expect(p).toMatchObject({ chart: 'top/album/1990s/g:sludge-metal', page: 7, lastPage: 7, base: 'https://rateyourmusic.com/charts/top/album/1990s/g:sludge-metal/' });
   });
 
+  it('reads a year chart from the phone, and does not take the year for a page', () => {
+    const p = readChart(page(readFileSync('tests/fixtures/rym-chart-mobile.html', 'utf8')), 'https://rateyourmusic.com/charts/top/album/2026/');
+    expect(p).toMatchObject({ chart: 'top/album/2026', page: 1, base: 'https://rateyourmusic.com/charts/top/album/2026/', title: 'Best albums of 2026' });
+    expect(p.lastPage).toBeGreaterThanOrEqual(7);
+    expect(p.items[1]).toMatchObject({ rank: 2, artist: 'Boards of Canada', title: 'Inferno', year: 2026, avg: 3.8, spotify: '0mu3EvWYfNwBfISSg0q03p' });
+    const p3 = readChart(page('<link rel="canonical" href="/charts/top/album/2026/3/">'), 'https://rateyourmusic.com/charts/top/album/2026/3/');
+    expect(p3).toMatchObject({ chart: 'top/album/2026', page: 3 });
+  });
+
   it('reads the live page, whose links are written short', () => {
     const live = readFileSync('tests/fixtures/rym-chart.html', 'utf8').replaceAll('https://rateyourmusic.com/', '/');
     const p = readChart(page(live), 'https://rateyourmusic.com/charts/top/album/all-time/g:doom-metal/');

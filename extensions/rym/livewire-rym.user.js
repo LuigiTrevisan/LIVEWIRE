@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LIVEWIRE · RYM charts
 // @namespace    https://livewire.trevisan.dev
-// @version      1.0.1
+// @version      1.0.2
 // @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
 // @author       Luigi Trevisan
 // @match        https://rateyourmusic.com/charts/*
@@ -41,9 +41,12 @@ function readChart(doc, href) {
   const abs = h => { try { return new URL(h, href).href; } catch { return ''; } };
   const canonical = doc.querySelector('link[rel="canonical"]');
   const url = new URL(abs((canonical && canonical.getAttribute('href')) || '') || href);
-  const pageMatch = url.pathname.match(/^(.*\/)(\d+)\/?$/);
-  const page = pageMatch ? Number(pageMatch[2]) : 1;
-  const base = pageMatch ? pageMatch[1] : url.pathname.replace(/\/?$/, '/');
+  // /charts/top/album/2026/ is the 2026 chart; /charts/top/album/2026/3/ is its page 3. The page number
+  // comes after the kind, the type and the period, never in their place.
+  const segs = url.pathname.replace(/^\/charts\//, '').split('/').filter(Boolean);
+  const hasPage = segs.length >= 4 && /^\d+$/.test(segs[segs.length - 1]);
+  const page = hasPage ? Number(segs[segs.length - 1]) : 1;
+  const base = '/charts/' + (hasPage ? segs.slice(0, -1) : segs).join('/') + '/';
   const chart = decodeURIComponent(base.replace(/^\/charts\//, '').replace(/\/$/, ''));
   const pages = Array.from(doc.querySelectorAll('a.ui_pagination_number[href]'))
     .map(a => Number((a.getAttribute('href').match(/\/(\d+)\/?$/) || [])[1]))
