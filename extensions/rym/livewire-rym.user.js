@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LIVEWIRE · RYM charts
 // @namespace    https://livewire.trevisan.dev
-// @version      1.0.2
+// @version      1.1.0
 // @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
 // @author       Luigi Trevisan
 // @match        https://rateyourmusic.com/charts/*
@@ -10,6 +10,11 @@
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @grant        GM_openInTab
+// @grant        GM.xmlHttpRequest
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @grant        GM.registerMenuCommand
+// @grant        GM.openInTab
 // @connect      livewire.trevisan.dev
 // @run-at       document-idle
 // ==/UserScript==
@@ -108,43 +113,59 @@ function readChart(doc, href) {
 // --- parse end ---
 
 (function livewireRym() {
-  if (typeof GM_xmlhttpRequest === 'undefined') return;
+  const VERSION = '1.1.0';
   const ADDRESS = 'https://livewire.trevisan.dev';
   const MAX_TABS = 10;
 
-  const readKey = () => { try { return JSON.parse(GM_getValue('key', 'null')); } catch { return null; } };
+  /* ---------- the little panel, first, so anything that goes wrong shows up in it ---------- */
 
-  function call(method, path, body) {
-    const key = readKey();
-    if (!key || !key.id || !key.secret) return Promise.reject(new Error('Set the LIVEWIRE key in the Tampermonkey menu.'));
-    return new Promise((resolve, reject) => GM_xmlhttpRequest({
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;background:#111;color:#eee;'
+    + 'font:13px/1.4 system-ui,sans-serif;padding:10px 12px;border-radius:8px;box-shadow:0 2px 10px #0006;max-width:280px';
+  const line = document.createElement('div');
+  const btn = css => { const b = document.createElement('button'); b.style.cssText = 'margin:8px 8px 0 0;display:none;background:#eee;color:#111;border:0;'
+    + 'border-radius:5px;padding:6px 10px;font:inherit;cursor:pointer' + (css || ''); return b; };
+  const open = btn();
+  const keyBtn = btn(';background:#333;color:#eee');
+  keyBtn.textContent = 'LIVEWIRE key';
+  box.append(line, open, keyBtn);
+  (document.body || document.documentElement).append(box);
+  const say = (text, bad) => { line.textContent = text; line.style.color = bad ? '#ff8a80' : '#eee'; };
+  say(`LIVEWIRE ${VERSION}: reading the page…`);
+
+  /* ---------- the userscript manager: Tampermonkey and Violentmonkey have GM_*, others only GM.* ---------- */
+
+  const G = typeof GM !== 'undefined' ? GM : {};
+  const request = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : typeof G.xmlHttpRequest === 'function' ? G.xmlHttpRequest.bind(G) : null;
+  const getValue = async (k, d) => (typeof GM_getValue === 'function' ? GM_getValue(k, d) : typeof G.getValue === 'function' ? G.getValue(k, d) : d);
+  const setValue = async (k, v) => (typeof GM_setValue === 'function' ? GM_setValue(k, v) : typeof G.setValue === 'function' ? G.setValue(k, v) : undefined);
+  const openTab = url => (typeof GM_openInTab === 'function' ? GM_openInTab(url, { active: false, insert: true })
+    : typeof G.openInTab === 'function' ? G.openInTab(url, true) : window.open(url, '_blank'));
+  const addMenu = typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : typeof G.registerMenuCommand === 'function' ? G.registerMenuCommand.bind(G) : null;
+
+  const readKey = async () => { try { return JSON.parse(await getValue('key', 'null')); } catch { return null; } };
+
+  async function call(method, path, body) {
+    if (!request) throw new Error('this userscript manager doesn\'t let scripts reach other sites. Use Tampermonkey or Violentmonkey.');
+    const key = await readKey();
+    if (!key || !key.id || !key.secret) { keyBtn.style.display = 'inline-block'; throw new Error('set the key first (button below).'); }
+    return new Promise((resolve, reject) => request({
       method,
       url: ADDRESS + path,
       headers: { 'CF-Access-Client-Id': key.id, 'CF-Access-Client-Secret': key.secret, 'Content-Type': 'application/json' },
       data: body ? JSON.stringify(body) : undefined,
       redirect: 'manual',
       onload: res => {
-        let data = {};
-        try { data = JSON.parse(res.responseText); } catch { /* Access answered with its sign-in page */ }
-        if (res.status >= 200 && res.status < 300 && typeof data === 'object') resolve(data);
-        else if (res.status >= 300 && res.status < 400 || !res.responseText.trim().startsWith('{')) reject(new Error('LIVEWIRE turned the key away. Check it in the Tampermonkey menu.'));
+        const textBody = String(res.responseText || '');
+        let data = null;
+        try { data = JSON.parse(textBody); } catch { /* Access answered with its sign-in page */ }
+        if (res.status >= 200 && res.status < 300 && data && typeof data === 'object') resolve(data);
+        else if (!data) { keyBtn.style.display = 'inline-block'; reject(new Error('LIVEWIRE turned the key away. Check it (button below).')); }
         else reject(new Error(data.error || `LIVEWIRE answered ${res.status}.`));
       },
-      onerror: () => reject(new Error('Couldn\'t reach LIVEWIRE.')),
+      onerror: () => reject(new Error('couldn\'t reach LIVEWIRE.')),
     }));
   }
-
-  /* ---------- the little panel ---------- */
-
-  const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#111;color:#eee;'
-    + 'font:13px/1.4 system-ui,sans-serif;padding:10px 12px;border-radius:8px;box-shadow:0 2px 10px #0006;max-width:280px';
-  const line = document.createElement('div');
-  const open = document.createElement('button');
-  open.style.cssText = 'margin-top:8px;display:none;background:#eee;color:#111;border:0;border-radius:5px;padding:5px 10px;font:inherit;cursor:pointer';
-  box.append(line, open);
-  document.body.append(box);
-  const say = (text, bad) => { line.textContent = text; line.style.color = bad ? '#ff8a80' : '#eee'; };
 
   let shown = null;
   let saved = new Set();
@@ -154,10 +175,10 @@ function readChart(doc, href) {
     const next = [];
     for (let p = shown.page + 1; p <= shown.lastPage && next.length < MAX_TABS; p++) if (!saved.has(p)) next.push(p);
     if (!next.length) { open.style.display = 'none'; return; }
-    open.style.display = 'block';
+    open.style.display = 'inline-block';
     open.textContent = next.length === 1 ? `Open page ${next[0]}` : `Open pages ${next[0]}–${next[next.length - 1]}`;
     open.onclick = () => {
-      for (const p of next) GM_openInTab(`${shown.base}${p}/`, { active: false, insert: true });
+      for (const p of next) openTab(`${shown.base}${p}/`);
       open.style.display = 'none';
     };
   }
@@ -173,21 +194,24 @@ function readChart(doc, href) {
     try {
       const r = await call('POST', '/api/ext/rym', { ...read, html: html.length <= 2_500_000 ? html : '' });
       saved = new Set(r.pages || []);
+      keyBtn.style.display = 'none';
       say(`LIVEWIRE: page ${read.page} saved · ${saved.size} of ${read.lastPage} pages of this chart`);
       offerNext();
     } catch (e) { say(`LIVEWIRE: ${e.message}`, true); }
   }
 
-  GM_registerMenuCommand('LIVEWIRE key', () => {
-    const key = readKey() || {};
-    const id = prompt('Cloudflare Access service token — Client ID', key.id || '');
+  async function askKey() {
+    const key = (await readKey()) || {};
+    const id = prompt('LIVEWIRE key: Client ID', key.id || '');
     if (id === null) return;
-    const secret = prompt('Client Secret', key.secret || '');
+    const secret = prompt('LIVEWIRE key: Client Secret', key.secret || '');
     if (secret === null) return;
-    if (!id.trim() || !secret.trim()) { alert('Paste both the Client ID and the Secret.'); return; }
-    GM_setValue('key', JSON.stringify({ id: id.trim(), secret: secret.trim() }));
+    if (!id.trim() || !secret.trim()) { say('LIVEWIRE: paste both the Client ID and the Secret.', true); return; }
+    await setValue('key', JSON.stringify({ id: id.trim(), secret: secret.trim() }));
     save();
-  });
+  }
+  keyBtn.onclick = askKey;
+  if (addMenu) addMenu('LIVEWIRE key', askKey);
 
-  save();
+  save().catch(e => say(`LIVEWIRE: ${e && e.message ? e.message : e}`, true));
 })();
