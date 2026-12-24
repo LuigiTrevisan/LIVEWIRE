@@ -64,6 +64,13 @@ describe('reading a RYM chart page', () => {
     expect(readChart(page(html), 'https://example.com/saved.html').page).toBe(4);
   });
 
+  it('gives compilations, which show no artist line, "Various Artists"', () => {
+    const html = readFileSync('tests/fixtures/rym-chart-mobile.html', 'utf8')
+      .replace(/(<div class=page_charts_section_charts_item_credited_text>)[\s\S]*?(<\/div>)/, '$1$2')
+      .replaceAll('release/album/hakita/all-light-is-golden-in-the-eyes-of-oxen-for-clayton-counts/', 'release/album/various-artists/latinameric-anfutbol/');
+    expect(readChart(page(html), 'https://rateyourmusic.com/charts/top/album/2026/').items[0].artist).toBe('Various Artists');
+  });
+
   it('reads the live page, whose links are written short', () => {
     const live = readFileSync('tests/fixtures/rym-chart.html', 'utf8').replaceAll('https://rateyourmusic.com/', '/');
     const p = readChart(page(live), 'https://rateyourmusic.com/charts/top/album/all-time/g:doom-metal/');

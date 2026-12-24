@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LIVEWIRE · RYM charts
 // @namespace    https://livewire.trevisan.dev
-// @version      1.1.2
+// @version      1.1.3
 // @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
 // @author       Luigi Trevisan
 // @match        https://rateyourmusic.com/charts/*
@@ -62,6 +62,12 @@ function readChart(doc, href) {
     const m = to.startsWith(baseKey) ? to.slice(baseKey.length).match(/^(\d+)\/?(?:[?#].*)?$/) : null;
     return m ? Number(m[1]) : 0;
   }).filter(n => n > 0 && n < 1000); // the year tabs (/2025/) aren't pages
+  const slugArtist = u => {
+    const m = u.match(/\/release\/[^/]+\/([^/]+)\//);
+    if (!m) return '';
+    const slug = decodeURIComponent(m[1]);
+    return slug === 'various-artists' ? 'Various Artists' : slug.replace(/-/g, ' ').replace(/\b\p{L}/gu, c => c.toUpperCase());
+  };
   const title = txt(doc.querySelector('title')).replace(/\s*-\s*Rate Your Music\s*$/i, '');
 
   const items = [];
@@ -100,7 +106,8 @@ function readChart(doc, href) {
       url: abs(link.getAttribute('href')),
       title: nameOf(link),
       artists,
-      artist: artists.join(' & ') || txt(item.querySelector('.page_charts_section_charts_item_credited_text')),
+      // Compilations show no artist line; their address still says who: /release/album/various-artists/…
+      artist: artists.join(' & ') || txt(item.querySelector('.page_charts_section_charts_item_credited_text')) || slugArtist(abs(link.getAttribute('href'))),
       released,
       year,
       type: txt(item.querySelector('.page_charts_section_charts_item_release_type')) || null,
@@ -122,7 +129,7 @@ function readChart(doc, href) {
 // --- parse end ---
 
 (function livewireRym() {
-  const VERSION = '1.1.2';
+  const VERSION = '1.1.3';
   const ADDRESS = 'https://livewire.trevisan.dev';
   const MAX_TABS = 10;
 
