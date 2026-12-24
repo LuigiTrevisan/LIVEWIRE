@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LIVEWIRE · RYM charts
 // @namespace    https://livewire.trevisan.dev
-// @version      1.1.1
+// @version      1.1.2
 // @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
 // @author       Luigi Trevisan
 // @match        https://rateyourmusic.com/charts/*
@@ -61,7 +61,7 @@ function readChart(doc, href) {
     const to = decodeURIComponent(abs(a.getAttribute('href'))).toLowerCase();
     const m = to.startsWith(baseKey) ? to.slice(baseKey.length).match(/^(\d+)\/?(?:[?#].*)?$/) : null;
     return m ? Number(m[1]) : 0;
-  }).filter(n => n > 0 && n < 2000);
+  }).filter(n => n > 0 && n < 1000); // the year tabs (/2025/) aren't pages
   const title = txt(doc.querySelector('title')).replace(/\s*-\s*Rate Your Music\s*$/i, '');
 
   const items = [];
@@ -122,7 +122,7 @@ function readChart(doc, href) {
 // --- parse end ---
 
 (function livewireRym() {
-  const VERSION = '1.1.1';
+  const VERSION = '1.1.2';
   const ADDRESS = 'https://livewire.trevisan.dev';
   const MAX_TABS = 10;
 
@@ -196,6 +196,7 @@ function readChart(doc, href) {
     let read;
     try { read = readChart(document, location.href); } catch (e) { say(`LIVEWIRE couldn't read this page: ${e.message}`, true); return; }
     if (!read.items.length) { say('LIVEWIRE: no albums on this page.', true); return; }
+    if (read.chart.split('/').length < 3) { say('LIVEWIRE: pick a period (All time, a year, a decade) and the chart will save.', true); return; }
     shown = read;
     say(`LIVEWIRE: saving page ${read.page}…`);
     const list = document.querySelector('.page_section_charts_item_wrapper');
