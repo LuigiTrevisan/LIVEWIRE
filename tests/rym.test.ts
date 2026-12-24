@@ -43,6 +43,13 @@ describe('reading a RYM chart page', () => {
     expect(p).toMatchObject({ chart: 'top/album/1990s/g:sludge-metal', page: 7, lastPage: 7, base: 'https://rateyourmusic.com/charts/top/album/1990s/g:sludge-metal/' });
   });
 
+  it('reads the live page, whose links are written short', () => {
+    const live = readFileSync('tests/fixtures/rym-chart.html', 'utf8').replaceAll('https://rateyourmusic.com/', '/');
+    const p = readChart(page(live), 'https://rateyourmusic.com/charts/top/album/all-time/g:doom-metal/');
+    expect(p).toMatchObject({ chart: 'top/album/all-time/g:doom-metal', lastPage: 50, base: 'https://rateyourmusic.com/charts/top/album/all-time/g:doom%2dmetal/' });
+    expect(p.items[0].url).toBe('https://rateyourmusic.com/release/album/black-sabbath/master-of-reality/');
+  });
+
   it('prefers the exact count in a tooltip over "47k"', () => {
     const html = (readFileSync('tests/fixtures/rym-chart.html', 'utf8')).replace('<span class="abbr has_tip">', '<span class="abbr has_tip" title="47,315 ratings">');
     expect(readChart(page(html), 'https://rateyourmusic.com/').items[0].ratings).toBe(47315);

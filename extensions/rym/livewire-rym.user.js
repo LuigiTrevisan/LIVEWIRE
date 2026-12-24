@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LIVEWIRE · RYM charts
 // @namespace    https://livewire.trevisan.dev
-// @version      1.0.0
+// @version      1.0.1
 // @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
 // @author       Luigi Trevisan
 // @match        https://rateyourmusic.com/charts/*
@@ -37,8 +37,10 @@ function readChart(doc, href) {
     const n = parseFloat(m[1]) * (m[2] ? (m[2].toLowerCase() === 'k' ? 1e3 : 1e6) : 1);
     return Number.isFinite(n) ? Math.round(n) : null;
   };
+  // The live page writes its links as "/release/…"; a page saved from the browser has them in full.
+  const abs = h => { try { return new URL(h, href).href; } catch { return ''; } };
   const canonical = doc.querySelector('link[rel="canonical"]');
-  const url = new URL((canonical && canonical.getAttribute('href')) || href);
+  const url = new URL(abs((canonical && canonical.getAttribute('href')) || '') || href);
   const pageMatch = url.pathname.match(/^(.*\/)(\d+)\/?$/);
   const page = pageMatch ? Number(pageMatch[2]) : 1;
   const base = pageMatch ? pageMatch[1] : url.pathname.replace(/\/?$/, '/');
@@ -82,7 +84,7 @@ function readChart(doc, href) {
     };
     items.push({
       rank,
-      url: link.getAttribute('href'),
+      url: abs(link.getAttribute('href')),
       title: nameOf(link),
       artists,
       artist: artists.join(' & ') || txt(item.querySelector('.page_charts_section_charts_item_credited_text')),
@@ -158,7 +160,8 @@ function readChart(doc, href) {
   }
 
   async function save() {
-    const read = readChart(document, location.href);
+    let read;
+    try { read = readChart(document, location.href); } catch (e) { say(`LIVEWIRE couldn't read this page: ${e.message}`, true); return; }
     if (!read.items.length) { say('LIVEWIRE: no albums on this page.', true); return; }
     shown = read;
     say(`LIVEWIRE: saving page ${read.page}…`);
