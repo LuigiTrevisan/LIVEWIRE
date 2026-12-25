@@ -89,6 +89,15 @@ export async function rymExtRoute(request: Request, db: D1Database, media: R2Buc
   const clean = cleanRymPage(body);
   if (!clean.ok) return json({ error: clean.error }, 400);
   const p = clean.value;
+  // Opening a page saved in the last week again changes nothing, so it costs no writes: the free plan allows
+  // 100,000 rows written a day, and one page is about a thousand.
+  const before = await db.prepare(`SELECT p.items, p.captured_at, (SELECT url FROM rym_items i WHERE i.chart=p.chart AND i.page=p.page ORDER BY rank LIMIT 1) AS first
+    FROM rym_pages p WHERE p.chart=? AND p.page=?`).bind(p.chart, p.page).first<{ items: number; captured_at: string; first: string | null }>();
+  const fresh = before && Date.now() - Date.parse(before.captured_at) < 7 * 86_400_000;
+  const sorted = [...p.items].sort((x, y) => x.rank - y.rank);
+  if (fresh && before.items === p.items.length && before.first === sorted[0].url && !url.searchParams.has('force')) {
+    return json({ saved: 0, unchanged: true, page: p.page, pages: await savedPages(p.chart) });
+  }
   let rawKey: string | null = null;
   if (p.html) {
     rawKey = `rym/${encodeURIComponent(p.chart)}/${p.page}.html`;
