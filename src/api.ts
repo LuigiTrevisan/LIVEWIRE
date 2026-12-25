@@ -302,6 +302,12 @@ export const api={
  async spotifyStatus():Promise<SpotifyStatus>{ return request<SpotifyStatus>('/api/spotify/status'); },
  async spotifySync():Promise<{status:SpotifyStatus}>{ return request<{status:SpotifyStatus}>('/api/spotify/sync',{method:'POST'}); },
  async spotifyDisconnect():Promise<SpotifyStatus>{ return request<SpotifyStatus>('/api/spotify/disconnect',{method:'POST'}); },
+ /** The album's average on Rate Your Music, when a saved RYM chart has it. */
+ async rymRating(artist:string,title:string):Promise<{avg:number;ratings:number|null;url:string}|null>{
+  if(local()) return null;
+  const r=await request<{avg?:number;ratings?:number|null;url?:string}>(`/api/rym/album?${new URLSearchParams({artist,title})}`);
+  return typeof r.avg==='number'&&r.url?{avg:r.avg,ratings:r.ratings??null,url:r.url}:null;
+ },
  /** A band's own tabs on Songsterr, each with its guitar tuning. Only through the server: Songsterr sends no CORS headers. */
  async tabs(artist:string):Promise<TabSong[]>{
   if(local()) throw new Error(t('Tunings only work in the deployed app.'));

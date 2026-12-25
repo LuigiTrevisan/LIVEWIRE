@@ -13,7 +13,7 @@ import { cleanLoudness } from '../src/loudness';
 import { cleanProfile } from '../src/bandProfile';
 import { cleanCoach, COACH_FILES } from '../src/coach';
 import { extCors, extRoute } from './ext';
-import { canonRoute, rymExtRoute, rymRawRoute } from './rym';
+import { canonRoute, rymAlbumRoute, rymExtRoute, rymRawRoute } from './rym';
 import { disconnect, finishLogin, loginUrl, spotifyStatus, SpotifyError, syncToHear } from './spotify';
 import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
@@ -156,16 +156,18 @@ async function coachRoute(request:Request,env:Env,url:URL):Promise<Response|null
     if(!note) return json({error:'The coach note needs a date (YYYY-MM-DD).'},400);
     const year=Number.isInteger(b.year)&&(b.year as number)>1800&&(b.year as number)<2200?b.year as number:null;
     const mbid=isMbid(b.mbid)?b.mbid as string:null;
+    // From the RYM pool the coach often knows the Spotify album: the To hear playlist then needs no search.
+    const spotify=typeof b.spotify==='string'&&/^[A-Za-z0-9]{22}$/.test(b.spotify)?b.spotify:null;
     // An album you already have keeps its list and details; it only gains the note.
     const rows=await db.prepare('SELECT id,artist,title,status,coach FROM albums').all<{id:string;artist:string;title:string;status:string;coach:string|null}>();
     const same=(rows.results??[]).find(r=>normName(r.artist)===normName(artist)&&normName(r.title)===normName(title));
     if(same){
       const merged={...(cleanCoach(same.coach)??{}),...note};
-      await db.prepare('UPDATE albums SET coach=? WHERE id=?').bind(JSON.stringify(merged),same.id).run();
+      await db.prepare('UPDATE albums SET coach=?,spotify_id=COALESCE(NULLIF(spotify_id,\'\'),?) WHERE id=?').bind(JSON.stringify(merged),spotify,same.id).run();
       return json({id:same.id,status:same.status,created:false});
     }
     const newId=id();
-    await db.prepare('INSERT INTO albums(id,artist,title,year,status,mbid,coach,cover_v) VALUES(?,?,?,?,?,?,?,0)').bind(newId,artist,title,year,'listen',mbid,JSON.stringify(note)).run();
+    await db.prepare('INSERT INTO albums(id,artist,title,year,status,mbid,coach,cover_v,spotify_id) VALUES(?,?,?,?,?,?,?,0,?)').bind(newId,artist,title,year,'listen',mbid,JSON.stringify(note),spotify).run();
     return json({id:newId,status:'listen',created:true},201);
   }
   const pitchMatch=url.pathname.match(/^\/api\/coach\/pitches\/([^/]+)$/);
@@ -797,6 +799,8 @@ async function handle(request:Request,env:Env,ctx?:ExecutionContext):Promise<Res
       return new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, max-age=3600','x-content-type-options':'nosniff'}});
     }catch(err){return json({error:err instanceof Error?err.message:'Music lookup is not available right now.'},502);}
    }
+   /* ---------- an album's RYM average, from the chart pages the userscript saved ---------- */
+   if(url.pathname==='/api/rym/album'&&request.method==='GET') return rymAlbumRoute(env.DB,url,json);
    /* ---------- a band's tabs and their tunings (Songsterr, which sends no CORS headers) ---------- */
    if(url.pathname==='/api/tabs'&&request.method==='GET'){
     const artistName=(url.searchParams.get('artist')??'').trim().slice(0,120);

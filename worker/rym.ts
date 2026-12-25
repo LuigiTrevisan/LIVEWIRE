@@ -202,3 +202,16 @@ export async function rymRawRoute(db: D1Database, media: R2Bucket, url: URL, jso
   if (!obj) return json({ error: 'That page has no saved HTML.' }, 404);
   return new Response(obj.body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
+
+/**
+ * GET /api/rym/album?artist=…&title=… — the RYM average for one album, for its sheet in LIVEWIRE.
+ * Answers {} when no saved chart has it.
+ */
+export async function rymAlbumRoute(db: D1Database, url: URL, json: Json): Promise<Response> {
+  const artist = str(url.searchParams.get('artist'), 300), title = str(url.searchParams.get('title'), 300);
+  if (!artist || !title) return json({ error: 'Artist and title are required.' }, 400);
+  const rows = await db.prepare('SELECT chart,rank,url,artist,title,released,year,type,genres,genres2,descriptors,avg,ratings,reviews,spotify_id FROM rym_items WHERE lower(artist)=lower(?)')
+    .bind(artist).all<ItemRow>();
+  const hit = mergeCanon(rows.results ?? [], [{ id: 'this', artist, title, status: 'owned', rating: null }]).find(a => a.mine);
+  return json(hit && hit.avg != null ? { avg: hit.avg, ratings: hit.ratings, url: hit.url } : {});
+}

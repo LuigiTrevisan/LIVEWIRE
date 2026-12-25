@@ -25,6 +25,13 @@ export function AlbumSheet({ album, lists, onEdit, onClose }: {
   const [progress, setProgress] = useState(0);
   const [note, setNote] = useState('');
   const [paused, setPaused] = useState(true);
+  const [rym, setRym] = useState<{ avg: number; url: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setRym(null);
+    api.rymRating(album.artist, album.title).then(r => { if (live) setRym(r); }, () => { /* no rating is fine */ });
+    return () => { live = false; };
+  }, [album.artist, album.title]);
   const audio = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -81,6 +88,7 @@ export function AlbumSheet({ album, lists, onEdit, onClose }: {
           <span className="album-sheet-tags">
             {tags.map(l => <em key={l.id}>{ALBUM_STATUS_LABEL[l.status]}</em>)}
             {rated && <em className="rated">{rated.rating}/10</em>}
+            {rym && <a className="rym-rating" href={rym.url} target="_blank" rel="noopener noreferrer">{t('RYM {avg}', { avg: rym.avg.toFixed(2) })}</a>}
           </span>
         </span>
       </div>

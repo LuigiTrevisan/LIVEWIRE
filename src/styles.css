@@ -910,6 +910,8 @@ body:has(.lightbox) .toast { bottom: auto; top: 60px; max-width: min(340px, 70vw
 .heard-album .album-sheet-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .album-sheet-tags em { padding: 2px 8px; border: 1px solid var(--edge); color: var(--bone-dim); font: 500 var(--t-label) var(--mono); font-style: normal; letter-spacing: .06em; text-transform: uppercase; }
 .album-sheet-tags em.rated { border-color: var(--second); color: var(--second); }
+.album-sheet-tags a.rym-rating { padding: 2px 8px; border: 1px solid var(--edge); color: var(--bone-dim); font: 500 var(--t-label) var(--mono); letter-spacing: .06em; text-decoration: none; }
+.album-sheet-tags a.rym-rating:hover, .album-sheet-tags a.rym-rating:focus-visible { color: var(--bone); border-color: var(--bone-dim); }
 .album-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
 .album-sheet-actions .ghost-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .track-list { list-style: none; margin: 6px 0 4px; padding: 0; border-top: 1px solid var(--rule); }

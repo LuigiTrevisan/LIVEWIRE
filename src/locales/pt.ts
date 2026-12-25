@@ -885,6 +885,7 @@ export const pt: Record<string, string> = {
   "Get details for {n} band from MusicBrainz": "Buscar detalhes de {n} banda no MusicBrainz",
   "Get details for {n} bands from MusicBrainz": "Buscar detalhes de {n} bandas no MusicBrainz",
   "WHY THE COACH PICKED IT": "POR QUE O COACH ESCOLHEU",
+  "RYM {avg}": "RYM {avg}",
   "You said: “{words}”": "Você disse: “{words}”",
   "Tab for {name} on Songsterr": "Tab de {name} no Songsterr",
   "Songsterr has no tabs for these songs.": "O Songsterr não tem tabs dessas músicas.",
