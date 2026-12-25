@@ -24,5 +24,5 @@ them back as its must-listen pool (`GET /api/coach/canon`).
 ## The coach's side
 
 `GET /api/coach/canon` (coach key) returns one album per RYM release, across every chart it was seen
-on, best first. Parameters: `genre`, `from`, `to`, `chart` (part of a chart address, e.g.
+on, best first. Parameters: `genre`, `descriptor` (e.g. `atmospheric`, `concept album`), `from`, `to`, `chart` (part of a chart address, e.g.
 `loc:brazil`), `mine=hide` (leave out what's on your lists), `min_ratings`, `limit` (500 at most).

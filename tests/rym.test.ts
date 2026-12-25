@@ -83,6 +83,12 @@ describe('reading a RYM chart page', () => {
     expect(readChart(page(html), 'https://rateyourmusic.com/charts/top/album/2026/').items[0].artist).toBe('Various Artists');
   });
 
+  it('keeps each descriptor apart, "concept album" as one', () => {
+    const html = readFileSync('tests/fixtures/rym-chart.html', 'utf8').replace(/(<div class="?page_charts_section_charts_item_genre_descriptors[^>]*>)[\s\S]*?(<\/div>)/,
+      '$1<span class="comma_separated">political</span>\n <span class="comma_separated">concept album</span>$2');
+    expect(readChart(page(html), 'https://rateyourmusic.com/charts/top/album/all-time/').items[0].descriptors).toEqual(['political', 'concept album']);
+  });
+
   it('reads the live page, whose links are written short', () => {
     const live = readFileSync('tests/fixtures/rym-chart.html', 'utf8').replaceAll('https://rateyourmusic.com/', '/');
     const p = readChart(page(live), 'https://rateyourmusic.com/charts/top/album/all-time/g:doom-metal/');

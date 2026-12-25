@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LIVEWIRE · RYM charts
 // @namespace    https://livewire.trevisan.dev
-// @version      1.2.0
+// @version      1.2.1
 // @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
 // @author       Luigi Trevisan
 // @match        https://rateyourmusic.com/charts/*
@@ -90,8 +90,10 @@ function readChart(doc, href) {
     const released = txt(dateSpan);
     const year = Number((released.match(/\b(\d{4})\b/) || [])[1]) || null;
     const genres = sel => Array.from(item.querySelectorAll(sel + ' a.genre')).map(txt).filter(Boolean);
-    const descriptors = txt(item.querySelector('.page_charts_section_charts_item_genre_descriptors'))
-      .split(',').map(s => s.trim()).filter(Boolean);
+    // Each descriptor is its own span ("concept album" is one); older pages run them together with commas.
+    const descBox = item.querySelector('.page_charts_section_charts_item_genre_descriptors');
+    const descSpans = descBox ? Array.from(descBox.querySelectorAll('span')).map(txt).filter(Boolean) : [];
+    const descriptors = descSpans.length ? descSpans : txt(descBox).split(',').map(s => s.trim()).filter(Boolean);
     let spotify = null;
     const links = item.querySelector('[data-links]');
     if (links) {
@@ -140,7 +142,7 @@ function readChart(doc, href) {
 // --- parse end ---
 
 (function livewireRym() {
-  const VERSION = '1.2.0';
+  const VERSION = '1.2.1';
   const ADDRESS = 'https://livewire.trevisan.dev';
   const MAX_TABS = 10;
 

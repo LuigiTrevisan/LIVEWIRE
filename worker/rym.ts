@@ -163,6 +163,7 @@ export function mergeCanon(rows: ItemRow[], mine: { id: string; artist: string; 
  * GET /api/coach/canon — the coach's must-listen pool.
  *   genre=doom      matches any primary or secondary genre containing the words
  *   from=1970&to=1979
+ *   descriptor=atmospheric   matches any of RYM's descriptors (mood, theme, sound) containing the words
  *   chart=loc:brazil   only albums seen on charts whose address contains this
  *   mine=hide       leave out everything already on one of your lists (owned, heard, to hear, to buy)
  *   min_ratings=1000, limit=50 (500 at most)
@@ -183,6 +184,8 @@ export async function canonRoute(db: D1Database, url: URL, json: Json): Promise<
   let list = mergeCanon(rowsRes.results ?? [], albumsRes.results ?? []);
   const genre = norm(str(q.get('genre'), 80));
   if (genre) list = list.filter(a => [...a.genres, ...a.genres2].some(g => norm(g).includes(genre)));
+  const descriptor = norm(str(q.get('descriptor'), 80));
+  if (descriptor) list = list.filter(a => a.descriptors.some(d => norm(d).includes(descriptor)));
   const minRatings = Number(q.get('min_ratings')) || 0;
   if (minRatings) list = list.filter(a => (a.ratings ?? 0) >= minRatings);
   if (q.get('mine') === 'hide') list = list.filter(a => !a.mine);
