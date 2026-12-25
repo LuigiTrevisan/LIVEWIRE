@@ -148,7 +148,9 @@ export function mergeCanon(rows: ItemRow[], mine: { id: string; artist: string; 
   const all = [...byUrl.values()];
   for (const a of all) {
     if (a.avg != null && a.ratings != null) a.score = Math.round(((a.ratings * a.avg + prior * mean) / (a.ratings + prior)) * 1000) / 1000;
-    const hit = mine.filter(m => sameAlbum(m, a.artist, a.title));
+    // RYM puts the name people know in brackets: "Kyuss [Welcome to Sky Valley]".
+    const known = (a.title.match(/\[([^\]]+)\]\s*$/) || [])[1];
+    const hit = mine.filter(m => sameAlbum(m, a.artist, a.title) || (!!known && sameAlbum(m, a.artist, known)));
     const rank = (s: string) => ['owned', 'heard', 'listen', 'buy'].indexOf(s);
     const best = hit.sort((x, y) => rank(x.status) - rank(y.status))[0];
     if (best) a.mine = { id: best.id, status: best.status, rating: best.rating };
@@ -186,4 +188,14 @@ export async function canonRoute(db: D1Database, url: URL, json: Json): Promise<
   if (q.get('mine') === 'hide') list = list.filter(a => !a.mine);
   const limit = Math.min(500, Math.max(1, Number(q.get('limit')) || 50));
   return json({ total: list.length, albums: list.slice(0, limit), charts: chartsRes.results ?? [] });
+}
+
+/** GET /api/coach/rym/raw?chart=…&page=… — a saved chart page as RYM sent it, to read it again. */
+export async function rymRawRoute(db: D1Database, media: R2Bucket, url: URL, json: Json): Promise<Response> {
+  const chart = str(url.searchParams.get('chart'), 300), page = Number(url.searchParams.get('page'));
+  const row = await db.prepare('SELECT raw_key FROM rym_pages WHERE chart=? AND page=?').bind(chart, page).first<{ raw_key: string | null }>();
+  if (!row || !row.raw_key) return json({ error: 'That page has no saved HTML.' }, 404);
+  const obj = await media.get(row.raw_key);
+  if (!obj) return json({ error: 'That page has no saved HTML.' }, 404);
+  return new Response(obj.body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }

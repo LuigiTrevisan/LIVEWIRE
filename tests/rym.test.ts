@@ -131,6 +131,10 @@ describe('the must-listen pool', () => {
     const out = mergeCanon([row({ url: 'few', title: 'Few', avg: 4.3, ratings: 40 }), row({ url: 'many', title: 'Many', avg: 4.0, ratings: 30000 })], []);
     expect(out[0].title).toBe('Many');
   });
+  it('knows an album RYM files under its other name in brackets', () => {
+    const [a] = mergeCanon([row({ artist: 'Kyuss', title: 'Kyuss [Welcome to Sky Valley]' })], [{ id: 'k', artist: 'Kyuss', title: 'Welcome to Sky Valley', status: 'buy', rating: null }]);
+    expect(a.mine?.status).toBe('buy');
+  });
   it('says when an album is already on one of your lists', () => {
     const [a] = mergeCanon([row({})], [{ id: 'x', artist: 'Sleep', title: 'Dopesmoker', status: 'owned', rating: 9 }]);
     expect(a.mine).toEqual({ id: 'x', status: 'owned', rating: 9 });

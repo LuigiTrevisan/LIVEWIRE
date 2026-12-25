@@ -13,7 +13,7 @@ import { cleanLoudness } from '../src/loudness';
 import { cleanProfile } from '../src/bandProfile';
 import { cleanCoach, COACH_FILES } from '../src/coach';
 import { extCors, extRoute } from './ext';
-import { canonRoute, rymExtRoute } from './rym';
+import { canonRoute, rymExtRoute, rymRawRoute } from './rym';
 import { disconnect, finishLogin, loginUrl, spotifyStatus, SpotifyError, syncToHear } from './spotify';
 import { cleanArt, isMbid, type AlbumArtLinks } from '../src/caa';
 import { MB_USER_AGENT, listsClash, musicLookup, planAlbum, planBulkAlbums, type MusicQuery } from '../src/music';
@@ -104,6 +104,7 @@ async function coachRoute(request:Request,env:Env,url:URL):Promise<Response|null
   const db=env.DB;
   // The must-listen pool: every RYM chart page saved by the userscript, one album per release.
   if(url.pathname==='/api/coach/canon'&&request.method==='GET') return canonRoute(db,url,json);
+  if(url.pathname==='/api/coach/rym/raw'&&request.method==='GET') return rymRawRoute(db,env.MEDIA,url,json);
   // MusicBrainz credits read outside the browser (when it keeps turning the browser away): only credit sheets of
   // your CDs (cr:) and band or person sheets (ar:), the same facts the app keeps when it reads them itself.
   if(url.pathname==='/api/coach/facts'&&request.method==='POST'){
