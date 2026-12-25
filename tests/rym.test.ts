@@ -38,9 +38,21 @@ describe('reading a RYM chart page', () => {
     expect(read.items[0].spotify).toBe('3kBG6q0aXKxzn01wKTwZr5');
   });
 
-  it('knows a later page from its address', () => {
-    const p = readChart(page('<title>x</title><link rel="canonical" href="https://rateyourmusic.com/charts/top/album/1990s/g:sludge-metal/7/">'), 'https://rateyourmusic.com/');
-    expect(p).toMatchObject({ chart: 'top/album/1990s/g:sludge-metal', page: 7, lastPage: 7, base: 'https://rateyourmusic.com/charts/top/album/1990s/g:sludge-metal/' });
+  it('takes the chart from the canonical link when the address does not name one', () => {
+    // rateyourmusic.com/charts/ shows this year's chart; its canonical link names it.
+    const p = readChart(page('<title>x</title><link rel="canonical" href="https://rateyourmusic.com/charts/top/album/1990s/g:sludge-metal/7/">'), 'https://rateyourmusic.com/charts/');
+    expect(p).toMatchObject({ chart: 'top/album/1990s/g:sludge-metal', page: 1, base: 'https://rateyourmusic.com/charts/top/album/1990s/g:sludge-metal/' });
+  });
+
+  it('waits while the address has moved on and the old page is still on screen', () => {
+    // RYM swaps pages in place: a full page of 100 with ranks 1–100 is page 1, whatever the address says.
+    const one = readFileSync('tests/fixtures/rym-chart-mobile.html', 'utf8');
+    const wrap = one.slice(one.indexOf('<div id=pos1 '), one.indexOf('<div id=pos2 '));
+    const full = (from: number) => one.replace(/<div class=page_section_charts_items>[\s\S]*?<\/div><div class=ui_pagination>/,
+      '<div class=page_section_charts_items>' + Array.from({ length: 100 }, (_, i) => wrap.replace('id=pos1 ', `id=pos${from + i} `)).join('') + '</div><div class=ui_pagination>');
+    expect(readChart(page(full(1)), 'https://rateyourmusic.com/charts/top/album/2026/3/')).toMatchObject({ page: 3, settled: false });
+    expect(readChart(page(full(201)), 'https://rateyourmusic.com/charts/top/album/2026/3/')).toMatchObject({ page: 3, settled: true });
+    expect(readChart(page(full(201)), 'https://rateyourmusic.com/charts/top/album/2026/')).toMatchObject({ page: 3, settled: true });
   });
 
   it('reads a year chart from the phone, and does not take the year for a page', () => {

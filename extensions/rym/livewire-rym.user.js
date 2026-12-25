@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LIVEWIRE · RYM charts
 // @namespace    https://livewire.trevisan.dev
-// @version      1.1.3
+// @version      1.2.0
 // @description  Keeps every Rate Your Music chart page you open in LIVEWIRE, for the album coach.
 // @author       Luigi Trevisan
 // @match        https://rateyourmusic.com/charts/*
@@ -45,16 +45,25 @@ function readChart(doc, href) {
   // The live page writes its links as "/release/…"; a page saved from the browser has them in full.
   const abs = h => { try { return new URL(h, href).href; } catch { return ''; } };
   // The address you're on says which page this is: RYM points every page's canonical link at page 1.
-  // The canonical link is only the fallback, for a page saved from the browser.
+  // When the address doesn't name a chart (rateyourmusic.com/charts/ shows this year's), or the page was
+  // saved from the browser, the canonical link says which chart it is.
   const canonical = doc.querySelector('link[rel="canonical"]');
-  const here = abs(href);
-  const url = new URL(/^https:\/\/rateyourmusic\.com\/charts\//.test(here) ? here : (abs((canonical && canonical.getAttribute('href')) || '') || href));
+  const segsOf = u => {
+    try { const p = new URL(u).pathname; return p.startsWith('/charts/') ? p.replace(/^\/charts\//, '').split('/').filter(Boolean) : null; } catch { return null; }
+  };
+  const origin = 'https://rateyourmusic.com';
+  let segs = segsOf(abs(href));
+  if (!segs || segs.length < 3) {
+    const fromCanonical = canonical && segsOf(abs(canonical.getAttribute('href') || ''));
+    if (fromCanonical && fromCanonical.length >= 3) segs = fromCanonical.slice(0, 3).concat(fromCanonical.slice(3).filter(x => !/^\d+$/.test(x)));
+  }
+  segs = segs || [];
   // /charts/top/album/2026/ is the 2026 chart; /charts/top/album/2026/3/ is its page 3. The page number
   // comes after the kind, the type and the period, never in their place.
-  const segs = url.pathname.replace(/^\/charts\//, '').split('/').filter(Boolean);
   const hasPage = segs.length >= 4 && /^\d+$/.test(segs[segs.length - 1]);
   const base = '/charts/' + (hasPage ? segs.slice(0, -1) : segs).join('/') + '/';
   const chart = decodeURIComponent(base.replace(/^\/charts\//, '').replace(/\/$/, ''));
+  const url = new URL(origin + base);
   // Any link on the page to another page of this same chart counts, whatever the page numbers look like.
   const baseKey = decodeURIComponent(url.origin + base).toLowerCase();
   const pages = Array.from(doc.querySelectorAll('a[href]')).map(a => {
@@ -121,15 +130,17 @@ function readChart(doc, href) {
     });
   }
   // Without a number in the address, the ranks still tell: RYM shows 100 albums a page, so page 3 starts at 201.
-  let page = hasPage ? Number(segs[segs.length - 1]) : 1;
-  if (!hasPage && items.length && items[0].rank > 1) page = Math.floor((items[0].rank - 1) / Math.max(items.length, 100)) + 1;
+  const byRanks = items.length && items[0].rank ? Math.floor((items[0].rank - 1) / Math.max(items.length, 100)) + 1 : null;
+  const page = hasPage ? Number(segs[segs.length - 1]) : byRanks || 1;
+  // RYM changes pages without reloading: for a moment the address says page 3 while page 2 is still on screen.
+  const settled = !hasPage || items.length !== 100 || byRanks === page;
   const lastPage = Math.max(page, ...pages);
-  return { chart, base: url.origin + base, page, lastPage, title, items };
+  return { chart, base: url.origin + base, page, lastPage, title, items, settled };
 }
 // --- parse end ---
 
 (function livewireRym() {
-  const VERSION = '1.1.3';
+  const VERSION = '1.2.0';
   const ADDRESS = 'https://livewire.trevisan.dev';
   const MAX_TABS = 10;
 
@@ -185,6 +196,7 @@ function readChart(doc, href) {
 
   let shown = null;
   let saved = new Set();
+  let lastSaved = '';
 
   function offerNext() {
     if (!shown) return;
@@ -204,6 +216,10 @@ function readChart(doc, href) {
     try { read = readChart(document, location.href); } catch (e) { say(`LIVEWIRE couldn't read this page: ${e.message}`, true); return; }
     if (!read.items.length) { say('LIVEWIRE: no albums on this page.', true); return; }
     if (read.chart.split('/').length < 3) { say('LIVEWIRE: pick a period (All time, a year, a decade) and the chart will save.', true); return; }
+    if (!read.settled) { say(`LIVEWIRE: waiting for page ${read.page} to show…`); return; }
+    const sig = `${read.chart}#${read.page}#${read.items[0].url}`;
+    if (sig === lastSaved) return;
+    lastSaved = sig;
     shown = read;
     say(`LIVEWIRE: saving page ${read.page}…`);
     const list = document.querySelector('.page_section_charts_item_wrapper');
@@ -214,7 +230,7 @@ function readChart(doc, href) {
       keyBtn.style.display = 'none';
       say(`LIVEWIRE: page ${read.page} saved · ${saved.size} of ${read.lastPage} pages of this chart`);
       offerNext();
-    } catch (e) { say(`LIVEWIRE: ${e.message}`, true); }
+    } catch (e) { lastSaved = ''; say(`LIVEWIRE: ${e.message}`, true); }
   }
 
   async function askKey() {
@@ -230,5 +246,18 @@ function readChart(doc, href) {
   keyBtn.onclick = askKey;
   if (addMenu) addMenu('LIVEWIRE key', askKey);
 
-  save().catch(e => say(`LIVEWIRE: ${e && e.message ? e.message : e}`, true));
+  // RYM swaps pages in place, without loading a new one, so watch the address and the first album
+  // and save again once a new page has settled on screen.
+  const run = () => save().catch(e => say(`LIVEWIRE: ${e && e.message ? e.message : e}`, true));
+  let seen = '';
+  let wait = null;
+  setInterval(() => {
+    const first = document.querySelector('.page_section_charts_item_wrapper');
+    const link = first && first.querySelector('a.page_charts_section_charts_item_link.release');
+    const now = `${location.href}#${first ? first.id : ''}#${link ? link.getAttribute('href') : ''}`;
+    if (now === seen) return;
+    seen = now;
+    clearTimeout(wait);
+    wait = setTimeout(run, 700);
+  }, 400);
 })();
